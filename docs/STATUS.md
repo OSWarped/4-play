@@ -319,7 +319,8 @@ physical-table observations: control ergonomics, audio isolation, and recovery
 behavior during longer family/party use.
 Use `docs/testing/PHASE-3-PHYSICAL-CHECKLIST.md` for the final observation pass
 and `docs/testing/PHASE-3-CLOSEOUT-TEMPLATE.md` when marking Phase 3 complete.
-The client approach is decided: browser clients over WebRTC alongside the
-packaged native seat (ADR-0005, ADR-0006), following
-`docs/design/CLIENT-UI-WORKFLOW.md`. Accept or retire Client V5 on physical
-devices before making it the preferred client.
+The packaged native seat is the accepted version-one client (ADR-0005).
+Browser seats over WebRTC are an opt-in alternative while ADR-0006 remains
+*Proposed*; client work follows `docs/design/CLIENT-UI-WORKFLOW.md`. Accept or
+retire Client V5 on physical devices before making it the preferred browser
+client.
