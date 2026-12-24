@@ -1,6 +1,10 @@
 # Current Implementation Status
 
-Last updated: 2026-10-09
+Last updated: 2026-12-24
+
+Work through 2026-10-09 is itemized under *Working now* and *Phase 2
+accepted*. Later work is summarized under *Since 2026-10-09*, with links to
+the dated validation records. The active backlog is [TODO.md](TODO.md).
 
 ## Working now
 
@@ -203,24 +207,110 @@ Last updated: 2026-10-09
   reference host online throughout, one active session observed, no
   sample/diagnostic errors, clean cleanup, and final strict smoke passing with
   15 checks
-- browser-native WebRTC media has passed generated VP8 video and Opus audio
+- the browser-native WebRTC spike passed generated VP8 video and Opus audio
   tests in `/webrtc-test`, first directly to the standalone publisher and then
   through an authenticated control-plane experimental proxy
-- the proxied WebRTC spike requires
-  `FOURPLAY_WEBRTC_BROWSER_HOST_IP=192.168.20.10` on the reference setup so
-  browser `.local` ICE candidates are rewritten to the Windows seat IP instead
-  of the control-plane proxy's `127.0.0.1`
-- the production-shaped session signaling endpoint
-  `POST /api/v1/sessions/{session_id}/webrtc/offer` is implemented as a
-  guarded contract; it validates the session and offer but returns
-  `503 webrtc_session_publisher_unavailable` until runtime-host-owned
-  publishers exist
+- the proxied spike requires `FOURPLAY_WEBRTC_BROWSER_HOST_IP=192.168.20.10` on
+  the reference setup so browser `.local` ICE candidates are rewritten to the
+  Windows seat IP instead of the control-plane proxy's `127.0.0.1`
+- the session signaling endpoint
+  `POST /api/v1/sessions/{session_id}/webrtc/offer` now proxies to the session's
+  runtime-host publisher when `FOURPLAY_WEBRTC_SESSION_PUBLISHER_URL_TEMPLATE`
+  is configured, and returns `503 webrtc_session_publisher_unavailable`
+  otherwise (see *Since 2026-10-09*)
+
+## Since 2026-10-09
+
+### Browser-native session media
+
+- the runtime host supervises one WebRTC publisher per session
+  (`tools/webrtc-gst-raw-session-publisher.py`, enabled with
+  `FOURPLAY_WEBRTC_SESSION_PUBLISHERS`), which reads the session's raw MAME
+  FIFOs and sends VP8 video and Opus audio through GStreamer `webrtcbin`
+- browser players send authorized controller input over the WebRTC data
+  channel; the publisher relays it into the runtime's authenticated UDP input
+  under a short control-plane input lease
+- concurrent browser players and spectator peers are isolated; ICE UDP ports
+  are bounded, with generated firewall plans; media recovery, bounded
+  receiver diagnostics, and a repeatable resource/reconnect soak exist
+- per-game streaming performance controls, VAAPI H.264 offload for the native
+  path, and constrained-WAN tuning were added for demanding titles
+- records: [browser media](testing/WEBRTC-BROWSER-MEDIA-VALIDATION.md),
+  [browser input](testing/WEBRTC-BROWSER-INPUT.md),
+  [multi-peer](testing/WEBRTC-MULTI-PEER.md),
+  [bounded UDP](testing/WEBRTC-BOUNDED-UDP.md),
+  [automated soak](testing/WEBRTC-AUTOMATED-SOAK.md);
+  decision: [ADR-0006](adr/ADR-0006-browser-native-media.md)
+
+### Seats
+
+- a packaged native seat client with keyboard and gamepad forwarding and
+  Windows launchers was chosen for version one
+  ([ADR-0005](adr/ADR-0005-packaged-native-seat-client.md),
+  [validation](testing/NATIVE-SEAT-UI-VALIDATION.md))
+- browser clients: V2 cover flow ([validation](testing/CLIENT-V2-VALIDATION.md)),
+  V3 screenshot gallery ([record](testing/CLIENT-V3-GALLERY.md)), V4 minimal
+  catalog, the stable fallback ([record](testing/CLIENT-V4-MINIMAL.md)),
+  and V5, an experiment with floating landscape touch controls, logo-driven
+  presentation, and an idle attract mode
+- multi-touch, game-specific touch controls and suppression of browser
+  gestures during gameplay ([record](testing/MOBILE-TOUCH-CONTROLS.md))
+- an explicit leave releases the seat's claim and stops a game nobody is left in
+
+### WAN tester access
+
+- private, expiring tester invitations gate browser admission
+  ([record](testing/WAN-TESTER-ACCESS.md)); admitted browsers get per-viewer ICE
+  and credential refresh
+- a patched, privately installed coturn relay was validated under systemd
+  confinement and commissioned host-only behind an ingress guard, with
+  application secrets delivered as systemd credentials
+  ([record](testing/WAN-BROWSER-ACCESS.md))
+- a fail-closed HTTPS edge was staged, then made activatable with rollback; it
+  publishes invitation-gated client routes, including Client V5, and never the
+  raw API ([runbook](operations/WAN-PROTECTED-EDGE-ACTIVATION.md))
+- the dated records end at host-only TURN commissioning (2026-10-19); there is
+  no recorded acceptance of internet (cellular) media yet
+
+### Admin/Producer console
+
+- the embedded `/admin` console replaced the interim `catalog-admin` workflow
+  for routine use. Its Overview, Sessions, Library, Access, and System views
+  cover:
+  - sessions: spectator grants, stop and stale-session cleanup, notes, and
+    summary export;
+  - library: metadata and player-slot editing, artwork upload with previews
+    ([record](testing/ADMIN-ARTWORK-UPLOAD.md)), TheGamesDB search and
+    reviewed imports ([record](testing/THEGAMESDB-METADATA.md)), audited ROM
+    imports with BIOS and CHD support ([record](testing/ADMIN-GAME-IMPORT.md)),
+    and safe game deletion;
+  - access: revocable tester invitations with lifetimes from 24 hours to one
+    year, or never expiring, and a per-invitation browser-enrollment limit
+- browser clients receive cached artwork thumbnails, and catalog logos load
+  with bounded concurrency
+
+### Runtime and catalog
+
+- opt-in acknowledgment of non-critical MAME warnings in raw sessions, audited
+  exceptions for specific undumped chips, stabilized raw video geometry, and an
+  automated first-boot reset for NARC
+
+## In progress
+
+- Phase 3 closeout: physical-table observations, a longer family/party soak,
+  and the closeout record
+- Client V5 validation on physical iOS and Android devices; Client V4 remains
+  the stable fallback
+- WAN acceptance: edge activation and recorded internet-media testing
 
 ## Not started
 
 - lower-bitrate preview streams distinct from full-quality spectator media
-- runtime-host-owned WebRTC publisher lifecycle for real session media
-- feeding real session-runtime MAME media into the browser-native WebRTC path
+- a push channel (WebSocket or server-sent events); seats, Admin, and host
+  agents currently poll
+- draining or disabling a runtime host from Admin, and latency/reliability
+  telemetry review
+- additional runtime hosts and emulators (Roadmap Phase 4)
 
 ## Next milestone
 
@@ -229,6 +319,7 @@ physical-table observations: control ergonomics, audio isolation, and recovery
 behavior during longer family/party use.
 Use `docs/testing/PHASE-3-PHYSICAL-CHECKLIST.md` for the final observation pass
 and `docs/testing/PHASE-3-CLOSEOUT-TEMPLATE.md` when marking Phase 3 complete.
-Client UI workflow planning has started in `docs/design/CLIENT-UI-WORKFLOW.md`;
-that workflow should drive eventual technology selection rather than assuming a
-stack upfront.
+The client approach is decided: browser clients over WebRTC alongside the
+packaged native seat (ADR-0005, ADR-0006), following
+`docs/design/CLIENT-UI-WORKFLOW.md`. Accept or retire Client V5 on physical
+devices before making it the preferred client.
