@@ -1,6 +1,6 @@
 # 4-Play TODO
 
-Last updated: 2026-10-31
+Last updated: 2026-12-24
 
 This is the working execution backlog for 4-Play. Use
 [ROADMAP.md](ROADMAP.md) for milestone direction and [STATUS.md](STATUS.md) for
@@ -33,8 +33,10 @@ removed, moved, or checked off as decisions are made.
 - [ ] Keep Client V4 available as the stable fallback during V5 testing.
 - [ ] Record V5 acceptance results and remaining usability issues.
 - [ ] Decide whether V5 should replace V4 as the preferred client.
-- [ ] If accepted, add V5 to the protected WAN route and its security/edge
-  acceptance tests before publishing it remotely.
+- [ ] Add the `/client-v5` routes to the edge acceptance checks
+  (`tools/test-wan-nginx.py`, `tools/check-local-wan-edge.py`). V5 was published
+  on the protected WAN route before acceptance (`8dd9ec5`), but no edge test
+  covers it yet.
 
 ### Phase 3 closeout
 
@@ -52,12 +54,14 @@ removed, moved, or checked off as decisions are made.
 - [ ] Add visible Gamepad API connection and disconnection status to the browser
   player.
 - [ ] Select the first controller that receives input and allow the player to
-  choose another connected controller.
+  choose another connected controller. Today the client uses the first
+  standard-mapped gamepad.
 - [ ] Add a controller test view with live direction and button indicators.
 - [ ] Verify the existing standard mapping with Xbox, PlayStation,
   Switch-style, and representative generic USB/Bluetooth controllers.
-- [ ] Release all held input when a controller disconnects or the page loses
-  focus.
+- [ ] Add a test that held gamepad input clears when a controller disconnects.
+  It should already: gamepad state is re-read on every send. Release on focus
+  loss, hidden page, and shutdown is implemented and tested.
 - [ ] Evaluate per-controller dead-zone adjustment.
 - [ ] Design optional button remapping and persistent controller profiles after
   testing the default mapping.
@@ -98,6 +102,13 @@ These measurements remain useful but do not currently block product work.
 
 ## Recently completed
 
+- [x] Publish Client V5 through the protected WAN proxy and make it resilient
+  on cellular WAN; fix mobile V5 control access.
+- [x] Tune WebRTC sessions for constrained WAN links, add per-game streaming
+  performance controls, and offload session H.264 encoding to VAAPI.
+- [x] Serve cached artwork thumbnails to browser clients and load catalog logos
+  with bounded concurrency.
+- [x] Add a safe game deletion workflow and streamline the Admin library.
 - [x] Add Admin-managed user invitations with configurable and non-expiring
   lifetimes.
 - [x] Redesign the Admin console around Overview, Sessions, Library, Access, and
