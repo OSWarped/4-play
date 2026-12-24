@@ -163,7 +163,8 @@ Control plane (Axum + SQLite) <---- heartbeat/catalog/state ---- Runtime host ag
   |                                                            v
   +---- WebRTC signaling ------------------------------> Session publisher
                                                                |
-Seat <==== WebRTC H.264/audio + input data channel/UDP ===== Session runtime
+Browser seat <== WebRTC VP8/Opus + input data channel ====== (publisher)
+Native seat  <== UDP MPEG-TS H.264/AAC + UDP input ======== Session runtime
                                                                |
                                       MAME <-> raw A/V FIFOs, uinput controller
 ```
