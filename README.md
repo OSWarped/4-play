@@ -8,8 +8,10 @@ The table is the reference implementation. The reusable product is the platform 
 
 ## Current status
 
-4-Play has completed its reference-host remote-play, runtime-isolation, and
-Phase 1C control-plane orchestration milestones.
+4-Play has completed its reference-host remote-play, runtime-isolation,
+control-plane orchestration (Phase 1C), and shared-session (Phase 2)
+milestones. Phase 3, the four-seat reference table, is in progress. See
+[STATUS](docs/STATUS.md) for detail and [TODO](docs/TODO.md) for the backlog.
 
 Validated capabilities include:
 
@@ -33,6 +35,18 @@ Validated capabilities include:
 - runtime-host registration, liveness, process supervision, and failure reporting
 - a seat workflow that browses, requests, launches media, authenticates input,
   stops, and returns to browsing
+- shared sessions: active-session discovery, player slots with reconnect
+  leases, joining a selected position, spectating, and still previews
+
+Built since Phase 2 and still being validated:
+
+- a packaged native seat client with keyboard and gamepad input
+- opt-in browser seats that receive session media over WebRTC and send input
+  over its data channel, including touch-first clients for tablets and phones
+- a browser Admin/Producer console for sessions, the game library, imports,
+  artwork, metadata, and tester access
+- invitation-gated WAN tester access behind a protected HTTPS edge, staged but
+  not yet accepted for internet play
 
 The technical-feasibility milestone remains distinct from the product MVP:
 
@@ -42,6 +56,8 @@ The technical-feasibility milestone remains distinct from the product MVP:
 A working remote media stream is necessary, but it is not by itself the 4-Play product MVP.
 
 ## Current runtime path
+
+Native seats use the FFmpeg path:
 
 ```text
 Headless MAME
@@ -66,25 +82,41 @@ Remote seat player
 The validated input path is:
 
 ```text
-Windows seat-input client
+Windows seat client
   → grant-authenticated state-oriented UDP input
   → Rust session runtime
   → session-owned /dev/uinput controller
   → MAME
 ```
 
-The control plane also serves the first read-only Admin/Producer console at:
+Browser seats, enabled with `FOURPLAY_WEBRTC_SESSION_PUBLISHERS`, use a
+per-session publisher that reads the same raw FIFOs:
 
 ```text
-http://<control-plane-host>:8080/admin
+Headless MAME raw FIFOs
+  → GStreamer WebRTC publisher (one per session, supervised by the runtime host)
+  → VP8 video + Opus audio
+  → browser seat
+browser data-channel input
+  → publisher → grant-authenticated UDP input → Rust session runtime
 ```
 
-Use the configured bearer token when prompted. The v0 console shows health,
-runtime hosts, active sessions, player slots, visible catalog games, and a
-production panel for selected sessions.
+The control plane serves browser clients and the Admin/Producer console:
 
-The next implementation milestone is Phase 2 shared-session discovery, player
-slots, join/reconnect leases, previews, and spectator mode.
+```text
+http://<control-plane-host>:8080/admin                 Admin/Producer console
+http://<control-plane-host>:8080/client                browser seat client
+http://<control-plane-host>:8080/client-v2 … /client-v5 browser seat variants
+```
+
+The Admin console asks for the seat bearer token. Its Overview, Sessions,
+Library, Access, and System views cover health, runtime hosts, sessions and
+spectating, game metadata and artwork, ROM and metadata imports, and tester
+invitations. Client V4 is the stable browser client; V5 is a touch-first
+experiment awaiting validation on physical devices.
+
+The next milestone is Phase 3 closeout: final physical-table observations and a
+longer family/party run, plus Client V5 device validation.
 
 ## Product principles
 
@@ -98,17 +130,24 @@ slots, join/reconnect leases, previews, and spectator mode.
 ## Repository map
 
 - `runtime/session-runtime/` — Rust session runtime, MAME lifecycle, media bridge, and encoder integration
-- `runtime/host-agent/` — runtime capability discovery, registration, and heartbeat client
-- `control-plane/server/` — Phase 1C HTTP control-plane service
+- `runtime/host-agent/` — runtime-host agent: capability discovery, registration, heartbeats, session and WebRTC publisher supervision
+- `control-plane/server/` — HTTP control-plane service; `static/` holds the Admin console and browser seat clients
+- `clients/seat-client-core/` — shared seat client configuration, actions, and runtime plans
+- `clients/seat-client-native/` — packaged native seat client and its UI
+- `clients/seat-client-runtime/` — seat-side media and input command-line runner
 - `clients/seat-input/` — Windows development client for state-based keyboard input
 - `shared/control-protocol/` — versioned control-plane messages and lifecycle states
 - `shared/input-protocol/` — versioned seat-to-runtime controller-state packets
 - `tools/uinput-test/` — development validation for runtime-created Linux virtual controllers
+- `tools/catalog-admin/` — command-line catalog metadata and asset administration
+- `tools/input-inject/` — development tool that sends held controller input to a session
+- `catalog/` — the reference test catalog read by the runtime host
+- `deploy/` — systemd units, nginx edge configuration, Windows launchers, and MAME patches
 - `docs/requirements/` — product and quality requirements
 - `docs/architecture/` — system boundaries, components, and validated data flows
 - `docs/experiments/` — experiment records and evidence
 - `docs/adr/` — accepted and proposed architectural decisions
-- `clients/` — future seat, operator, and spectator clients
+- `clients/` — seat clients (browser clients live in `control-plane/server/static/`)
 - `shared/` — shared schemas, protocol definitions, and domain types
 - `tools/` — development, validation, packaging, and administration tools
 - `examples/` — legal sample manifests and synthetic fixtures
@@ -134,4 +173,15 @@ A minimal catalog, runtime registration, session allocation, connection grants,
 lifecycle state, automatic runtime supervision, authenticated seat launch, and
 recovery to browsing are complete on the reference host.
 
-See [the roadmap](docs/ROADMAP.md), [requirements](docs/requirements/REQUIREMENTS.md), [architecture](docs/architecture/ARCHITECTURE.md), and [runtime validation record](docs/experiments/SESSION_RUNTIME_VALIDATION.md).
+### Phase 2 — Shared sessions
+
+Accepted on the reference host. Seats can discover active sessions, preview
+them, join a selected player position, reconnect within a lease, and spectate.
+
+### Phase 3 — Four-seat reference table
+
+In progress. Four seat launchers, systemd services, diagnostics, firewall
+planning, and an initial soak are in place; final physical-table observations
+and a longer party run remain.
+
+See [the roadmap](docs/ROADMAP.md), [status](docs/STATUS.md), [security](SECURITY.md), [requirements](docs/requirements/REQUIREMENTS.md), [architecture](docs/architecture/ARCHITECTURE.md), and [runtime validation record](docs/experiments/SESSION_RUNTIME_VALIDATION.md).
