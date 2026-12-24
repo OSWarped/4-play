@@ -1,5 +1,10 @@
 # 4-Play Roadmap
 
+Last updated: 2026-12-24
+
+Current detail lives in [STATUS.md](STATUS.md) and the active backlog in
+[TODO.md](TODO.md).
+
 ## Milestones
 
 Technical feasibility and the product MVP remain separate milestones.
@@ -105,7 +110,8 @@ Implemented foundation:
 - health and readiness endpoints
 - `/api/v1` service boundary
 - shared, serialized canonical session states
-- in-memory runtime-host registration, lookup, listing, and heartbeat API
+- runtime-host registration, lookup, listing, and heartbeat API (first
+  in-memory, then SQLite-backed)
 - runtime-host agent with capability discovery, sequenced heartbeats, retry,
   and clean shutdown
 - SQLite-backed runtime-host state that survives control-plane restarts
@@ -153,7 +159,10 @@ see [the Phase 2 validation record](testing/PHASE-2-SHARED-SESSION-VALIDATION.md
 
 Status: **in progress**.
 
-- four independent seat clients — **implemented with numbered Windows launchers**
+- four independent seat clients — **implemented with numbered Windows
+  launchers; a packaged native seat UI with keyboard and gamepad input was
+  added ([ADR-0005](adr/ADR-0005-packaged-native-seat-client.md)), and browser
+  seats are available as an opt-in alternative (see below)**
 - independent and shared play — **implemented and manually validated**
 - kiosk startup and recovery — **partially implemented with systemd services,
   launcher defaults, diagnostics, and stale-session cleanup**
@@ -170,18 +179,41 @@ Initial operations guidance lives in
 Final physical observations should be recorded with
 [Phase 3 Physical Table Checklist](testing/PHASE-3-PHYSICAL-CHECKLIST.md).
 
+### Work pulled ahead of the phase plan
+
+These were built during Phase 3, before the phases they belong to. None of
+them is a Phase 3 exit criterion.
+
+- **Browser-native media.** Runtime-host-owned WebRTC publishers stream real
+  session media (VP8/Opus) to browsers, with gameplay input over the data
+  channel. It is opt-in, and
+  [ADR-0006](adr/ADR-0006-browser-native-media.md) is still *Proposed*; the
+  native FFplay path remains the default.
+- **Touch and mobile clients.** The
+  [client workflow](design/CLIENT-UI-WORKFLOW.md) placed these in a future
+  revision. Browser clients V2–V5 now exist with multi-touch controls; V4 is
+  the stable fallback, and V5 awaits validation on physical devices.
+- **WAN tester access.** Expiring invitations, a confined TURN relay, and a
+  fail-closed HTTPS edge are built and staged; internet media acceptance has
+  not been recorded.
+- **Operator console (Phase 5).** The browser Admin/Producer console covers
+  sessions, library, access, and system views on the local network. Fleet
+  health, remote maintenance, and role-based administration remain open.
+- **Import tools (Phase 4).** Admin imports audited ROM sets with BIOS and CHD
+  support and reviewed TheGamesDB metadata.
+
 ## Phase 4 — Multiple Runtime Hosts and Emulators
 
 - host capability scheduling
 - Windows runtime-host support where justified
 - emulator-adapter interface stabilization
 - additional emulator adapters
-- package validation and import tools
+- package validation and import tools (audited ROM import exists; see above)
 - storage and save policies
 
 ## Phase 5 — Arcade Operations
 
-- operator dashboard
+- operator dashboard (local Admin/Producer console exists; see above)
 - fleet health and remote maintenance
 - role-based administration
 - package rollout and rollback
