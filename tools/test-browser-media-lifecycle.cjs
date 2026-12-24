@@ -7,6 +7,7 @@ const Spectator = require("../control-plane/server/static/client/spectator.js");
 
 function setup() {
   const peers = [], inputs = [], monitors = [], calls = [], renewals = [];
+  const history = { pushes: [], backs: 0, pushState(data) { this.pushes.push(data); }, back() { this.backs++; } };
   const bodyClasses = new Set();
   const state = { seatId: "seat-1", browserExitPending: false, browserMediaNegotiating: false, sessions: [] };
   const video = { focus() {}, pause() {}, srcObject: null, play: async () => {} };
@@ -51,17 +52,24 @@ function setup() {
     browserPlayer: player, browserMediaVideo: video, browserMediaState: status,
     reconnectBrowserMediaButton: reconnect, browserReceiverStats: { textContent: "" },
     document: { body: { classList: { add: (value) => bodyClasses.add(value), remove: (value) => bodyClasses.delete(value) } }, querySelector: (selector) => elements[selector] || inputStatus },
-    window: { RTCPeerConnection: Peer, setInterval: () => 1, clearInterval() {}, location: { origin: "http://server" } },
+    window: { RTCPeerConnection: Peer, setInterval: () => 1, clearInterval() {}, history, location: { origin: "http://server", href: "http://server/client-v5" } },
     FourPlaySpectator: { ...Spectator, SpectatorOverlay: class { start() {} stop() {} setBusy() {} } },
     clientApi: {}, rememberRuntime() {}, clearLastRuntimeFor() {}, publicPlayerHandoff: () => ({ mode: "player" }), refresh: async () => {},
     syncSettingsFromInputs() {},
     postJson: async (url, body) => { calls.push({ url, body }); return { sdp_answer: "answer" }; },
   });
   const code = fs.readFileSync("control-plane/server/static/client/app.js", "utf8");
-  vm.runInContext(code.slice(code.indexOf("async function startBrowserMedia("), code.indexOf("function renderLastRuntimeHint(")), context);
+  // Evaluate only the shipped functions under test; each slice must exist.
+  const slice = (from, to) => {
+    const start = code.indexOf(from), end = code.indexOf(to);
+    assert.ok(start >= 0 && end > start, `app.js no longer contains ${from} before ${to}`);
+    return code.slice(start, end);
+  };
+  vm.runInContext(slice("function enterBrowserHistory(", "async function refresh("), context);
+  vm.runInContext(slice("async function startBrowserMedia(", "function renderLastRuntimeHint("), context);
   const button = { dataset: { browserMediaUrl: "http://server/api/v1/sessions/game-1/webrtc/offer",
     browserMediaRole: "player", browserMediaPlayer: "2", browserMediaButtons: "2" } };
-  return { context, state, peers, inputs, monitors, calls, renewals, video, status, reconnect, button, bodyClasses, player };
+  return { context, state, peers, inputs, monitors, calls, renewals, video, status, reconnect, button, bodyClasses, player, history };
 }
 
 test("late media configuration cannot resurrect a player after leave", async () => {
@@ -166,7 +174,8 @@ test("stop during signaling ignores the late answer and prevents concurrent offe
   const s = setup(); let resolve;
   s.context.postJson = () => new Promise((done) => { resolve = done; });
   const pending = s.context.startBrowserMedia(s.button);
-  while (!resolve) await Promise.resolve();
+  for (let n = 0; n < 100 && !resolve; n++) await Promise.resolve();
+  assert.ok(resolve, "startBrowserMedia never reached signaling");
   await s.context.startBrowserMedia(s.button); assert.equal(s.peers.length, 1);
   s.context.stopBrowserMedia(); resolve({ sdp_answer: "late" }); await pending;
   assert.equal(s.state.browserMediaPeer, null); assert.equal(s.reconnect.disabled, true);
@@ -236,4 +245,36 @@ test("spectator Leave releases only its grant and failed player leave remains re
   assert.equal(s.state.browserMediaPeer, null); assert.match(s.status.textContent, /offline/);
   s.context.clientApi.releasePlayerSlot = async () => {};
   await s.context.leaveBrowserGame(); assert.equal(s.player.hidden, true);
+});
+
+test("entering a game adds one history entry across media renewals and reconnects", async () => {
+  const s = setup();
+  await s.context.startBrowserMedia(s.button);
+  assert.equal(JSON.stringify(s.history.pushes), JSON.stringify([{ fourplayBrowserPlayer: true }]));
+  assert.equal(s.state.browserHistoryActive, true);
+  await s.context.startBrowserMedia(s.button);
+  assert.equal(s.history.pushes.length, 1, "renewal must not stack back-button entries");
+});
+
+test("Leave Game consumes its history entry exactly once", async () => {
+  const s = setup(); await s.context.startBrowserMedia(s.button);
+  s.context.clientApi = { releasePlayerSlot: async () => {} };
+  await s.context.leaveBrowserGame();
+  assert.equal(s.history.backs, 1); assert.equal(s.state.browserHistoryActive, false);
+});
+
+test("a back-navigation leave does not navigate back a second time", async () => {
+  const s = setup(); await s.context.startBrowserMedia(s.button);
+  s.context.clientApi = { releasePlayerSlot: async () => {} };
+  // The popstate listener clears the flag before calling leaveBrowserGame.
+  s.state.browserHistoryActive = false;
+  await s.context.leaveBrowserGame();
+  assert.equal(s.history.backs, 0, "the browser already left the entry");
+});
+
+test("a failed leave keeps the history entry for a retry", async () => {
+  const s = setup(); await s.context.startBrowserMedia(s.button);
+  s.context.clientApi = { releasePlayerSlot: async () => { throw Error("offline"); } };
+  await s.context.leaveBrowserGame();
+  assert.equal(s.history.backs, 0); assert.equal(s.state.browserHistoryActive, true);
 });

@@ -35,6 +35,7 @@ const state = {
   browserMediaRetry: null,
   browserMediaNegotiating: false,
   browserMediaGeneration: 0,
+  browserHistoryActive: false,
   browserCredentialRenewal: null,
   spectatorOverlay: null,
   spectatorSlotsTimer: null,
@@ -170,7 +171,16 @@ browserMediaVideo.addEventListener("click", () => browserMediaVideo.focus());
 document.querySelector("#spectator-fullscreen").addEventListener("click", () => document.querySelector("#fullscreen-browser-media").click());
 document.querySelector("#spectator-reconnect").addEventListener("click", () => reconnectBrowserMediaButton.click());
 document.querySelector("#spectator-leave").addEventListener("click", leaveBrowserGame);
-window.addEventListener("pagehide", stopBrowserMedia);
+window.addEventListener("popstate", () => {
+  if (!state.browserHistoryActive) return;
+  state.browserHistoryActive = false;
+  if (state.browserMediaContext) leaveBrowserGame();
+});
+window.addEventListener("pagehide", () => {
+  const context = state.browserMediaContext;
+  if (context) releaseBrowserContextOnExit(context);
+  stopBrowserMedia();
+});
 
 function authHeaders() {
   if (window.FourPlayV2) return window.FourPlayV2.headers;
@@ -201,6 +211,45 @@ async function postJson(path, body, method = "POST") {
     throw new Error(`${response.status} ${response.statusText}: ${responseBody}`);
   }
   return response.json();
+}
+
+// pagehide cannot await ordinary cleanup. A keepalive request gives both
+// browser navigation and mobile swipe-back a best-effort immediate release;
+// the server-side browser lease remains the authoritative fallback.
+function releaseBrowserContextOnExit(context) {
+  const requests = [];
+  if (context.role === "player" && context.playerNumber > 0) {
+    requests.push([
+      `/api/v1/sessions/${context.sessionId}/player-slots/${context.playerNumber}/release`,
+      "POST",
+    ]);
+  }
+  if (context.grantId) {
+    requests.push([
+      `/api/v1/sessions/${context.sessionId}/spectators/${context.grantId}`,
+      "DELETE",
+    ]);
+  }
+  for (const [path, method] of requests) {
+    fetch(window.FourPlayV2 ? window.FourPlayV2.apiUrl(path) : path, {
+      method,
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ seat_id: context.seatId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+}
+
+function enterBrowserHistory() {
+  if (state.browserHistoryActive || !window.history?.pushState) return;
+  window.history.pushState({ fourplayBrowserPlayer: true }, "", window.location.href);
+  state.browserHistoryActive = true;
+}
+
+function leaveBrowserHistory() {
+  if (!state.browserHistoryActive) return;
+  state.browserHistoryActive = false;
+  window.history.back();
 }
 
 async function refresh() {
@@ -954,6 +1003,7 @@ async function startBrowserMedia(button) {
     playerNumber: Number(button.dataset.browserMediaPlayer),
     grantId: button.dataset.browserMediaGrant,
   } : null;
+  if (state.browserMediaContext) enterBrowserHistory();
   browserPlayer.hidden = false;
   document.body?.classList.add("browser-playing");
   browserPlayer.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1300,6 +1350,7 @@ async function leaveBrowserGame() {
     }
     await refresh();
     window.FourPlayV4?.restoreBrowse();
+    leaveBrowserHistory();
   } catch (error) {
     state.browserMediaContext = context;
     browserPlayer.hidden = false;
