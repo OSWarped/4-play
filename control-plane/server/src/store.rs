@@ -119,6 +119,28 @@ pub struct RuntimeHostStore {
     connection: Connection,
 }
 
+/// What one reconciliation pass changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SessionReconcileSummary {
+    /// Occupied slots whose presence lease lapsed and entered reconnect grace.
+    pub presence_expired: u64,
+    /// Sessions asked to stop because they were unattended or stuck launching.
+    pub stop_requested: u64,
+    /// Stopping sessions terminalized because the runtime never acknowledged.
+    pub terminated: u64,
+}
+
+impl SessionReconcileSummary {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `PRAGMA user_version` after occupied-slot leases became presence leases.
+/// Earlier versions stored the connection-grant expiry on the creator's
+/// occupied slot without enforcing it; that value must not be read as presence.
+const SCHEMA_VERSION_PRESENCE_LEASES: i64 = 1;
+
 impl RuntimeHostStore {
     pub async fn in_memory() -> Result<Self, StoreError> {
         let connection = Connection::open_in_memory()
@@ -193,6 +215,14 @@ impl RuntimeHostStore {
                     )",
                     [],
                 )?;
+                let version: i64 =
+                    connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+                if version < SCHEMA_VERSION_PRESENCE_LEASES {
+                    clear_legacy_occupied_leases(connection)?;
+                    connection.execute_batch(&format!(
+                        "PRAGMA user_version = {SCHEMA_VERSION_PRESENCE_LEASES}"
+                    ))?;
+                }
                 Ok(())
             })
             .await
@@ -743,7 +773,6 @@ impl RuntimeHostStore {
                 let player_slots_json = match serde_json::to_string(&initial_player_slots(
                     runtime_profile.max_players,
                     &request.seat_id,
-                    grant_expires_unix_ms,
                     &metadata,
                 )) {
                     Ok(value) => value,
@@ -1405,6 +1434,128 @@ impl RuntimeHostStore {
         stored.into_session()
     }
 
+    /// Reconciles sessions that no longer have a client request to drive them.
+    ///
+    /// The policy is deliberately conservative for running games:
+    /// - an occupied slot whose presence lease lapsed (a browser that stopped
+    ///   renewing) becomes `disconnected` with the normal reconnect grace;
+    /// - expired reservations and expired reconnect grace free their slots;
+    /// - a running session with no participant left (see
+    ///   `session_has_participants`) is asked to stop gracefully;
+    /// - a launch transition that has not progressed within
+    ///   `transition_timeout_ms` is asked to stop gracefully;
+    /// - a graceful stop the runtime never acknowledges within
+    ///   `stopping_timeout_ms` is terminalized, which removes it from the host
+    ///   assignment list so the agent reaps the process.
+    ///
+    /// `unhealthy` is a health report, not a transition, so it is never timed
+    /// out here; host loss is handled separately by heartbeat expiry.
+    pub async fn reconcile_sessions(
+        &self,
+        now_unix_ms: u64,
+        transition_timeout_ms: u64,
+        stopping_timeout_ms: u64,
+        disconnect_grace_ms: u64,
+    ) -> Result<SessionReconcileSummary, StoreError> {
+        let now = to_sql_integer(now_unix_ms, "session reconciliation timestamp")?;
+        let transition_cutoff = to_sql_integer(
+            now_unix_ms.saturating_sub(transition_timeout_ms),
+            "session transition cutoff",
+        )?;
+        let stopping_cutoff = to_sql_integer(
+            now_unix_ms.saturating_sub(stopping_timeout_ms),
+            "session stopping cutoff",
+        )?;
+        self.connection
+            .call(
+                move |connection| -> tokio_rusqlite::rusqlite::Result<SessionReconcileSummary> {
+                    let transaction = connection.transaction()?;
+                    let mut summary = SessionReconcileSummary::default();
+                    let rows = transaction
+                        .prepare(
+                            "SELECT id, state, player_slots_json, updated_unix_ms FROM sessions
+                             WHERE state NOT IN
+                                 ('stopped','allocation_failed','launch_failed','runtime_lost','terminated')
+                             ORDER BY created_unix_ms, id",
+                        )?
+                        .query_map([], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, i64>(3)?,
+                            ))
+                        })?
+                        .collect::<Result<Vec<_>, _>>()?;
+
+                    for (id, state, player_slots_json, updated) in rows {
+                        if state == "stopping" {
+                            if updated <= stopping_cutoff {
+                                transaction.execute(
+                                    "UPDATE sessions SET state = 'terminated', updated_unix_ms = ?2,
+                                     failure_reason = 'graceful stop timed out' WHERE id = ?1",
+                                    params![id, now],
+                                )?;
+                                record_session_event(
+                                    &transaction,
+                                    &id,
+                                    "terminated",
+                                    now,
+                                    "graceful stop timed out",
+                                )?;
+                                summary.terminated += 1;
+                            }
+                            continue;
+                        }
+
+                        let mut slots: Vec<PlayerSlot> = serde_json::from_str(&player_slots_json)
+                            .map_err(|error| {
+                                tokio_rusqlite::rusqlite::Error::ToSqlConversionFailure(Box::new(
+                                    error,
+                                ))
+                            })?;
+                        let before = slots.clone();
+                        summary.presence_expired +=
+                            expire_presence_leases(&mut slots, now_unix_ms, disconnect_grace_ms);
+                        expire_slot_leases(&mut slots, now_unix_ms);
+                        if slots != before {
+                            let updated_slots = serde_json::to_string(&slots).map_err(|error| {
+                                tokio_rusqlite::rusqlite::Error::ToSqlConversionFailure(Box::new(
+                                    error,
+                                ))
+                            })?;
+                            transaction.execute(
+                                "UPDATE sessions SET player_slots_json = ?2 WHERE id = ?1",
+                                params![id, updated_slots],
+                            )?;
+                        }
+
+                        let detail = if matches!(
+                            state.as_str(),
+                            "requested" | "allocating" | "starting" | "ready"
+                        ) && updated <= transition_cutoff
+                        {
+                            Some("session transition timed out; graceful stop requested")
+                        } else if is_running_state(&state)
+                            && !session_has_participants(&transaction, &id, &slots, now)?
+                        {
+                            Some("participant leases expired; graceful stop requested")
+                        } else {
+                            None
+                        };
+                        if let Some(detail) = detail {
+                            request_graceful_stop(&transaction, &id, now, detail)?;
+                            summary.stop_requested += 1;
+                        }
+                    }
+                    transaction.commit()?;
+                    Ok(summary)
+                },
+            )
+            .await
+            .map_err(StoreError::database)
+    }
+
     pub async fn reserve_player_slot(
         &self,
         session_id: String,
@@ -1720,6 +1871,81 @@ impl RuntimeHostStore {
         stored.into_session()
     }
 
+    pub async fn renew_player_slot_lease(
+        &self,
+        session_id: String,
+        player_number: u32,
+        seat_id: String,
+        now_unix_ms: u64,
+        lease_duration_ms: u64,
+    ) -> Result<Session, StoreError> {
+        let expires_unix_ms = now_unix_ms.saturating_add(lease_duration_ms);
+        let stored = self
+            .connection
+            .call(
+                move |connection| -> tokio_rusqlite::rusqlite::Result<
+                    Result<StoredSession, SlotReservationRejection>,
+                > {
+                    let transaction = connection.transaction()?;
+                    let current = transaction
+                        .query_row(
+                            "SELECT state, player_slots_json FROM sessions WHERE id = ?1",
+                            [&session_id],
+                            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                        )
+                        .optional()?;
+                    let Some((state_name, player_slots_json)) = current else {
+                        return Ok(Err(SlotReservationRejection::SessionNotFound));
+                    };
+                    if parse_session_state(&state_name).is_err() {
+                        return Ok(Err(SlotReservationRejection::InvalidStoredState));
+                    }
+                    // Browsers may signal while a launch is still settling, so
+                    // presence renewal follows every running state, not just active.
+                    if !is_running_state(&state_name) {
+                        return Ok(Err(SlotReservationRejection::Unavailable));
+                    }
+                    let mut slots: Vec<PlayerSlot> = match serde_json::from_str(&player_slots_json)
+                    {
+                        Ok(value) => value,
+                        Err(_) => return Ok(Err(SlotReservationRejection::InvalidStoredSlots)),
+                    };
+                    expire_slot_leases(&mut slots, now_unix_ms);
+                    let Some(slot) = slots
+                        .iter_mut()
+                        .find(|slot| slot.player_number == player_number)
+                    else {
+                        return Ok(Err(SlotReservationRejection::SlotNotFound));
+                    };
+                    if slot.state != PlayerSlotState::Occupied
+                        || slot.seat_id.as_deref() != Some(seat_id.as_str())
+                    {
+                        return Ok(Err(SlotReservationRejection::Unavailable));
+                    }
+                    slot.lease_expires_unix_ms = Some(expires_unix_ms);
+                    let updated_slots = match serde_json::to_string(&slots) {
+                        Ok(value) => value,
+                        Err(_) => return Ok(Err(SlotReservationRejection::InvalidStoredSlots)),
+                    };
+                    transaction.execute(
+                        "UPDATE sessions SET player_slots_json = ?2 WHERE id = ?1",
+                        params![session_id, updated_slots],
+                    )?;
+                    let stored = transaction.query_row(
+                        &session_select_sql("WHERE id = ?1"),
+                        [&session_id],
+                        StoredSession::from_row,
+                    )?;
+                    transaction.commit()?;
+                    Ok(Ok(stored))
+                },
+            )
+            .await
+            .map_err(StoreError::database)?
+            .map_err(StoreError::from_slot_reservation_rejection)?;
+        stored.into_session()
+    }
+
     pub async fn disconnect_player_slot(
         &self,
         session_id: String,
@@ -1890,37 +2116,82 @@ fn stop_if_unattended(
         [session_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if !matches!(
-        state.as_str(),
-        "allocating" | "starting" | "ready" | "active" | "unhealthy"
-    ) {
+    if !is_running_state(&state) {
         return Ok(());
     }
     let mut slots: Vec<PlayerSlot> = serde_json::from_str(&json).map_err(|error| {
         tokio_rusqlite::rusqlite::Error::ToSqlConversionFailure(Box::new(error))
     })?;
     expire_slot_leases(&mut slots, now as u64);
-    // Protect an unexpired reservation while a join is being completed.
+    if session_has_participants(connection, session_id, &slots, now)? {
+        return Ok(());
+    }
+    request_graceful_stop(
+        connection,
+        session_id,
+        now,
+        "last participant left; graceful stop requested",
+    )
+}
+
+/// Lifecycle states in which a runtime may be launching or serving players.
+fn is_running_state(state: &str) -> bool {
+    matches!(
+        state,
+        "requested" | "allocating" | "starting" | "ready" | "active" | "unhealthy"
+    )
+}
+
+/// The single participant rule shared by explicit leave and periodic
+/// reconciliation. Call after expiring leases. A session is attended while any
+/// slot is occupied, held by an unexpired reservation (a join in progress), or
+/// held by an unexpired reconnect grace, or while any spectator grant is live.
+fn session_has_participants(
+    connection: &tokio_rusqlite::rusqlite::Connection,
+    session_id: &str,
+    slots: &[PlayerSlot],
+    now: i64,
+) -> tokio_rusqlite::rusqlite::Result<bool> {
     if slots.iter().any(|slot| {
         matches!(
             slot.state,
-            PlayerSlotState::Occupied | PlayerSlotState::Reserved
+            PlayerSlotState::Occupied | PlayerSlotState::Reserved | PlayerSlotState::Disconnected
         )
     }) {
-        return Ok(());
+        return Ok(true);
     }
-    let watching: bool = connection.query_row(
+    connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM spectator_grants WHERE session_id = ?1 AND expires_unix_ms > ?2)",
-        params![session_id, now], |row| row.get(0),
+        params![session_id, now],
+        |row| row.get(0),
+    )
+}
+
+fn request_graceful_stop(
+    connection: &tokio_rusqlite::rusqlite::Connection,
+    session_id: &str,
+    now: i64,
+    detail: &str,
+) -> tokio_rusqlite::rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE sessions SET state = 'stopping', updated_unix_ms = ?2, failure_reason = NULL
+         WHERE id = ?1",
+        params![session_id, now],
     )?;
-    if watching {
-        return Ok(());
-    }
-    connection.execute("UPDATE sessions SET state = 'stopping', updated_unix_ms = ?2, failure_reason = NULL WHERE id = ?1", params![session_id, now])?;
+    record_session_event(connection, session_id, "stopping", now, detail)
+}
+
+fn record_session_event(
+    connection: &tokio_rusqlite::rusqlite::Connection,
+    session_id: &str,
+    state: &str,
+    now: i64,
+    detail: &str,
+) -> tokio_rusqlite::rusqlite::Result<()> {
     connection.execute(
         "INSERT INTO session_events (session_id, state, occurred_unix_ms, detail)
-        VALUES (?1, 'stopping', ?2, 'last participant left; graceful stop requested')",
-        params![session_id, now],
+         VALUES (?1, ?2, ?3, ?4)",
+        params![session_id, state, now, detail],
     )?;
     Ok(())
 }
@@ -1928,7 +2199,6 @@ fn stop_if_unattended(
 fn initial_player_slots(
     max_players: u32,
     seat_id: &str,
-    lease_expires_unix_ms: u64,
     metadata: &GameMetadata,
 ) -> Vec<PlayerSlot> {
     let slot_count = max_players.max(1);
@@ -1940,7 +2210,7 @@ fn initial_player_slots(
                     player_number,
                     state: PlayerSlotState::Occupied,
                     seat_id: Some(seat_id.to_owned()),
-                    lease_expires_unix_ms: Some(lease_expires_unix_ms),
+                    lease_expires_unix_ms: None,
                     presentation,
                 }
             } else {
@@ -1984,6 +2254,9 @@ fn player_slot_presentation(player_number: u32, metadata: &GameMetadata) -> Play
     presentation
 }
 
+/// Frees reservations and reconnect-grace holds whose lease has passed.
+/// Occupied slots are never freed here: an occupied lease is a presence lease
+/// and only reconciliation turns its expiry into a reconnect grace period.
 fn expire_slot_leases(slots: &mut [PlayerSlot], now_unix_ms: u64) {
     for slot in slots {
         if matches!(
@@ -1998,6 +2271,67 @@ fn expire_slot_leases(slots: &mut [PlayerSlot], now_unix_ms: u64) {
             slot.lease_expires_unix_ms = None;
         }
     }
+}
+
+fn clear_legacy_occupied_leases(
+    connection: &tokio_rusqlite::rusqlite::Connection,
+) -> tokio_rusqlite::rusqlite::Result<()> {
+    let rows = connection
+        .prepare(
+            "SELECT id, player_slots_json FROM sessions
+             WHERE state NOT IN
+                 ('stopped','allocation_failed','launch_failed','runtime_lost','terminated')",
+        )?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, json) in rows {
+        let mut slots: Vec<PlayerSlot> = serde_json::from_str(&json).map_err(|error| {
+            tokio_rusqlite::rusqlite::Error::ToSqlConversionFailure(Box::new(error))
+        })?;
+        let mut changed = false;
+        for slot in &mut slots {
+            if slot.state == PlayerSlotState::Occupied && slot.lease_expires_unix_ms.is_some() {
+                slot.lease_expires_unix_ms = None;
+                changed = true;
+            }
+        }
+        if changed {
+            let updated = serde_json::to_string(&slots).map_err(|error| {
+                tokio_rusqlite::rusqlite::Error::ToSqlConversionFailure(Box::new(error))
+            })?;
+            connection.execute(
+                "UPDATE sessions SET player_slots_json = ?2 WHERE id = ?1",
+                params![id, updated],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves occupied slots whose presence lease lapsed to `disconnected`, keeping
+/// the seat identity so the same seat can reconnect during the grace period.
+/// Occupied slots without a lease (native seats) are untouched. Returns the
+/// number of slots changed.
+fn expire_presence_leases(
+    slots: &mut [PlayerSlot],
+    now_unix_ms: u64,
+    disconnect_grace_ms: u64,
+) -> u64 {
+    let mut changed = 0;
+    for slot in slots {
+        if slot.state == PlayerSlotState::Occupied
+            && slot
+                .lease_expires_unix_ms
+                .is_some_and(|expires| expires <= now_unix_ms)
+        {
+            slot.state = PlayerSlotState::Disconnected;
+            slot.lease_expires_unix_ms = Some(now_unix_ms.saturating_add(disconnect_grace_ms));
+            changed += 1;
+        }
+    }
+    changed
 }
 
 fn first_available_media_port(

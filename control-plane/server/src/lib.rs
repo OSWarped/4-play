@@ -59,6 +59,10 @@ const MAX_WEBRTC_SDP_BYTES: usize = 256 * 1024;
 const WEBRTC_PUBLISHER_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_WEBRTC_SESSION_PORT_START: u16 = 43_000;
 const WEBRTC_INPUT_LEASE_MS: u64 = 60_000;
+/// Presence lease a browser player's occupied slot receives on each successful
+/// WebRTC offer or input-lease renewal. Browsers renew every 20 seconds, so this
+/// tolerates two missed renewals before reconciliation starts reconnect grace.
+const PLAYER_PRESENCE_LEASE_MS: u64 = WEBRTC_INPUT_LEASE_MS;
 type BrowserConnectInfo = Option<Extension<ConnectInfo<SocketAddr>>>;
 #[derive(Clone)]
 struct WanMediaRequest {
@@ -252,6 +256,7 @@ pub async fn app_with_database_tokens_ports_assets_and_preview(
         preview_stale_after,
         None,
         None,
+        None,
     )
     .await
 }
@@ -266,21 +271,78 @@ pub async fn app_with_database_tokens_ports_assets_preview_and_webrtc(
     preview_stale_after: Duration,
     webrtc_test_pattern_publisher_url: Option<String>,
     webrtc_session_publisher_url_template: Option<String>,
+    session_reconcile: Option<SessionReconcileConfig>,
 ) -> Result<Router, StoreError> {
-    Ok(app_with_state(
-        AppState::persistent(
-            path,
-            offline_after,
-            seat_api_token,
-            runtime_host_api_token,
-            port_pools,
-            asset_root,
-            preview_stale_after,
-            webrtc_test_pattern_publisher_url,
-            webrtc_session_publisher_url_template,
-        )
-        .await?,
-    ))
+    let state = AppState::persistent(
+        path,
+        offline_after,
+        seat_api_token,
+        runtime_host_api_token,
+        port_pools,
+        asset_root,
+        preview_stale_after,
+        webrtc_test_pattern_publisher_url,
+        webrtc_session_publisher_url_template,
+    )
+    .await?;
+    if let Some(config) = session_reconcile {
+        spawn_session_reconciler(&state, config);
+    }
+    Ok(app_with_state(state))
+}
+
+/// Timing for the control plane's periodic session reconciliation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionReconcileConfig {
+    /// How often reconciliation runs.
+    pub interval: Duration,
+    /// How long a launch may sit in requested/allocating/starting/ready.
+    /// Keep this above the host's startup media timeout.
+    pub transition_timeout: Duration,
+    /// How long a graceful stop may go unacknowledged before termination.
+    pub stopping_timeout: Duration,
+}
+
+impl Default for SessionReconcileConfig {
+    fn default() -> Self {
+        Self {
+            interval: Duration::from_secs(30),
+            transition_timeout: Duration::from_secs(120),
+            stopping_timeout: Duration::from_secs(120),
+        }
+    }
+}
+
+/// Runs reconciliation in-process against the shared store, so it needs no
+/// credential, loopback listener, or HTTP round trip.
+fn spawn_session_reconciler(state: &AppState, config: SessionReconcileConfig) {
+    let store = state.runtime_hosts.clone();
+    let disconnect_grace_ms = state.grant_ttl_ms;
+    let transition_timeout_ms = duration_ms(config.transition_timeout);
+    let stopping_timeout_ms = duration_ms(config.stopping_timeout);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(config.interval);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            match store
+                .reconcile_sessions(
+                    unix_time_ms(),
+                    transition_timeout_ms,
+                    stopping_timeout_ms,
+                    disconnect_grace_ms,
+                )
+                .await
+            {
+                Ok(summary) if !summary.is_empty() => eprintln!(
+                    "session reconciliation: presence_expired={} stop_requested={} terminated={}",
+                    summary.presence_expired, summary.stop_requested, summary.terminated
+                ),
+                Ok(_) => {}
+                Err(error) => eprintln!("session reconciliation failed: {error}"),
+            }
+        }
+    });
 }
 
 pub fn app_with_state(state: AppState) -> Router {
@@ -1259,6 +1321,10 @@ async fn signal_session_webrtc_offer(
     )
     .await?;
     validate_sdp("invalid_sdp_answer", "SDP answer", &answer)?;
+    if let Some(input) = input.as_ref() {
+        // Presence starts with the offer, not the first 20-second renewal.
+        renew_player_presence(&state, &session.id, input.player, &request.seat_id).await?;
+    }
 
     Ok(Json(WebRtcAnswerResponse {
         session_id: session.id,
@@ -1374,7 +1440,30 @@ async fn renew_webrtc_input_lease(
             "browser input peer is no longer active",
         ));
     }
+    renew_player_presence(&state, &session.id, player, &request.seat_id).await?;
     Ok(Json(json!({"expires_unix_ms": input.expires})))
+}
+
+/// A browser player proves presence by keeping its WebRTC input peer alive.
+/// Native seats never call this, so their occupied slots keep no lease.
+async fn renew_player_presence(
+    state: &AppState,
+    session_id: &str,
+    player: u32,
+    seat_id: &str,
+) -> Result<(), ApiError> {
+    state
+        .runtime_hosts
+        .renew_player_slot_lease(
+            session_id.to_owned(),
+            player,
+            seat_id.to_owned(),
+            unix_time_ms(),
+            PLAYER_PRESENCE_LEASE_MS,
+        )
+        .await
+        .map(|_| ())
+        .map_err(ApiError::store)
 }
 
 fn attach_webrtc_signaling_to_session(state: &AppState, mut session: Session) -> Session {
@@ -2168,10 +2257,11 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use super::{
-        AppState, DEFAULT_OFFLINE_AFTER, PortPoolConfig, app, app_with_database,
+        AppState, DEFAULT_GRANT_TTL, DEFAULT_OFFLINE_AFTER, PLAYER_PRESENCE_LEASE_MS,
+        PortPoolConfig, RuntimeHostStore, app, app_with_database,
         app_with_database_tokens_and_ports, app_with_database_tokens_ports_and_assets,
-        app_with_database_tokens_ports_assets_and_preview, app_with_state,
-        session_webrtc_publisher_url,
+        app_with_database_tokens_ports_assets_and_preview, app_with_state, duration_ms,
+        session_webrtc_publisher_url, store, unix_time_ms,
     };
     use axum::{
         Router,
@@ -2211,6 +2301,335 @@ mod tests {
             assert_eq!(status, 200);
         }
         (service, id)
+    }
+
+    const TEST_TRANSITION_TIMEOUT_MS: u64 = 120_000;
+    const TEST_STOPPING_TIMEOUT_MS: u64 = 120_000;
+
+    /// Like `active_leave_fixture`, but keeps the shared store so tests can run
+    /// reconciliation at chosen instants. `advance_to` stops after that state.
+    async fn reconcile_fixture(advance_to: &[&str]) -> (Router, RuntimeHostStore, String) {
+        let state = AppState::in_memory(DEFAULT_OFFLINE_AFTER).await.unwrap();
+        let store = state.runtime_hosts.clone();
+        let service = app_with_state(state);
+        register_host_and_catalog(&service).await;
+        let (status, session) = request_json(
+            service.clone(),
+            Method::POST,
+            "/api/v1/sessions",
+            Some(session_request("seat-one")),
+        )
+        .await;
+        assert_eq!(status, 201);
+        let id = session["id"].as_str().unwrap().to_owned();
+        for state in advance_to {
+            let (status, _) = request_json(
+                service.clone(),
+                Method::PUT,
+                &format!("/api/v1/runtime-hosts/reference-linux/sessions/{id}/state"),
+                Some(json!({"state":state})),
+            )
+            .await;
+            assert_eq!(status, 200, "advance to {state}");
+        }
+        (service, store, id)
+    }
+
+    async fn reconcile_at(
+        store: &RuntimeHostStore,
+        now_unix_ms: u64,
+    ) -> store::SessionReconcileSummary {
+        store
+            .reconcile_sessions(
+                now_unix_ms,
+                TEST_TRANSITION_TIMEOUT_MS,
+                TEST_STOPPING_TIMEOUT_MS,
+                duration_ms(DEFAULT_GRANT_TTL),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn session_json(service: &Router, id: &str) -> Value {
+        let (status, session) = request_json(
+            service.clone(),
+            Method::GET,
+            &format!("/api/v1/sessions/{id}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        session
+    }
+
+    const ACTIVE: &[&str] = &["starting", "ready", "active"];
+
+    #[tokio::test]
+    async fn reconcile_never_expires_a_native_occupied_slot_without_presence_lease() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let later = unix_time_ms() + 24 * 60 * 60 * 1000;
+        assert!(reconcile_at(&store, later).await.is_empty());
+        let session = session_json(&service, &id).await;
+        assert_eq!(session["state"], "active");
+        assert_eq!(session["player_slots"][0]["state"], "occupied");
+        assert!(session["player_slots"][0]["lease_expires_unix_ms"].is_null());
+    }
+
+    #[tokio::test]
+    async fn lapsed_browser_presence_enters_reconnect_grace_before_shutdown() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let renewed = unix_time_ms();
+        store
+            .renew_player_slot_lease(
+                id.clone(),
+                1,
+                "seat-one".into(),
+                renewed,
+                PLAYER_PRESENCE_LEASE_MS,
+            )
+            .await
+            .unwrap();
+        let lapse = renewed + PLAYER_PRESENCE_LEASE_MS;
+
+        assert!(reconcile_at(&store, lapse - 1).await.is_empty());
+        assert_eq!(
+            session_json(&service, &id).await["player_slots"][0]["state"],
+            "occupied"
+        );
+
+        let summary = reconcile_at(&store, lapse).await;
+        assert_eq!(summary.presence_expired, 1);
+        assert_eq!(summary.stop_requested, 0);
+        let session = session_json(&service, &id).await;
+        assert_eq!(session["state"], "active");
+        assert_eq!(session["player_slots"][0]["state"], "disconnected");
+        assert_eq!(session["player_slots"][0]["seat_id"], "seat-one");
+        let grace_end = session["player_slots"][0]["lease_expires_unix_ms"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(grace_end, lapse + duration_ms(DEFAULT_GRANT_TTL));
+
+        // The same seat can still reclaim its slot during grace.
+        assert!(reconcile_at(&store, grace_end - 1).await.is_empty());
+        let summary = reconcile_at(&store, grace_end).await;
+        assert_eq!(summary.stop_requested, 1);
+        let session = session_json(&service, &id).await;
+        assert_eq!(session["state"], "stopping");
+        assert_eq!(session["player_slots"][0]["state"], "open");
+    }
+
+    #[tokio::test]
+    async fn reconcile_honors_explicit_disconnect_grace() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let (_, disconnected) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/1/disconnect"),
+            Some(json!({"seat_id":"seat-one"})),
+        )
+        .await;
+        let grace_end = disconnected["player_slots"][0]["lease_expires_unix_ms"]
+            .as_u64()
+            .unwrap();
+
+        // Regression: a disconnected slot is a participant, so the very next
+        // pass must not end the game while the player may still reconnect.
+        assert!(
+            reconcile_at(&store, unix_time_ms() + 30_000)
+                .await
+                .is_empty()
+        );
+        assert_eq!(session_json(&service, &id).await["state"], "active");
+
+        assert_eq!(reconcile_at(&store, grace_end).await.stop_requested, 1);
+        assert_eq!(session_json(&service, &id).await["state"], "stopping");
+    }
+
+    #[tokio::test]
+    async fn spectator_grant_keeps_unplayed_session_until_it_expires() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let (status, viewer) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/spectators"),
+            Some(json!({"seat_id":"viewer","destination_address":"192.0.2.25"})),
+        )
+        .await;
+        assert_eq!(status, 201);
+        let (_, left) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/1/release"),
+            Some(json!({"seat_id":"seat-one"})),
+        )
+        .await;
+        assert_eq!(left["state"], "active");
+        let expires = viewer["expires_unix_ms"].as_u64().unwrap();
+
+        assert!(reconcile_at(&store, expires - 1).await.is_empty());
+        assert_eq!(reconcile_at(&store, expires).await.stop_requested, 1);
+        assert_eq!(session_json(&service, &id).await["state"], "stopping");
+    }
+
+    #[tokio::test]
+    async fn explicit_leave_preserves_another_players_reconnect_grace() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        for action in ["reserve", "connect"] {
+            let (status, _) = request_json(
+                service.clone(),
+                Method::POST,
+                &format!("/api/v1/sessions/{id}/player-slots/2/{action}"),
+                Some(json!({"seat_id":"seat-two"})),
+            )
+            .await;
+            assert_eq!(status, 200, "{action}");
+        }
+        let (_, disconnected) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/1/disconnect"),
+            Some(json!({"seat_id":"seat-one"})),
+        )
+        .await;
+        let grace_end = disconnected["player_slots"][0]["lease_expires_unix_ms"]
+            .as_u64()
+            .unwrap();
+        let (_, left) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/2/release"),
+            Some(json!({"seat_id":"seat-two"})),
+        )
+        .await;
+        assert_eq!(left["state"], "active", "player 1 may still reconnect");
+
+        assert_eq!(reconcile_at(&store, grace_end).await.stop_requested, 1);
+        assert_eq!(session_json(&service, &id).await["state"], "stopping");
+    }
+
+    #[tokio::test]
+    async fn stuck_launch_transitions_are_stopped_after_the_timeout() {
+        for advance_to in [&[][..], &["starting"][..]] {
+            let (service, store, id) = reconcile_fixture(advance_to).await;
+            let updated = unix_time_ms();
+            assert!(
+                reconcile_at(&store, updated + TEST_TRANSITION_TIMEOUT_MS - 1_000)
+                    .await
+                    .is_empty()
+            );
+            let summary = reconcile_at(&store, updated + TEST_TRANSITION_TIMEOUT_MS + 1_000).await;
+            assert_eq!(summary.stop_requested, 1, "{advance_to:?}");
+            assert_eq!(session_json(&service, &id).await["state"], "stopping");
+        }
+    }
+
+    #[tokio::test]
+    async fn unacknowledged_stop_is_terminated_and_leaves_host_assignments() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let (_, stopping) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/stop"),
+            None,
+        )
+        .await;
+        assert_eq!(stopping["state"], "stopping");
+        let requested = unix_time_ms();
+        assert!(
+            reconcile_at(&store, requested + TEST_STOPPING_TIMEOUT_MS - 1_000)
+                .await
+                .is_empty()
+        );
+        let summary = reconcile_at(&store, requested + TEST_STOPPING_TIMEOUT_MS + 1_000).await;
+        assert_eq!(summary.terminated, 1);
+        let session = session_json(&service, &id).await;
+        assert_eq!(session["state"], "terminated");
+        assert_eq!(session["failure_reason"], "graceful stop timed out");
+
+        let (status, assignments) = request_json(
+            service,
+            Method::GET,
+            "/api/v1/runtime-hosts/reference-linux/sessions",
+            None,
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert!(
+            assignments["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|assignment| assignment["session_id"] != id.as_str()),
+            "the agent reaps runtimes that are no longer assigned"
+        );
+    }
+
+    #[tokio::test]
+    async fn unhealthy_session_with_players_is_not_timed_out() {
+        let (service, store, id) = reconcile_fixture(ACTIVE).await;
+        let (status, unhealthy) = request_json(
+            service.clone(),
+            Method::PUT,
+            &format!("/api/v1/runtime-hosts/reference-linux/sessions/{id}/state"),
+            Some(json!({"state":"unhealthy","failure_reason":"encoder stalled"})),
+        )
+        .await;
+        assert_eq!(status, 200, "{unhealthy}");
+        let later = unix_time_ms() + 24 * 60 * 60 * 1000;
+        assert!(reconcile_at(&store, later).await.is_empty());
+        assert_eq!(session_json(&service, &id).await["state"], "unhealthy");
+    }
+
+    #[tokio::test]
+    async fn upgrade_clears_unenforced_legacy_occupied_leases_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("control-plane.sqlite3");
+        let service = app_with_database(&database, DEFAULT_OFFLINE_AFTER)
+            .await
+            .unwrap();
+        register_host_and_catalog(&service).await;
+        let (_, created) = request_json(
+            service.clone(),
+            Method::POST,
+            "/api/v1/sessions",
+            Some(session_request("seat-one")),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap().to_owned();
+        drop(service);
+
+        // Recreate a pre-upgrade row: creator lease set to the grant expiry.
+        {
+            let connection = tokio_rusqlite::rusqlite::Connection::open(&database).unwrap();
+            let json: String = connection
+                .query_row(
+                    "SELECT player_slots_json FROM sessions WHERE id = ?1",
+                    [&id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut slots: Vec<Value> = serde_json::from_str(&json).unwrap();
+            slots[0]["lease_expires_unix_ms"] = json!(1);
+            connection
+                .execute(
+                    "UPDATE sessions SET player_slots_json = ?2 WHERE id = ?1",
+                    tokio_rusqlite::params![id, serde_json::to_string(&slots).unwrap()],
+                )
+                .unwrap();
+            connection.execute_batch("PRAGMA user_version = 0").unwrap();
+        }
+
+        let reopened = app_with_database(&database, DEFAULT_OFFLINE_AFTER)
+            .await
+            .unwrap();
+        let session = session_json(&reopened, &id).await;
+        assert_eq!(session["player_slots"][0]["state"], "occupied");
+        assert!(session["player_slots"][0]["lease_expires_unix_ms"].is_null());
+        let connection = tokio_rusqlite::rusqlite::Connection::open(&database).unwrap();
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1);
     }
 
     #[tokio::test]
@@ -3367,6 +3786,9 @@ mod tests {
             "/api/v1/sessions/{}/player-slots/1/webrtc-input/lease",
             created["id"].as_str().unwrap()
         );
+        let id = created["id"].as_str().unwrap().to_owned();
+        assert!(created["player_slots"][0]["lease_expires_unix_ms"].is_null());
+        let before_renewal = unix_time_ms();
         let (status, _) = request_json(
             service.clone(),
             Method::POST,
@@ -3375,14 +3797,26 @@ mod tests {
         )
         .await;
         assert_eq!(status, 200);
+        // A confirmed live input peer is browser presence for the slot.
+        let presence =
+            session_json(&service, &id).await["player_slots"][0]["lease_expires_unix_ms"]
+                .as_u64()
+                .expect("renewal sets a presence lease");
+        assert!(presence >= before_renewal + PLAYER_PRESENCE_LEASE_MS);
+        assert!(presence <= unix_time_ms() + PLAYER_PRESENCE_LEASE_MS);
         let (status, _) = request_json(
-            service,
+            service.clone(),
             Method::POST,
             &path,
             Some(json!({"seat_id":"seat-one", "peer_id":uuid::Uuid::new_v4().to_string()})),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+        // A stale peer must not extend presence.
+        assert_eq!(
+            session_json(&service, &id).await["player_slots"][0]["lease_expires_unix_ms"],
+            presence
+        );
     }
 
     #[test]
@@ -4353,10 +4787,7 @@ mod tests {
         assert_eq!(first["player_slots"][0]["player_number"], 1);
         assert_eq!(first["player_slots"][0]["state"], "occupied");
         assert_eq!(first["player_slots"][0]["seat_id"], "seat-one");
-        assert_eq!(
-            first["player_slots"][0]["lease_expires_unix_ms"],
-            first["connection_grant"]["expires_unix_ms"]
-        );
+        assert!(first["player_slots"][0]["lease_expires_unix_ms"].is_null());
         assert_eq!(first["player_slots"][1]["player_number"], 2);
         assert_eq!(first["player_slots"][1]["state"], "open");
         assert!(first["player_slots"][1]["seat_id"].is_null());

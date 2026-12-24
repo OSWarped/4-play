@@ -52,6 +52,23 @@ an external session/media end, the seat marks the slot `disconnected` and keeps
 the seat identity for the reconnect grace period before the slot can become
 open again.
 
+### Leases and presence
+
+See [ADR-0007](../adr/ADR-0007-session-reconciliation-and-presence-leases.md).
+
+| Slot state | `lease_expires_unix_ms` means | On expiry |
+|---|---|---|
+| `reserved` | join must complete by then | slot becomes `open` |
+| `occupied`, no lease | native seat or newly connected seat; never expires | — |
+| `occupied`, lease set | browser presence; renewed on each WebRTC player offer and 20-second input-lease renewal (60-second lease) | slot becomes `disconnected` with reconnect grace, keeping the seat |
+| `disconnected` | reconnect grace (300 seconds) | slot becomes `open` |
+
+A session is attended while any slot is `occupied`, or `reserved` or
+`disconnected` with an unexpired lease, or while any spectator grant is
+unexpired. Explicit leave applies this rule immediately. The control plane's
+periodic reconciliation applies it to every running session, so a game whose
+last participant's grace ends is asked to stop without a client request.
+
 ## Fixed and interchangeable slots
 
 Packages declare one of:
