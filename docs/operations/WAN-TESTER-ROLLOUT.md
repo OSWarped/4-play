@@ -59,8 +59,9 @@ The new helper stages configuration only; public activation is still separate.
    LAN NAT hairpin. Verify direct ICE and deliberately forced TURN, then normal
    automatic selection. Confirm leave/reconnect, multiple seats, and cleanup.
 
-Keep `/admin`, raw control-plane APIs, internal publisher HTTP, and legacy input/
-media ports private. Public nginx routing must allow only required client assets
+Keep runtime-host APIs, signaling, internal publisher HTTP, and legacy input/
+media ports private. The Admin console and its raw API routes are reachable only
+with the dedicated Admin token (ADR-0008). Public nginx routing must allow only required client assets
 and scoped client endpoints, rather than proxying every backend route. Rotate
 development tokens before public activation. Avoid invitation secrets in logs.
 
@@ -133,7 +134,8 @@ reruns the gate but installs/activates no service. Preserve the original baselin
 See [current validation evidence](../testing/WAN-BROWSER-ACCESS.md).
 
 - Uninvited/expired/revoked testers cannot enroll or create media sessions.
-- Admin and unscoped APIs remain inaccessible via the public hostname.
+- Unscoped and runtime-host APIs remain inaccessible via the public hostname;
+  Admin API routes refuse every credential except the Admin token.
 - Forged proxy headers cannot bypass enrollment or alter the trusted media peer.
 - Existing LAN playback and both existing nginx sites still work.
 - Browser reports selected candidate type, RTT, jitter/loss, and decode/render

@@ -72,7 +72,7 @@ def material():
         raise ValueError("Incomplete enrollment settings") from None
 
 
-def verify_host():
+def verify_host(allow_protected_edge=False):
     import pwd
     uid = pwd.getpwnam("blake").pw_uid
     if uid == 0:
@@ -119,9 +119,10 @@ def verify_host():
     status = run(["/usr/bin/curl", "--silent", "--show-error", "--max-time", "10", "--output", "/dev/null",
                   "--write-out", "%{http_code}", "--resolve", "arcade.blakemilam.com:443:127.0.0.1",
                   ORIGIN + "/client-v4"], capture_output=True, text=True).stdout
-    if status != "503":
-        raise ValueError("Arcade HTTPS must still be staged (503)")
-    print("PASS: arcade HTTPS still returns staging 503")
+    allowed = {"503", "200"} if allow_protected_edge else {"503"}
+    if status not in allowed:
+        raise ValueError("Arcade HTTPS must be staged or an explicitly allowed protected edge")
+    print("PASS: arcade HTTPS is staged or serving the protected client")
 
 
 def install(files):

@@ -51,6 +51,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     let seat_api_token = required_secret("FOURPLAY_SEAT_API_TOKEN")?;
     let runtime_host_api_token = required_secret("FOURPLAY_RUNTIME_HOST_API_TOKEN")?;
+    // Optional: only the protected WAN edge uses it, and only for Admin.
+    let admin_api_token = env::var("FOURPLAY_ADMIN_API_TOKEN").ok();
+    if admin_api_token.as_deref() == Some(runtime_host_api_token.as_str()) {
+        return Err("FOURPLAY_ADMIN_API_TOKEN must differ from the runtime-host API token".into());
+    }
+    let remote_admin_seat_token = seat_api_token.clone();
     let port_pools = port_pool_config()?;
     let asset_root = env::var("FOURPLAY_ASSET_ROOT").ok().map(PathBuf::from);
     let preview_stale_ms = env::var("FOURPLAY_PREVIEW_STALE_MS")
@@ -119,6 +125,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     )
     .await
     .map_err(std::io::Error::other)?;
+    // Outermost, so it gates every merged /api/v1 route.
+    let app =
+        control_plane_server::with_remote_admin(app, &remote_admin_seat_token, admin_api_token)
+            .map_err(std::io::Error::other)?;
 
     println!(
         "4-Play control plane listening on http://{bind_address} database={} host_offline_seconds={offline_seconds} media_ports={}:{} input_ports={}:{} asset_root={} preview_stale_ms={preview_stale_ms} webrtc_test_pattern_publisher={} webrtc_session_publisher_template={}",
