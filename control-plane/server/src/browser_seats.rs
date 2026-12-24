@@ -1279,6 +1279,15 @@ mod tests {
             }
             let text = String::from_utf8(bytes.to_vec()).unwrap();
             assert!(!text.contains(SECRET));
+            if path == "/client-v5/styles.css" {
+                assert!(text.matches("grid-template-columns: auto 1fr").count() >= 2);
+                assert!(text.matches("grid-column: 1").count() >= 2);
+                assert!(text.matches("width: 8.5rem").count() >= 2);
+                assert!(text.matches("grid-template-columns: repeat(3").count() >= 3);
+                assert!(text.matches(".touch-system button").count() >= 2);
+                assert!(!text.contains("minmax(45%,1fr)"));
+                assert!(text.contains("grid-template-rows: auto minmax(0,1fr) auto"));
+            }
             if path.ends_with("v2") || path.ends_with("v2/") {
                 assert!(text.contains("data-client-version=\"2\""));
                 assert!(

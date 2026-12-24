@@ -77,7 +77,7 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
 @media (orientation: portrait) and (any-pointer: coarse) {
   body[data-client-generation="5"].browser-playing #browser-player {
     display: grid;
-    grid-template-rows: auto minmax(0,1fr);
+    grid-template-rows: auto minmax(0,1fr) auto;
     padding: .5rem;
     gap: .4rem;
   }
@@ -87,15 +87,16 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
     z-index: 10;
     pointer-events: auto;
   }
-  body[data-client-generation="5"].browser-playing .browser-video-stage,
-  body[data-client-generation="5"].browser-playing .touch-controls {
+  body[data-client-generation="5"].browser-playing .browser-video-stage {
     grid-row: 2;
     grid-column: 1;
   }
   body[data-client-generation="5"].browser-playing .touch-controls {
+    grid-row: 3;
+    grid-column: 1;
     z-index: 3;
     display: grid;
-    grid-template-columns: minmax(45%,1fr) auto;
+    grid-template-columns: auto 1fr;
     align-items: end;
     padding: .75rem;
     pointer-events: none;
@@ -103,16 +104,19 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
   body[data-client-generation="5"].browser-playing .touch-controls[hidden] { display: none; }
   body[data-client-generation="5"].browser-playing .touch-stick-zone {
     position: relative;
+    grid-column: 1;
+    grid-row: 1;
     align-self: end;
-    width: 100%;
-    height: min(42svh,22rem);
+    justify-self: start;
+    width: 8.5rem;
+    height: 8.5rem;
     pointer-events: auto;
     touch-action: none;
   }
   body[data-client-generation="5"].browser-playing .touch-stick-ring {
     position: absolute;
-    left: 35%;
-    top: 65%;
+    left: 50%;
+    top: 50%;
     width: 7rem;
     height: 7rem;
     transform: translate(-50%,-50%);
@@ -134,7 +138,22 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
     background: #2f72ffb8;
     will-change: transform;
   }
-  body[data-client-generation="5"].browser-playing .touch-right { pointer-events: auto; }
+  body[data-client-generation="5"].browser-playing .touch-right {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    pointer-events: auto;
+  }
+  body[data-client-generation="5"].browser-playing .touch-system {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(44px,56px));
+    gap: 6px;
+    justify-content: start;
+  }
+  body[data-client-generation="5"].browser-playing .touch-system button {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 /* V5 mobile landscape experiment: toolbar above, controls over the video. */
@@ -175,16 +194,16 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
     width: 100%; height: 100%; min-height: 0; max-height: none; aspect-ratio: auto; object-fit: contain;
   }
   body[data-client-generation="5"].browser-playing .touch-controls {
-    position: relative; z-index: 3; display: grid; grid-template-columns: minmax(45%,1fr) auto;
+    position: relative; z-index: 3; display: grid; grid-template-columns: auto 1fr;
     align-items: stretch; padding: .5rem max(.6rem,env(safe-area-inset-right)) .5rem max(.6rem,env(safe-area-inset-left));
     pointer-events: none;
   }
   body[data-client-generation="5"].browser-playing .touch-controls[hidden] { display: none; }
   body[data-client-generation="5"].browser-playing .touch-stick-zone {
-    position: relative; align-self: end; min-width: 12rem; height: 78%; pointer-events: auto; touch-action: none;
+    position: relative; grid-column: 1; grid-row: 1; align-self: end; justify-self: start; width: 8.5rem; height: 8.5rem; pointer-events: auto; touch-action: none;
   }
   body[data-client-generation="5"].browser-playing .touch-stick-ring {
-    position: absolute; left: 28%; top: 62%; width: 7rem; height: 7rem; transform: translate(-50%,-50%);
+    position: absolute; left: 50%; top: 50%; width: 7rem; height: 7rem; transform: translate(-50%,-50%);
     border: 2px solid #d7fff066; border-radius: 50%; background: #07131f38; opacity: .58;
   }
   body[data-client-generation="5"].browser-playing .touch-stick-zone.is-active .touch-stick-ring { opacity: .9; }
@@ -192,12 +211,15 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
     position: absolute; left: 50%; top: 50%; width: 3.1rem; height: 3.1rem; margin: -1.55rem;
     border-radius: 50%; background: #2f72ffb8; border: 2px solid #ffc83dcc; will-change: transform;
   }
-  body[data-client-generation="5"].browser-playing .touch-right { align-self: end; pointer-events: auto; opacity: .72; }
+  body[data-client-generation="5"].browser-playing .touch-right { grid-column: 2; grid-row: 1; justify-self: end; align-self: end; pointer-events: auto; opacity: .72; }
   body[data-client-generation="5"].browser-playing .touch-right:has(button[aria-pressed="true"]) { opacity: .95; }
   body[data-client-generation="5"].browser-playing .touch-attacks { grid-template-columns: repeat(3,clamp(54px,10vh,70px)); gap: .5rem; }
   body[data-client-generation="5"].browser-playing .touch-attacks button { font-size: 1rem; }
-  body[data-client-generation="5"].browser-playing .touch-system { margin-bottom: .35rem; gap: .45rem; }
-  body[data-client-generation="5"].browser-playing .touch-system button { min-width: 58px; min-height: 46px; padding: .45rem .65rem; }
+  body[data-client-generation="5"].browser-playing .touch-system {
+    display: grid; grid-template-columns: repeat(3,clamp(54px,10vh,70px));
+    justify-content: start; margin-bottom: .35rem; gap: .5rem;
+  }
+  body[data-client-generation="5"].browser-playing .touch-system button { width: 100%; min-width: 0; min-height: 46px; padding: .45rem .35rem; }
   body[data-client-generation="5"].browser-playing #browser-input-state,
   body[data-client-generation="5"].browser-playing #browser-media-state,
   body[data-client-generation="5"].browser-playing #browser-receiver-stats { display: none; }
