@@ -1,11 +1,12 @@
 # 4-Play engineering handoff
 
-Generated: 2026-12-24  
-Checkout: `main` at `1b9b99c98070f480573d5d204b850eeb6e9b5dd5` plus uncommitted work
+Refreshed: 2026-12-24  
+Base: `main` at `1b9b99c` (Tune WebRTC sessions for constrained WAN links)
 
-This is the first document Claude should read. It describes the actual checkout,
-not just the last completed milestone. Preserve the dirty working tree until its
-changes have been understood and deliberately completed or separated.
+This is the first document Claude should read. It describes the current
+working state, not just the last completed milestone. Verify it with
+`git status`, `git branch -a`, and the commands under
+[Validation](#validation) before relying on it.
 
 ## Executive state
 
@@ -27,132 +28,128 @@ changes have been understood and deliberately completed or separated.
 
 Phase 1 (feasibility, isolation, orchestration) and Phase 2 (shared-session MVP)
 are accepted. Phase 3 reference-table closeout and Client V5 physical-device
-validation remain open. The root README and `docs/STATUS.md` understate newer
-work; use `docs/TODO.md`, recent commits, code, and dated test records for the
-newest truth.
+validation remain open.
 
-## Current uncommitted work — do not lose
+**All in-progress work is committed on five branches off `main`, pushed and
+awaiting pull requests** (no PR is open yet; the GitHub CLI was not available).
+The local checkout has no uncommitted code changes. Nothing here has been
+deployed or run on the Linux reference host.
 
-At handoff, 13 tracked files are modified (about 450 insertions, 37 deletions).
-These edits predate this handoff and have not been reformatted or altered here.
-They appear to combine three related but not yet fully closed slices.
+## Open branches
 
-### 1. Automatic abandoned-session reconciliation — implemented, needs Linux check
+Each branch was tested alone on Windows. All five also merge cleanly together
+(verified in a throwaway merge; see [Validation](#validation)), so they can be
+merged in any order. Overlaps are in separate regions of the same files:
+`session-reconciliation` and `protected-wan-admin` both touch `main.rs`,
+`lib.rs`, and `4play.env.example`; `client-v5-touch-layout` and
+`protected-wan-admin` both touch the `browser_seats.rs` tests.
 
-Files: `control-plane/server/src/{main,lib,store}.rs`,
-`deploy/systemd/4play.env.example`, `docs/design/PLAYER-SLOTS.md`,
-`docs/adr/ADR-0007-session-reconciliation-and-presence-leases.md`.
+### `session-reconciliation` (`46426d6`): needs Linux check
 
-Policy and rationale are in ADR-0007. In short:
+Sessions that nobody would stop (a vanished browser, a stuck launch, an
+unacknowledged stop) are now reconciled by the control plane itself. Policy and
+rationale: `docs/adr/ADR-0007-session-reconciliation-and-presence-leases.md`;
+lease table: `docs/design/PLAYER-SLOTS.md`.
 
-- One participant rule (`session_has_participants`) for explicit leave and
-  periodic reconciliation. Unexpired `disconnected` grace counts as attended;
-  the first draft stopped those games on the next pass.
-- Browser players get a 60-second presence lease on their occupied slot,
-  renewed on each WebRTC player offer and input-lease renewal
-  (`renew_player_presence` in `lib.rs`). A lapsed lease becomes `disconnected`
-  with the 300-second grace. Native seats keep no lease and never expire.
-- Reconciliation runs in-process (`spawn_session_reconciler`), not as an HTTP
-  self-call. `cleanup-stale` is back to its original behavior.
-- Stuck `requested/allocating/starting/ready` sessions stop after the transition
-  timeout; unacknowledged `stopping` becomes `terminated`; `unhealthy` is
-  not timed out.
-- `PRAGMA user_version = 1` migration clears the old, unenforced creator-slot
-  leases on upgrade.
-- Tests: `reconcile_*`, `lapsed_browser_presence_*`, `spectator_grant_keeps_*`,
-  `explicit_leave_preserves_*`, `stuck_launch_*`, `unacknowledged_stop_*`,
-  `unhealthy_session_*`, `upgrade_clears_*`, and the extended
-  `browser_input_lease_forwards_authorization_and_reports_stale_peer` in
-  `lib.rs`.
+- One participant rule, `session_has_participants` in `store.rs`, for explicit
+  leave and periodic reconciliation. Unexpired reconnect grace counts as present.
+- Browser players get a 60-second presence lease, renewed on each WebRTC player
+  offer and 20-second input-lease renewal (`renew_player_presence` in `lib.rs`).
+  A lapsed lease becomes `disconnected` with the 300-second grace. Native seats
+  keep no lease.
+- Runs in-process every 30 s (`spawn_session_reconciler`). Stuck
+  `requested/allocating/starting/ready` sessions stop after 120 s; unacknowledged
+  `stopping` becomes `terminated` after 120 s; `unhealthy` is never timed out.
+- `PRAGMA user_version = 1` migration clears old, unenforced creator-slot leases.
+- Settings: `FOURPLAY_SESSION_RECONCILE_SECONDS`,
+  `FOURPLAY_SESSION_TRANSITION_TIMEOUT_SECONDS` (keep above the host's
+  `FOURPLAY_STARTUP_MEDIA_TIMEOUT_SECONDS`), `FOURPLAY_SESSION_STOPPING_TIMEOUT_SECONDS`.
 
-Still open: Linux reference-host check that an abandoned browser game reaches
-`stopped` and its processes are reaped; a native-seat control-plane presence
-heartbeat (follow-up).
+Remaining: on the reference host, abandon a browser player mid-game and confirm
+the session reaches `stopped` and MAME/FFmpeg are reaped; soak a native seat.
+Follow-up: a native-seat control-plane presence heartbeat. Until then a native
+seat that vanishes without disconnecting keeps its game running.
 
-### 2. Browser navigation cleanup and Client V5 layout tuning
+### `protected-wan-admin` (`154cd06`): security-sensitive, needs Linux and live edge
 
-Files: `control-plane/server/static/client/{app.js,index.html}`,
-`control-plane/server/static/client-v5/styles.css`, and
-`control-plane/server/src/browser_seats.rs`.
+Publishes the Admin console, and only the raw `/api/v1` routes it calls, at
+the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.md`.
 
-- Browser history/back navigation now attempts to leave a game.
-- `pagehide` sends best-effort keepalive release/delete requests before stopping
-  media, with server lease expiry as the fallback.
-- “Leave game” is relabeled “Back to games.”
-- V5 portrait/landscape touch layouts use a fixed 8.5rem joystick area and a
-  three-column system-button layout; asset tests assert the CSS invariants.
+- `control-plane/server/src/remote_admin.rs`: edge-marked `/api/v1` requests
+  must present the new optional `FOURPLAY_ADMIN_API_TOKEN`; seat and
+  runtime-host tokens are refused there. Unset token means remote Admin is disabled.
+- `deploy/nginx/arcade-public.conf.example`: the `/admin` page keeps the
+  server-level headers; the Admin API location repeats the full header set,
+  because any `proxy_set_header` in a location discards inherited ones. It
+  allows 11m bodies and adds the TheGamesDB stage route.
+- `deploy/nginx/activate-protected-edge.py` accepts `main`'s current config,
+  the one before it, and the earlier unreleased Admin draft as upgrade sources.
+- `tools/test-wan-nginx.py` checks the header invariant and route allowlist
+  without nginx; the isolated nginx test (forged headers on every Admin route,
+  413 above 11m) needs Linux and **has not been run**.
 
-This needs real iOS Safari and Android Chrome validation: browser back/swipe-back,
-rotation, background/foreground, fullscreen, reconnect, input release, safe areas,
-and repeated enter/leave cycles. Check that `history.back()` does not double-run
-cleanup or unexpectedly navigate away after a `popstate`-initiated leave.
+**Deploy order:** rebuild and restart the control plane first; then run
+`tools/test-wan-nginx.py`, `tools/check-local-wan-edge.py --run`, and
+`sudo python3 deploy/nginx/activate-protected-edge.py --apply`. The activation
+post-check rolls back if the running control plane still accepts the seat
+token through the edge. Then test remote Admin login, an artwork upload, and a
+game-import chunk over cellular.
 
-### 3. Protected WAN Admin exposure
+### `browser-back-navigation` (`4c748c2`): needs physical devices
 
-Files: `deploy/nginx/{activate-protected-edge.py,arcade-public.conf.example}`,
-`deploy/systemd/configure-wan-enrollment.py`,
-`tools/{check-local-wan-edge.py,test-wan-nginx.py}`.
+- `client/app.js`: browser back and mobile swipe-back leave the game (one
+  history entry, consumed once); `pagehide` sends best-effort keepalive
+  release/spectator-delete requests.
+- `tools/test-browser-media-lifecycle.cjs` no longer hangs: it now loads the
+  real history helpers, bounds a microtask-only wait loop that previously spun
+  forever, and covers the history behavior.
 
-- The TLS edge now deliberately exposes `/admin` and an allowlist of Admin APIs,
-  forwarding `Authorization` only on that surface.
-- Runtime-host APIs remain blocked.
-- Activation and tests are updated for authenticated Admin behavior and upgrade
-  compatibility with the previous managed nginx candidate.
+Remaining: iOS Safari and Android Chrome back/swipe-back, background/foreground,
+rotation, input release, repeated enter/leave, and back/forward-cache restore
+(`pagehide` also fires there and may release the slot of a page that returns).
 
-This is security-sensitive. Before rollout, run the nginx unit/check scripts and
-live protected-edge verification. Confirm every allowlisted path is required,
-every mutating endpoint still authenticates, browser gameplay routes still strip
-raw Authorization, runtime registration/heartbeat/catalog endpoints remain
-unreachable, and logs never capture bearer tokens. Update `SECURITY.md` and the
-WAN rollout/activation docs if this becomes accepted behavior.
+### `client-v5-touch-layout` (`f04974d`): needs physical devices
 
-## Validation captured at handoff
+`client-v5/styles.css` fixes the joystick to an 8.5rem zone, puts system
+buttons in a three-column grid, and gives portrait controls their own row. The
+browser player's "Leave game" becomes "Back to games". `browser_seats.rs` asset
+tests pin the CSS. Remaining: phone sizes, safe areas, and both orientations.
+Keep Client V4 as the fallback until V5 is accepted.
 
-Run from repository root on native Windows:
+### `fix-admin-asset-upload-test` (`2bada44`): ready
 
-```powershell
-cargo test -p control-plane-server
-```
+The test's fake form lacked `dataset`, which the upload code has written since
+`2a297f3`. Test-only change; it failed on `main`.
 
-Result: pass — 98 library tests and 2 tester-access binary tests. One warning:
-`renew_player_slot_lease` is unused.
+### `agent-handoff-docs`
 
-```powershell
-cargo test --workspace
-```
+This file and `CLAUDE.md`.
 
-Result: expected platform failure. `runtime/session-runtime` uses Unix-only APIs
-(`std::os::unix`, FIFOs, `uinput`, `termios`, `poll`, `pipe2`). Run the full
-workspace on Linux; do not “fix” this by weakening runtime behavior just to make
-the Linux runtime compile on Windows.
+## Validation
 
-```powershell
-node --test tools/test-*.cjs
-```
+Windows, 2026-12-24, on the combined merge of all five branches:
 
-Result: 24 tests passed before one failure in
-`tools/test-admin-asset-upload.cjs` (“successful upload applies path only to chosen
-field and reminds operator to save metadata”). The aggregate process did not exit
-cleanly and was interrupted. The failing file does exit when run alone: 6 pass,
-1 fail. Its concrete error is `Cannot set properties of undefined (setting
-'dirty')`; the rendered status therefore lacks the expected “Save metadata” text.
-This failure also occurs at `HEAD` (the test's fake form lacks `dataset`), so it
-predates the WIP. Separately, the aggregate hang is `tools/test-browser-media-lifecycle.cjs`:
-the WIP `app.js` calls `enterBrowserHistory`/`leaveBrowserHistory`, which sit outside
-the source slice that test evaluates. Stubbing them restores 12/12. That belongs to
-WIP slice 2.
+| Command | Result |
+|---|---|
+| `cargo test -p control-plane-server` | 113 + 2 pass, no warnings |
+| `node --test tools/test-*.cjs` | 89/89 pass, finishes in about a second |
+| `python tools/test-wan-nginx.py` | 3 static tests pass; isolated nginx test skipped (needs Linux nginx) |
+| `cargo fmt --all -- --check` | 5 pre-existing hunks remain in older code (`lib.rs` thumbnails, `store.rs` WAN streaming limit, `browser_seats.rs` asset test), plus drift in `runtime/host-agent` and `runtime/session-runtime`; left alone deliberately |
 
-```powershell
-cargo fmt --all -- --check
-```
+On `main` alone: the Node suite hangs (`test-browser-media-lifecycle.cjs` with
+the then-uncommitted `app.js`) and `test-admin-asset-upload.cjs` fails; both are
+fixed on the branches above.
 
-Result: fails due formatting drift in both dirty and already tracked Rust files,
-including `browser_seats.rs`, `lib.rs`, `store.rs`, host-agent runtime, and session
-runtime MAME tests. Format deliberately and review the resulting diff rather than
-mixing a repository-wide mechanical rewrite into the functional WIP blindly.
+`cargo test --workspace` is expected to fail on Windows: `runtime/session-runtime`
+uses Unix-only APIs. Run the full workspace on Linux; do not weaken runtime
+behavior to make it compile on Windows.
 
-No Linux reference-host, nginx live-edge, real-browser, physical-table, or mobile
-device validation was performed during this documentation handoff.
+Not yet performed anywhere: Linux reference-host runs, isolated or live nginx,
+real-browser or mobile-device checks, and the physical table.
+
+Windows note: `git show <rev>:<path>` prints files with CRLF line endings on
+this machine (`core.autocrlf=true`), so it can make LF blobs look like CRLF.
+Use `git cat-file -p <rev>:<path>` to inspect stored bytes.
 
 ## Architecture in one pass
 
@@ -178,28 +175,40 @@ Each session runtime owns its MAME/FFmpeg processes, transient filesystem,
 controller, ports, media bridge, and cleanup. Shared protocol crates define the
 wire/domain types. Seats may render/cache/recover, but do not own game state.
 
+Launch path: a seat calls `POST /api/v1/sessions`; the store allocates a host,
+ports, an input token, and player slots (creator occupies slot 1). The host
+agent polls its assignments (`runtime/host-agent/src/lib.rs`
+`reconcile_sessions`), starts `session-runtime` with server-built arguments
+(`runtime.rs` `ensure_started`), and reports `starting`, then `ready` and
+`active` in one pass. The WebRTC publisher reads the runtime's raw media pipes;
+the browser signals through `/sessions/{id}/webrtc/offer`. On `stopping` the
+agent stops the runtime and reports `stopped`; it also stops any process no
+longer assigned. Heartbeat loss moves sessions to `runtime_lost`.
+
 ## Code map
 
-- `control-plane/server/src/lib.rs` — main router, API handlers, auth boundary,
+- `control-plane/server/src/lib.rs`: main router, API handlers, auth boundary,
   session/catalog/Admin/media endpoints, and many integration-style tests.
-- `control-plane/server/src/store.rs` — SQLite schema/persistence and transactional
-  allocation, lifecycle, slots, grants, cleanup, and metadata policy.
-- `control-plane/server/src/browser_seats.rs` — LAN/WAN browser enrollment,
+- `control-plane/server/src/store.rs`: SQLite schema/persistence and transactional
+  allocation, lifecycle, slots, grants, reconciliation, and metadata policy.
+- `control-plane/server/src/browser_seats.rs`: LAN/WAN browser enrollment,
   cookie identity, scoped proxy, and Client V2–V5 assets.
-- `control-plane/server/src/{tester_access,wan_media,wan_testers,thegamesdb,game_imports}.rs`
-  — bounded security-sensitive subsystems.
-- `control-plane/server/static/` — embedded Admin, browser clients, and WebRTC test UI.
-- `runtime/host-agent/` — Linux host capability/catalog discovery, assignment poll,
+- `control-plane/server/src/remote_admin.rs` (on `protected-wan-admin`): edge
+  Admin-token gate.
+- `control-plane/server/src/{tester_access,wan_media,wan_testers,thegamesdb,game_imports}.rs`:
+  bounded security-sensitive subsystems.
+- `control-plane/server/static/`: embedded Admin, browser clients, and WebRTC test UI.
+- `runtime/host-agent/`: Linux host capability/catalog discovery, assignment poll,
   session process supervision, previews, and WebRTC publisher integration.
-- `runtime/session-runtime/` — Linux-only MAME lifecycle, media FIFOs/queues,
+- `runtime/session-runtime/`: Linux-only MAME lifecycle, media FIFOs/queues,
   encoding, network input, virtual controllers, and teardown.
-- `shared/control-protocol/` — public control-plane types and lifecycle enums.
-- `shared/input-protocol/` — authenticated controller-state packet format.
-- `clients/seat-client-core/` — shared seat state and input logic.
-- `clients/seat-client-native/`, `clients/seat-client-runtime/`, `clients/seat-input/`
-  — packaged/native, terminal, and Windows development clients.
-- `deploy/systemd/`, `deploy/nginx/`, `deploy/windows/` — reference deployment.
-- `tools/` — smoke/soak/security checks, WebRTC publishers, catalog/import tools.
+- `shared/control-protocol/`: public control-plane types and lifecycle enums.
+- `shared/input-protocol/`: authenticated controller-state packet format.
+- `clients/seat-client-core/`: shared seat state and input logic.
+- `clients/seat-client-native/`, `clients/seat-client-runtime/`, `clients/seat-input/`:
+  packaged/native, terminal, and Windows development clients.
+- `deploy/systemd/`, `deploy/nginx/`, `deploy/windows/`: reference deployment.
+- `tools/`: smoke/soak/security checks, WebRTC publishers, catalog/import tools.
 
 ## Documentation routing
 
@@ -216,21 +225,31 @@ When documentation conflicts, use this priority: current code and tests; dated
 accepted validation/operations record; accepted ADR; current TODO; architecture
 and requirements; status/README; early foundation documents.
 
+Known drift, not yet fixed:
+
+- `docs/architecture/ARCHITECTURE.md` still describes MPEG-TS over UDP as the
+  media path, calls allocation unimplemented, and lists the operator client as
+  not implemented.
+- `docs/TODO.md` (2026-10-31) says to add V5 to the WAN route once accepted, but
+  `/client-v5` is already served by the protected edge config.
+- `docs/STATUS.md` (2026-10-09) and the root README predate the browser, WAN,
+  and Admin work.
+
 ## Recommended continuation order
 
-1. Save a patch or otherwise preserve the dirty tree; do not reset it.
-2. Re-run `cargo test -p control-plane-server` and the failing asset-upload Node
-   test in isolation to establish a reproducible baseline.
-3. Split or at least reason about the three WIP slices independently:
-   reconciliation, browser/V5 behavior, and WAN Admin exposure.
-4. Complete reconciliation semantics and tests; resolve the unused renewal method.
-5. Validate nginx generation and local/live protected-edge policy before enabling
-   remote Admin access.
-6. Run the documented Client V5 mobile checks on physical iOS/Android devices.
-7. Run full Cargo plus relevant phase/WAN smoke tests on the Linux reference host.
-8. Refresh `docs/STATUS.md`, relevant operations/testing docs, and `docs/TODO.md`;
-   keep Client V4 available until V5 is explicitly accepted.
-9. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
+1. Open the five pull requests and review them, `protected-wan-admin` most
+   carefully (security boundary).
+2. Merge `fix-admin-asset-upload-test`, then the others; rerun the
+   [Validation](#validation) commands on `main`.
+3. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
+   smoke tests, and the reconciliation abandonment check.
+4. Deploy the control plane with the remote-Admin gate, then the nginx
+   sequence above; set `FOURPLAY_ADMIN_API_TOKEN` only if remote Admin is wanted.
+5. Run the Client V5 and back-navigation checks on physical iOS and Android.
+6. Refresh `docs/STATUS.md`, `docs/architecture/ARCHITECTURE.md`, and
+   `docs/TODO.md`; keep Client V4 available until V5 is explicitly accepted.
+7. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
+8. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
 
 ## Known sharp edges
 
@@ -239,20 +258,26 @@ and requirements; status/README; early foundation documents.
 - WebRTC/session port relationships and firewall ranges are configuration-coupled;
   read comments in `deploy/systemd/4play.env.example` before changing pools.
 - The protected edge intentionally exposes a narrow route set. A regex change can
-  accidentally publish runtime or operator capabilities.
-- Browser credentials, server API bearer tokens, tester invitations/admissions,
-  TURN credentials, and per-session grants are distinct security domains.
+  accidentally publish runtime or operator capabilities, and any
+  `proxy_set_header` in a location silently drops the server-level header set.
+- Browser credentials, server API bearer tokens, the Admin API token, tester
+  invitations/admissions, TURN credentials, and per-session grants are distinct
+  security domains.
 - MAME catalog/runtime metadata is host-discovered and allowlisted; presentation
   metadata must not become an arbitrary launch channel.
 - Preview failure must never block start/join/play.
-- Explicit leave, temporary disconnect, lease expiry, spectator presence, host
-  loss, and stuck lifecycle transitions have different shutdown semantics.
+- Explicit leave, temporary disconnect, presence-lease expiry, spectator
+  presence, host loss, and stuck lifecycle transitions have different shutdown
+  semantics (ADR-0007).
+- Browser tests evaluate slices of `static/client/app.js` and
+  `static/admin/app.js`; a helper added outside a slice must be loaded or faked
+  by the test.
 - Game assets and imports are path-, type-, and size-bounded. Preserve traversal,
   MIME/signature, overwrite, and staging safeguards.
 
 ## Definition of a safe handoff from here
 
-Before declaring the current WIP complete: tests for its policy pass; Linux and
+Before declaring work complete: tests for its policy pass; Linux and
 browser/device behavior is validated where required; operational/security docs
 match deployed routes and environment variables; no secrets or copyrighted game
 content appear in the diff; unrelated working-tree changes remain intact; and

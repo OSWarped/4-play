@@ -1,9 +1,9 @@
 # Claude project guide
 
 Start with [docs/HANDOFF.md](docs/HANDOFF.md). It is the current-state index,
-records the uncommitted work in this checkout, and gives a safe continuation
-order. Do not assume the working tree is clean or discard changes you did not
-make.
+lists the in-progress branches and their validation status, and gives a safe
+continuation order. Do not assume the working tree is clean or discard changes
+you did not make.
 
 ## What this repository is
 
