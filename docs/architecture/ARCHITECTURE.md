@@ -27,10 +27,13 @@ Responsibilities:
 
 The control plane does not process normal controller packets or transcode every gameplay frame.
 
-Status: the Rust service exposes health, readiness, a versioned API root,
-shared lifecycle-state types, SQLite-backed runtime-host registration, and
-heartbeat liveness. The active host agent reports capabilities and recovers
-after control-plane restart. Catalog, allocation, and orchestration remain.
+Status: implemented in `control-plane/server` (Rust, Axum, SQLite). It serves
+the versioned `/api/v1` API, runtime-host registration and heartbeat liveness,
+the host-discovered game catalog with curated metadata, transactional session
+allocation (host, media/input ports, input token, player slots), lifecycle
+state and events, slot reservation and spectator grants, WebRTC signaling
+proxied to the runtime host's publisher, browser-seat enrollment (LAN and
+invitation-gated WAN), and the embedded Admin and browser-client assets.
 
 ### Runtime host agent and session runtime
 
@@ -47,18 +50,21 @@ Responsibilities:
 
 The first deployment may place the control plane and runtime host agent on one Linux machine. They remain separate logical components so additional Linux or Windows runtime hosts can be added later.
 
-Rust implementations now exist at `runtime/session-runtime` and
-`runtime/host-agent`. The agent reports reference-host capabilities and
-maintains sequenced heartbeats with the control plane.
+Status: implemented in `runtime/host-agent` and `runtime/session-runtime`
+(Linux-only). The agent reports capabilities, publishes the allowlisted
+catalog, maintains sequenced heartbeats, polls its session assignments,
+launches one `session-runtime` (and, when enabled, one WebRTC publisher) per
+session with server-built arguments, reports lifecycle facts, and stops any
+process that is no longer assigned.
 
-### Validated session runtime path
+### Session runtime and media paths
 
-The active development path is:
+Every session starts the same way, and media then leaves the runtime host by
+one of two paths:
 
 ```text
 Rust session runtime
   ├─ prepares session directories and FIFOs
-  ├─ launches FFmpeg
   ├─ starts concurrent media readers and writers
   └─ launches headless MAME
 
@@ -67,21 +73,29 @@ Headless MAME
   └─ raw 48 kHz stereo S16LE audio FIFO
           ↓
 Rust media bridge
-  ├─ complete video-frame reads
-  ├─ 20 ms audio-block reads
-  ├─ bounded video queue
-  ├─ bounded audio queue
-  └─ queue and timing metrics
-          ↓
-FFmpeg
-  ├─ libx264 ultrafast/zerolatency
-  ├─ AAC audio
-  └─ MPEG-TS over UDP
-          ↓
-Remote seat media player
+  ├─ complete video-frame reads, 20 ms audio-block reads
+  ├─ bounded video and audio queues, queue and timing metrics
+  └─ periodic still-preview frames
+          ↓                                   ↓
+Native seat path                      Browser path (opt-in per host)
+FFmpeg                                WebRTC publisher (Python, GStreamer)
+  ├─ H.264: h264_vaapi when the         ├─ reads per-session raw FIFOs
+  │  VAAPI probe passes, else libx264   ├─ VP8 video, Opus audio
+  ├─ AAC audio                          ├─ webrtcbin, one bounded pipeline
+  └─ MPEG-TS over UDP                   │  per browser peer
+          ↓                             └─ input data channel → runtime's
+Native seat (FFplay)                       authenticated UDP input
+                                                ↓
+                                        Browser <video>
 ```
 
-This path avoids desktop, window, or screen capture. MAME emits media directly through custom raw-output options.
+The browser path is enabled with `FOURPLAY_WEBRTC_SESSION_PUBLISHERS` on the
+runtime host; the agent launches `tools/webrtc-gst-raw-session-publisher.py`
+for each session, and the control plane proxies signaling to it
+(see [ADR-0006](../adr/ADR-0006-browser-native-media.md) and
+[WebRTC control-plane signaling](../design/WEBRTC-CONTROL-PLANE-SIGNALING.md)).
+
+Both paths avoid desktop, window, or screen capture. MAME emits media directly through custom raw-output options.
 
 The validated runtime owns both MAME and FFmpeg. A one-command session launch has been demonstrated. Ctrl+C terminated the parent runtime and the observed child processes without leaving MAME or FFmpeg running.
 
@@ -118,8 +132,8 @@ Encoding TMNT at the Aliens refresh rate caused video duration to be stretched a
 The development runtime CLI still accepts width, height, and refresh rate
 explicitly. The Phase 1C runtime agent now verifies allowlisted ROMs and derives
 these values from MAME XML before publishing per-host runtime profiles to the
-control-plane catalog. Session allocation will consume those profiles rather
-than accepting arbitrary client values.
+control-plane catalog. Session allocation uses those profiles; clients never
+supply resolution, refresh rate, paths, or emulator arguments.
 
 ### Concurrent-session validation
 
@@ -165,10 +179,20 @@ Responsibilities:
 - direct real-time connection to the assigned runtime host
 - graceful handling of reconnect, host loss, and session termination
 
-Status: the Rust seat client browses the catalog, requests a session, launches
-FFplay, sends grant-authenticated controller state directly to its assigned
-runtime, requests an orderly stop, detects terminal state, and returns to
-browsing. Attract mode, previews, slots, join, and spectator UX remain Phase 2.
+Status: two seat families exist.
+
+- Native and terminal seats (`clients/seat-client-*`): browse the catalog,
+  start, join, or spectate sessions, play media in FFplay, send
+  grant-authenticated controller state over UDP directly to the runtime, and
+  return to browsing on stop or terminal state.
+- Browser seats (embedded `/client` and Client V2 to V5): the same flows over
+  WebRTC, with keyboard, gamepad, and touch input over the data channel,
+  enrolled per LAN network or by WAN tester invitation. Client V4 is the
+  stable browser client; Client V5 is the mobile-controls experiment.
+
+Player slots, join, spectating, reconnect grace, and preview cards are
+implemented (Phase 2). Client V5 adds an idle attract mode; the native seats
+have none.
 
 ### Operator client
 
@@ -181,24 +205,32 @@ Responsibilities:
 - manage approved game packages
 - review latency and reliability telemetry
 
-Status: not yet implemented.
+Status: implemented as the embedded Admin/Producer console at `/admin`, with
+Overview, Sessions, Library, Access, and System views: session inspection,
+notes, spectating, and stop; stale-session cleanup; catalog metadata,
+artwork upload, TheGamesDB lookup, game import and deletion; and tester
+invitations. Draining or disabling a runtime host and latency/reliability
+telemetry review are not implemented. See
+[Admin/Producer UI](../design/ADMIN-PRODUCER-UI.md).
 
 ## Control plane and data plane
 
 ### Control plane
 
-Reliable request/response and event delivery handles device registration, catalog queries, session creation, slot reservations, lifecycle changes, operator actions, and connection negotiation. HTTP plus WebSocket or server-sent events is sufficient initially.
+Reliable request/response and event delivery handles device registration, catalog queries, session creation, slot reservations, lifecycle changes, operator actions, and connection negotiation. It is currently plain HTTP request/response: seats, the Admin console, and host agents poll; there is no WebSocket or server-sent-event channel yet.
 
 ### Real-time data plane
 
 Direct seat-to-runtime communication handles controller state, video, audio, and stream timing feedback.
 
-The current media feasibility path uses unicast UDP MPEG-TS carrying H.264 and AAC. This is a development transport, not yet a permanent product standard.
+Native seats receive unicast UDP MPEG-TS carrying H.264 and AAC. Browser seats receive WebRTC (VP8 and Opus) from the runtime host's publisher, directly or through TURN for WAN testers. Neither is yet a permanent product standard.
 
 The current input transport uses state-oriented controller packets rather than
 isolated key-down and key-up events. Sequence rejection, simultaneous input,
 disconnect neutralization, and reconnection have been validated over UDP on the
-reference network.
+reference network. Browser input travels over the WebRTC data channel and is
+relayed by the publisher into the same authenticated UDP input, under a
+short input lease the control plane authorizes.
 
 ## Session lifecycle
 
@@ -236,11 +268,24 @@ Evaluation order:
 3. produce periodic JPEG or WebP frames
 4. fall back to package artwork
 
+Current implementation: the runtime samples its raw video bridge and
+periodically writes a still frame (BMP) per session, without a second gameplay
+encoder. Session summaries report it as available or stale, and clients fall
+back to artwork. See [Live previews](../design/LIVE-PREVIEWS.md).
+
 ## Deployment stages
 
 ### Phase 1
 
 One Linux machine may run the control-plane server, database, runtime host agent, MAME, and capture/encoding processes. A seat client runs on separate hardware.
+
+### Network exposure
+
+LAN seats reach the control plane directly. Internet testers reach it only
+through the reference nginx TLS edge, which publishes invitation-gated browser
+client routes and a scoped client API facade rather than the raw API. Runtime
+hosts, signaling internals, and legacy UDP media/input stay private. See
+[WAN tester rollout](../operations/WAN-TESTER-ROLLOUT.md).
 
 ### Later
 
@@ -275,4 +320,12 @@ Required behaviors:
 - a seat can return to browsing without rebooting
 - one failed session does not terminate unrelated sessions
 
-Current evidence confirms clean termination in the tested Ctrl+C path and no remaining MAME or FFmpeg process afterward. Broader abnormal termination and recovery tests remain.
+Current evidence: clean termination with no remaining MAME or FFmpeg process,
+heartbeat loss moving sessions to `runtime_lost`, independent child-failure
+cleanup between concurrent sessions
+([two-session failure isolation](../testing/TWO-SESSION-FAILURE-ISOLATION.md)),
+and WebRTC publisher and client recovery
+([raw publisher recovery](../testing/WEBRTC-RAW-PUBLISHER-RECOVERY.md),
+[client recovery](../testing/WEBRTC-CLIENT-RECOVERY.md)). Sessions that no client
+stops (abandoned browsers, stuck launches, unacknowledged stops) are not yet
+reconciled automatically.
