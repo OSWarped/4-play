@@ -29,6 +29,7 @@ At the WebRTC peer limit, promotion replaces only the server-identified old
 spectator view. It does not evict another viewer or player. UDP/FFplay remains
 unchanged; cross-subnet network acceptance remains deferred. Per-request IP
 metadata is covered in [client address validation](WEBRTC-CLIENT-ADDRESS.md).
+*Later:* on 2026-10-14 the owner accepted joining-player and spectator playback from `192.168.0.186` across the routed LAN; see [bounded UDP validation](WEBRTC-BOUNDED-UDP.md#reference-network-acceptance). That accepts the tested topology only.
 
 ## Automated validation
 

@@ -24,7 +24,7 @@ unchanged. This does not replace UDP/FFplay or alter MAME's original FIFO reader
 - All peers and relay sockets are closed when the publisher/session stops.
 - Keep publisher HTTP listeners loopback-only: private input headers are trusted
   server-to-server authorization, not a public authentication mechanism.
-- Other-machine/subnet playback acceptance remains deferred. Per-request browser
+- Other-machine/subnet playback acceptance remains deferred. *Later:* on 2026-10-14 the owner accepted joining-player and spectator playback from `192.168.0.186` across the routed LAN; see [bounded UDP validation](WEBRTC-BOUNDED-UDP.md#reference-network-acceptance). That accepts the tested topology only. Per-request browser
   IP metadata now overrides the old fixed-PC fallback, but UDP firewall rules,
   routing/ACLs, and NAT must still allow the actual WebRTC connection. See
   [client address validation](WEBRTC-CLIENT-ADDRESS.md).

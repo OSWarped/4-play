@@ -105,3 +105,5 @@ while someone is playing. No environment/firewall edits are made by this update.
 
 No claim of cross-subnet success should be recorded until real playback and input
 are observed on that PC, including simultaneous access from the original PC.
+
+*Later:* on 2026-10-14 the owner accepted joining-player and spectator playback from `192.168.0.186` across the routed LAN; see [bounded UDP validation](WEBRTC-BOUNDED-UDP.md#reference-network-acceptance). That accepts the tested topology only.
