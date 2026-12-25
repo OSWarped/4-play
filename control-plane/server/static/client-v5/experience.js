@@ -101,10 +101,14 @@
   // null keeps each style's own length from the stylesheet.
   const transitionLength = value => Number.isInteger(value) && value >= 100 && value <= 3000 ? value : null;
   const serverTransitionMs = transitionLength(Number.parseInt(body.dataset.attractTransitionMs ?? "", 10));
+  // Only these CSS keywords reach the stylesheet.
+  const easingName = value => ["ease", "ease-in", "ease-out", "ease-in-out", "linear"].includes(value) ? value : null;
+  const serverEasing = easingName(body.dataset.attractEasing) ?? "ease-out";
   let idleMs = preview ? 1500 : serverIdle * 1000;
   let slideMs = serverSlide * 1000;
   let transition = serverTransition;
   let transitionMs = serverTransitionMs;
+  let easing = serverEasing;
   let gameOrder = null;
   // The stylesheet reads these: the transition style and length, and how long the progress bar fills.
   function styleAttract() {
@@ -112,6 +116,7 @@
     attract.style.setProperty("--v5-slide-duration", `${slideMs}ms`);
     if (transitionMs) attract.style.setProperty("--v5-transition-duration", `${transitionMs}ms`);
     else attract.style.removeProperty("--v5-transition-duration");
+    attract.style.setProperty("--v5-transition-easing", easing);
   }
   styleAttract();
 
@@ -177,6 +182,7 @@
     idleMs = nextIdle; slideMs = nextSlide;
     transition = transitionName(settings?.transition) ?? serverTransition;
     transitionMs = transitionLength(settings?.transition_ms) ?? serverTransitionMs;
+    easing = easingName(settings?.easing) ?? serverEasing;
     styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }

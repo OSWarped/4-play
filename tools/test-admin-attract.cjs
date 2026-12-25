@@ -4,9 +4,9 @@ const Attract = require("../control-plane/server/static/admin/attract.js");
 
 test("blank times keep the server setting; ranges match the server", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
-    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, game_ids: null });
-  assert.deepEqual(Attract.payload({ idle: "0", slide: "3", transition: "cut", transitionMs: "250", chooseGames: false, gameIds: [] }),
-    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, game_ids: null });
+    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, easing: null, game_ids: null });
+  assert.deepEqual(Attract.payload({ idle: "0", slide: "3", transition: "cut", transitionMs: "250", easing: "linear", chooseGames: false, gameIds: [] }),
+    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, easing: "linear", game_ids: null });
   assert.deepEqual(Attract.payload({ idle: "3600", slide: "300", chooseGames: false, gameIds: [] }).idle_seconds, 3600);
   for (const idle of ["4", "3601", "-1", "1.5", "soon"]) {
     assert.throws(() => Attract.payload({ idle, slide: "", chooseGames: false, gameIds: [] }), /Idle time must be 0 \(off\) or 5 to 3600/);
@@ -34,6 +34,12 @@ test("the transition length is 100 to 3000 milliseconds, or the server setting",
   for (const value of ["0", "99", "3001", "1.5", "slow"]) {
     assert.throws(() => length(value), /Transition length must be 100 to 3000 milliseconds/);
   }
+});
+
+test("the easing is a CSS keyword, or the server setting", () => {
+  const easing = (value) => Attract.payload({ idle: "", slide: "", easing: value, chooseGames: false, gameIds: [] }).easing;
+  for (const value of ["ease", "ease-in", "ease-out", "ease-in-out", "linear"]) assert.equal(easing(value), value);
+  for (const value of ["", "bounce", "cubic-bezier(0, 0, 1, 1)"]) assert.equal(easing(value), null);
 });
 
 test("choosing games sends them in order and requires at least one", () => {
@@ -66,7 +72,7 @@ const fire = (target, type, event = {}) =>
 function mountPanel(responses) {
   global.document = { createElement: element };
   global.Option = function Option(text, value) { return { text, value }; };
-  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-choose-games", "attract-game-picker", "attract-games",
+  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-easing", "attract-choose-games", "attract-game-picker", "attract-games",
     "attract-game-choice", "attract-add-game", "attract-result"];
   const parts = Object.fromEntries(ids.map((id) => [id, element()]));
   const save = element();
@@ -87,15 +93,16 @@ function mountPanel(responses) {
 }
 
 test("the panel shows saved settings and saves edits", async () => {
-  const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", transition_ms: 1200, game_ids: ["tmnt"] };
+  const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", transition_ms: 1200, easing: "ease-in", game_ids: ["tmnt"] };
   const { binding, form, parts, calls } = mountPanel([
-    { idle_seconds: 30, slide_seconds: null, transition: "fade", transition_ms: 1200, game_ids: ["tmnt"] }, saved,
+    { idle_seconds: 30, slide_seconds: null, transition: "fade", transition_ms: 1200, easing: "ease-in", game_ids: ["tmnt"] }, saved,
   ]);
   await binding.load();
   assert.equal(parts["attract-idle"].value, 30);
   assert.equal(parts["attract-slide"].value, "");
   assert.equal(parts["attract-transition"].value, "fade");
   assert.equal(parts["attract-transition-ms"].value, 1200);
+  assert.equal(parts["attract-easing"].value, "ease-in");
   assert.equal(parts["attract-choose-games"].checked, true);
   assert.equal(parts["attract-game-picker"].hidden, false);
   assert.equal(parts["attract-games"].children.length, 1);
@@ -118,6 +125,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
   assert.equal(parts["attract-game-picker"].hidden, true);
   assert.equal(parts["attract-transition"].value, "");
   assert.equal(parts["attract-transition-ms"].value, "");
+  assert.equal(parts["attract-easing"].value, "");
   parts["attract-slide"].value = "2";
   await fire(form, "submit");
   assert.equal(calls.length, 1);
