@@ -36,8 +36,9 @@ expiry in `lease_expires_unix_ms`, but nothing enforced it for occupied slots.
    offer and each successful input-lease renewal set it to now + 60 seconds.
    An occupied slot without a lease, which is how native seats and joins via
    `connect` start, never expires. A lapsed presence lease moves the slot to
-   `disconnected` with the normal reconnect grace (the 300-second grant TTL),
-   keeping the seat identity so that seat can reconnect.
+   `disconnected` with the normal reconnect grace
+   (`FOURPLAY_RECONNECT_GRACE_SECONDS`, default 300 seconds), keeping the seat
+   identity so that seat can reconnect.
 3. **Periodic reconciliation inside the control plane.** A task in the server
    process calls `RuntimeHostStore::reconcile_sessions` every
    `FOURPLAY_SESSION_RECONCILE_SECONDS` (default 30). It works directly

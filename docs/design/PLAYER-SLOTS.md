@@ -61,7 +61,7 @@ See [ADR-0007](../adr/ADR-0007-session-reconciliation-and-presence-leases.md).
 | `reserved` | join must complete by then | slot becomes `open` |
 | `occupied`, no lease | native seat or newly connected seat; never expires | — |
 | `occupied`, lease set | browser presence; renewed on each WebRTC player offer and 20-second input-lease renewal (60-second lease) | slot becomes `disconnected` with reconnect grace, keeping the seat |
-| `disconnected` | reconnect grace (300 seconds) | slot becomes `open` |
+| `disconnected` | reconnect grace (`FOURPLAY_RECONNECT_GRACE_SECONDS`, default 300 seconds) | slot becomes `open` |
 
 A session is attended while any slot is `occupied`, or `reserved` or
 `disconnected` with an unexpired lease, or while any spectator grant is

@@ -8,6 +8,7 @@ const BIND_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_CONTROL_PLANE_BIND";
 const DEFAULT_DATABASE_PATH: &str = "data/control-plane.sqlite3";
 const DEFAULT_OFFLINE_SECONDS: u64 = 15;
 const DEFAULT_PREVIEW_STALE_MS: u64 = 5_000;
+const RECONNECT_GRACE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_RECONNECT_GRACE_SECONDS";
 const WEBRTC_TEST_PATTERN_PUBLISHER_ENVIRONMENT_VARIABLE: &str =
     "FOURPLAY_WEBRTC_TEST_PATTERN_PUBLISHER_URL";
 const WEBRTC_SESSION_PUBLISHER_ENVIRONMENT_VARIABLE: &str =
@@ -61,13 +62,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if preview_stale_ms == 0 {
         return Err("FOURPLAY_PREVIEW_STALE_MS must be greater than zero".into());
     }
+    let reconnect_grace = reconnect_grace(
+        env::var(RECONNECT_GRACE_ENVIRONMENT_VARIABLE)
+            .ok()
+            .as_deref(),
+    )?;
     let webrtc_test_pattern_publisher_url =
         env::var(WEBRTC_TEST_PATTERN_PUBLISHER_ENVIRONMENT_VARIABLE).ok();
     let webrtc_session_publisher_url_template =
         env::var(WEBRTC_SESSION_PUBLISHER_ENVIRONMENT_VARIABLE).ok();
     let session_reconcile = session_reconcile_config()?;
     let listener = TcpListener::bind(bind_address).await?;
-    let app = control_plane_server::app_with_database_tokens_ports_assets_preview_and_webrtc(
+    let app = control_plane_server::app_with_database_tokens_ports_assets_preview_webrtc_and_reconnect_grace(
         &database_path,
         Duration::from_secs(offline_seconds),
         seat_api_token.clone(),
@@ -78,6 +84,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         webrtc_test_pattern_publisher_url.clone(),
         webrtc_session_publisher_url_template.clone(),
         Some(session_reconcile),
+        reconnect_grace,
     )
     .await?;
     let app = control_plane_server::with_thegamesdb(
@@ -123,7 +130,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     .map_err(std::io::Error::other)?;
 
     println!(
-        "4-Play control plane listening on http://{bind_address} database={} host_offline_seconds={offline_seconds} media_ports={}:{} input_ports={}:{} asset_root={} preview_stale_ms={preview_stale_ms} webrtc_test_pattern_publisher={} webrtc_session_publisher_template={}",
+        "4-Play control plane listening on http://{bind_address} database={} host_offline_seconds={offline_seconds} media_ports={}:{} input_ports={}:{} asset_root={} preview_stale_ms={preview_stale_ms} reconnect_grace_seconds={} webrtc_test_pattern_publisher={} webrtc_session_publisher_template={}",
         database_path.display(),
         port_pools.media_port_start,
         port_pools.media_port_count,
@@ -133,6 +140,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .as_ref()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "disabled".to_owned()),
+        reconnect_grace.as_secs(),
         webrtc_test_pattern_publisher_url
             .as_deref()
             .unwrap_or("disabled"),
@@ -149,6 +157,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
     .await?;
 
     Ok(())
+}
+
+/// Parses `FOURPLAY_RECONNECT_GRACE_SECONDS`: unset keeps the default; otherwise
+/// a whole number of seconds greater than zero and at most the maximum.
+fn reconnect_grace(value: Option<&str>) -> Result<Duration, Box<dyn Error>> {
+    let Some(value) = value else {
+        return Ok(control_plane_server::DEFAULT_RECONNECT_GRACE);
+    };
+    let max = control_plane_server::MAX_RECONNECT_GRACE.as_secs();
+    let seconds = value.trim().parse::<u64>().map_err(|_| {
+        format!("{RECONNECT_GRACE_ENVIRONMENT_VARIABLE} must be a whole number of seconds")
+    })?;
+    if seconds == 0 || seconds > max {
+        return Err(format!(
+            "{RECONNECT_GRACE_ENVIRONMENT_VARIABLE} must be between 1 and {max} seconds"
+        )
+        .into());
+    }
+    Ok(Duration::from_secs(seconds))
 }
 
 fn required_secret(name: &str) -> Result<String, Box<dyn Error>> {
@@ -253,4 +280,40 @@ fn session_reconcile_config() -> Result<control_plane_server::SessionReconcileCo
             defaults.stopping_timeout,
         )?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconnect_grace_defaults_when_unset() {
+        assert_eq!(
+            reconnect_grace(None).unwrap(),
+            control_plane_server::DEFAULT_RECONNECT_GRACE
+        );
+    }
+
+    #[test]
+    fn reconnect_grace_accepts_whole_seconds_within_range() {
+        assert_eq!(
+            reconnect_grace(Some("90")).unwrap(),
+            Duration::from_secs(90)
+        );
+        assert_eq!(
+            reconnect_grace(Some(" 1 ")).unwrap(),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            reconnect_grace(Some("3600")).unwrap(),
+            control_plane_server::MAX_RECONNECT_GRACE
+        );
+    }
+
+    #[test]
+    fn reconnect_grace_rejects_zero_out_of_range_and_non_numeric_values() {
+        for value in ["0", "3601", "-5", "1.5", "", "five minutes"] {
+            assert!(reconnect_grace(Some(value)).is_err(), "{value:?}");
+        }
+    }
 }

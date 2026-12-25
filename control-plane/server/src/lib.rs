@@ -53,6 +53,10 @@ pub use store::StoreError;
 
 pub const DEFAULT_OFFLINE_AFTER: Duration = Duration::from_secs(15);
 pub const DEFAULT_GRANT_TTL: Duration = Duration::from_secs(300);
+/// How long a disconnected player slot is held for the same seat to reconnect.
+pub const DEFAULT_RECONNECT_GRACE: Duration = DEFAULT_GRANT_TTL;
+/// Longest reconnect grace the control plane accepts.
+pub const MAX_RECONNECT_GRACE: Duration = Duration::from_secs(60 * 60);
 pub const DEFAULT_PREVIEW_STALE_AFTER: Duration = Duration::from_secs(5);
 const MAX_ASSET_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 const MAX_WEBRTC_SDP_BYTES: usize = 256 * 1024;
@@ -106,6 +110,7 @@ pub struct AppState {
     runtime_hosts: RuntimeHostStore,
     offline_after_ms: u64,
     grant_ttl_ms: u64,
+    reconnect_grace_ms: u64,
     port_pools: PortPoolConfig,
     seat_api_token: String,
     runtime_host_api_token: String,
@@ -121,6 +126,7 @@ impl AppState {
             runtime_hosts: RuntimeHostStore::in_memory().await?,
             offline_after_ms: duration_ms(offline_after),
             grant_ttl_ms: duration_ms(DEFAULT_GRANT_TTL),
+            reconnect_grace_ms: duration_ms(DEFAULT_RECONNECT_GRACE),
             port_pools: PortPoolConfig::default(),
             seat_api_token: "test-seat-token".to_owned(),
             runtime_host_api_token: "test-runtime-host-token".to_owned(),
@@ -141,11 +147,13 @@ impl AppState {
         preview_stale_after: Duration,
         webrtc_test_pattern_publisher_url: Option<String>,
         webrtc_session_publisher_url_template: Option<String>,
+        reconnect_grace: Duration,
     ) -> Result<Self, StoreError> {
         Ok(Self {
             runtime_hosts: RuntimeHostStore::open(path).await?,
             offline_after_ms: duration_ms(offline_after),
             grant_ttl_ms: duration_ms(DEFAULT_GRANT_TTL),
+            reconnect_grace_ms: duration_ms(reconnect_grace),
             port_pools,
             seat_api_token,
             runtime_host_api_token,
@@ -178,6 +186,7 @@ pub async fn app_with_database(
             DEFAULT_PREVIEW_STALE_AFTER,
             None,
             None,
+            DEFAULT_RECONNECT_GRACE,
         )
         .await?,
     ))
@@ -273,6 +282,40 @@ pub async fn app_with_database_tokens_ports_assets_preview_and_webrtc(
     webrtc_session_publisher_url_template: Option<String>,
     session_reconcile: Option<SessionReconcileConfig>,
 ) -> Result<Router, StoreError> {
+    app_with_database_tokens_ports_assets_preview_webrtc_and_reconnect_grace(
+        path,
+        offline_after,
+        seat_api_token,
+        runtime_host_api_token,
+        port_pools,
+        asset_root,
+        preview_stale_after,
+        webrtc_test_pattern_publisher_url,
+        webrtc_session_publisher_url_template,
+        session_reconcile,
+        DEFAULT_RECONNECT_GRACE,
+    )
+    .await
+}
+
+/// Like [`app_with_database_tokens_ports_assets_preview_and_webrtc`], with an
+/// explicit reconnect grace for disconnected player slots, used both when a
+/// seat reports a disconnect and when reconciliation expires lapsed presence.
+/// The grace must be greater than zero and at most [`MAX_RECONNECT_GRACE`].
+#[allow(clippy::too_many_arguments)]
+pub async fn app_with_database_tokens_ports_assets_preview_webrtc_and_reconnect_grace(
+    path: impl AsRef<Path>,
+    offline_after: Duration,
+    seat_api_token: String,
+    runtime_host_api_token: String,
+    port_pools: PortPoolConfig,
+    asset_root: Option<PathBuf>,
+    preview_stale_after: Duration,
+    webrtc_test_pattern_publisher_url: Option<String>,
+    webrtc_session_publisher_url_template: Option<String>,
+    session_reconcile: Option<SessionReconcileConfig>,
+    reconnect_grace: Duration,
+) -> Result<Router, StoreError> {
     let state = AppState::persistent(
         path,
         offline_after,
@@ -283,6 +326,7 @@ pub async fn app_with_database_tokens_ports_assets_preview_and_webrtc(
         preview_stale_after,
         webrtc_test_pattern_publisher_url,
         webrtc_session_publisher_url_template,
+        reconnect_grace,
     )
     .await?;
     if let Some(config) = session_reconcile {
@@ -313,13 +357,34 @@ impl Default for SessionReconcileConfig {
     }
 }
 
+/// Millisecond timings one reconciliation pass uses. Reconnect grace comes from
+/// the same setting that explicit disconnects use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ReconcileTimings {
+    transition_timeout_ms: u64,
+    stopping_timeout_ms: u64,
+    disconnect_grace_ms: u64,
+}
+
+impl ReconcileTimings {
+    fn new(state: &AppState, config: &SessionReconcileConfig) -> Self {
+        Self {
+            transition_timeout_ms: duration_ms(config.transition_timeout),
+            stopping_timeout_ms: duration_ms(config.stopping_timeout),
+            disconnect_grace_ms: state.reconnect_grace_ms,
+        }
+    }
+}
+
 /// Runs reconciliation in-process against the shared store, so it needs no
 /// credential, loopback listener, or HTTP round trip.
 fn spawn_session_reconciler(state: &AppState, config: SessionReconcileConfig) {
     let store = state.runtime_hosts.clone();
-    let disconnect_grace_ms = state.grant_ttl_ms;
-    let transition_timeout_ms = duration_ms(config.transition_timeout);
-    let stopping_timeout_ms = duration_ms(config.stopping_timeout);
+    let ReconcileTimings {
+        transition_timeout_ms,
+        stopping_timeout_ms,
+        disconnect_grace_ms,
+    } = ReconcileTimings::new(state, &config);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(config.interval);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1719,7 +1784,7 @@ async fn disconnect_player_slot(
             player_number,
             request.seat_id,
             unix_time_ms(),
-            state.grant_ttl_ms,
+            state.reconnect_grace_ms,
         )
         .await
         .map(|session| Json(attach_webrtc_signaling_to_session(&state, session)))
@@ -2279,7 +2344,10 @@ mod tests {
     use tower::ServiceExt;
 
     async fn active_leave_fixture() -> (Router, String) {
-        let service = app().await.unwrap();
+        active_session_on(app().await.unwrap()).await
+    }
+
+    async fn active_session_on(service: Router) -> (Router, String) {
         register_host_and_catalog(&service).await;
         let (status, session) = request_json(
             service.clone(),
@@ -2818,6 +2886,66 @@ mod tests {
         )
         .await;
         assert_eq!(left["state"], "stopping");
+    }
+
+    #[tokio::test]
+    async fn reconciler_uses_configured_reconnect_grace() {
+        let mut state = AppState::in_memory(DEFAULT_OFFLINE_AFTER).await.unwrap();
+        state.reconnect_grace_ms = 45_000;
+        let config = super::SessionReconcileConfig {
+            interval: Duration::from_secs(30),
+            transition_timeout: Duration::from_secs(120),
+            stopping_timeout: Duration::from_secs(90),
+        };
+        assert_eq!(
+            super::ReconcileTimings::new(&state, &config),
+            super::ReconcileTimings {
+                transition_timeout_ms: 120_000,
+                stopping_timeout_ms: 90_000,
+                disconnect_grace_ms: 45_000,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn disconnect_uses_configured_reconnect_grace_and_reserve_keeps_grant_lease() {
+        let grace_ms = 45_000;
+        let mut state = AppState::in_memory(DEFAULT_OFFLINE_AFTER).await.unwrap();
+        state.reconnect_grace_ms = grace_ms;
+        let (service, id) = active_session_on(app_with_state(state)).await;
+
+        let before = unix_time_ms();
+        let (status, disconnected) = request_json(
+            service.clone(),
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/1/disconnect"),
+            Some(json!({"seat_id":"seat-one"})),
+        )
+        .await;
+        let after = unix_time_ms();
+        assert_eq!(status, 200);
+        assert_eq!(disconnected["player_slots"][0]["state"], "disconnected");
+        let grace_expiry = disconnected["player_slots"][0]["lease_expires_unix_ms"]
+            .as_u64()
+            .unwrap();
+        assert!((before + grace_ms..=after + grace_ms).contains(&grace_expiry));
+
+        let before = unix_time_ms();
+        let (status, reserved) = request_json(
+            service,
+            Method::POST,
+            &format!("/api/v1/sessions/{id}/player-slots/2/reserve"),
+            Some(json!({"seat_id":"seat-two"})),
+        )
+        .await;
+        let after = unix_time_ms();
+        assert_eq!(status, 200);
+        assert_eq!(reserved["player_slots"][1]["state"], "reserved");
+        let reserve_expiry = reserved["player_slots"][1]["lease_expires_unix_ms"]
+            .as_u64()
+            .unwrap();
+        let grant_ttl_ms = duration_ms(DEFAULT_GRANT_TTL);
+        assert!((before + grant_ttl_ms..=after + grant_ttl_ms).contains(&reserve_expiry));
     }
 
     #[tokio::test]
