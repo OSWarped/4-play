@@ -2,6 +2,10 @@
 
 ## Implementation status
 
+Last reviewed: 2026-12-24. Phases 1A–1C and Phase 2 (Product MVP shared
+sessions) are accepted on the reference host; Phase 3, the four-seat reference
+table, is in progress. See [STATUS](../STATUS.md).
+
 As of the completed Phase 1C implementation:
 
 - synchronized remote video and audio have been demonstrated over the wired LAN
@@ -36,6 +40,12 @@ Requirement language below remains normative unless a section explicitly identif
 
 These are Product MVP requirements and are not required for the Phase 1A remote-play feasibility experiment.
 
+Current evidence: seats list startable games and active sessions with occupied
+and open slots and preview status (Phase 2). Attract mode exists only in the
+experimental browser Client V5, after a fixed 45-second idle period, and input
+exits it. The idle period is not configurable, and native seats have no attract
+mode.
+
 ### Starting sessions
 
 - A seat shall request a session without knowing emulator command-line details.
@@ -61,8 +71,11 @@ client can inspect active-session slots while browsing, and the control plane
 can atomically reserve open slots with a lease. Joined seats connect to their
 assigned player slot, route gameplay input to that slot, release the slot on
 intentional exit, and mark the slot disconnected for a reconnect grace period
-when the session or media path ends unexpectedly. Richer cabinet-position and
-character-aware slot metadata remains Product MVP work.
+when the session or media path ends unexpectedly. Slots now carry editable
+labels, positions, characters, and artwork from game metadata. Whether a slot
+position has gameplay meaning is not modeled; every slot behaves as generic
+(see [player slots](../design/PLAYER-SLOTS.md)). The reconnect grace period
+is the grant lifetime, a fixed 300 seconds; it is not yet configurable.
 
 ### Input
 
@@ -89,8 +102,14 @@ several MAME titles using raw MAME output, a Rust bridge, FFmpeg, and UDP
 MPEG-TS. In the single-Windows-PC development setup, joined seats default to
 input-only because a second FFplay instance cannot bind the same local gameplay
 UDP port. The seat client exposes `--joined-media` for separate display/host
-experiments, but reusable previews, spectator media, and media fan-out are not
-implemented yet.
+experiments.
+
+Since then: the runtime writes low-cost still previews that browsing seats see
+with stale and artwork fallbacks, and previews can be disabled without
+affecting gameplay. Spectators receive their own media through Rust MPEG-TS
+fan-out. Browser seats can instead receive VP8/Opus over WebRTC from a
+per-session publisher (opt-in). Distinct lower-bitrate preview streams are not
+built.
 
 ### Operations
 
@@ -100,8 +119,11 @@ implemented yet.
 - Runtime processes shall be cleaned up after normal or abnormal termination.
 
 Current evidence: normal stops and injected MAME/FFmpeg failures are supervised,
-reported durably, and leave no owning runtime children. The broader operator UI
-remains a later-phase workflow.
+reported durably, and leave no owning runtime children. The browser
+[Admin/Producer console](../design/ADMIN-PRODUCER-UI.md) shows runtime hosts
+and sessions, stops sessions, and flags failed and stale sessions with a
+graceful stale-session cleanup. There is no registry of seats to view, and
+runtime hosts cannot be drained.
 
 ## Non-functional requirements
 
@@ -158,6 +180,11 @@ Phase 1C uses separate seat and runtime-host bearer credentials, scoped
 short-lived session grants, allowlisted catalog IDs, discovered MAME metadata,
 and an explicitly configured emulator adapter. TLS and credential provisioning
 remain deployment-hardening work before use outside the trusted LAN.
+
+Since then: the API accepts either bearer token on every route, so the two
+credentials are separate but not separately authorized. TLS exists only at the
+invitation-gated WAN edge; LAN traffic is plain HTTP. See
+[SECURITY](../../SECURITY.md).
 
 ## Technical feasibility acceptance tests
 
@@ -216,3 +243,8 @@ normal/failure recovery are validated by
 ## Product MVP acceptance statement
 
 The Product MVP is not complete until multiple seats can discover active sessions, view an efficient preview, inspect meaningful player positions, start or join a compatible game, reconnect within a grace period, and spectate without operator intervention.
+
+Phase 2 accepted this statement on the reference host with automated smoke and
+Windows multi-seat validation; see
+[the Phase 2 record](../testing/PHASE-2-SHARED-SESSION-VALIDATION.md). Player
+positions are presentation labels, not gameplay-aware slot kinds.
