@@ -6,9 +6,9 @@ const vm = require("node:vm");
 
 test("blank times keep the server setting; ranges match the server", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
-    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, easing: null, order: null, game_ids: null });
+    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, easing: null, order: null, game_ids: null, seat_priorities: null });
   assert.deepEqual(Attract.payload({ idle: "0", slide: "3", transition: "cut", transitionMs: "250", easing: "linear", order: "shuffle", chooseGames: false, gameIds: [] }),
-    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, easing: "linear", order: "shuffle", game_ids: null });
+    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, easing: "linear", order: "shuffle", game_ids: null, seat_priorities: null });
   assert.deepEqual(Attract.payload({ idle: "3600", slide: "300", chooseGames: false, gameIds: [] }).idle_seconds, 3600);
   for (const idle of ["4", "3601", "-1", "1.5", "soon"]) {
     assert.throws(() => Attract.payload({ idle, slide: "", chooseGames: false, gameIds: [] }), /Idle time must be 0 \(off\) or 5 to 3600/);
@@ -50,6 +50,47 @@ test("the slide order is library, alphabetical, shuffle, or the server setting",
   for (const value of ["", "random", "Shuffle"]) assert.equal(order(value), null);
 });
 
+test("seat names are normalized and must be valid and unique", () => {
+  assert.equal(Attract.seatName(" Lobby-2 "), "lobby-2");
+  for (const bad of ["", "-lobby", "lobby-", "the lobby", "the_lobby", "a".repeat(33)]) {
+    assert.throws(() => Attract.seatName(bad), /Seat names are 1 to 32/, bad);
+  }
+  const seats = Attract.addSeat([], "lobby");
+  assert.deepEqual(seats, [{ name: "lobby", games: [] }]);
+  assert.throws(() => Attract.addSeat(seats, "LOBBY"), /already a seat named lobby/);
+});
+
+test("a game added to a seat goes after its others", () => {
+  let seats = Attract.addSeat([], "lobby");
+  seats = Attract.addSeatGame(seats, 0, "tmnt");
+  seats = Attract.addSeatGame(seats, 0, "aliens");
+  seats = Attract.addSeatGame(seats, 0, "tmnt");
+  assert.deepEqual(seats[0].games, [{ id: "tmnt", priority: "1" }, { id: "aliens", priority: "2" }]);
+  seats[0].games[1].priority = "999";
+  assert.equal(Attract.addSeatGame(seats, 0, "simpsons")[0].games[2].priority, "999");
+  assert.deepEqual(Attract.addSeatGame(seats, 0, ""), seats);
+});
+
+test("seat priorities round trip and are validated before saving", () => {
+  const loaded = Attract.seatsFromSettings({ bar: { tmnt: 3, aliens: 1 }, lobby: { simpsons: 2 } });
+  assert.deepEqual(loaded, [
+    { name: "bar", games: [{ id: "aliens", priority: "1" }, { id: "tmnt", priority: "3" }] },
+    { name: "lobby", games: [{ id: "simpsons", priority: "2" }] },
+  ]);
+  assert.deepEqual(Attract.seatPayload(loaded), { bar: { aliens: 1, tmnt: 3 }, lobby: { simpsons: 2 } });
+  assert.equal(Attract.seatPayload([]), null);
+  assert.deepEqual(Attract.seatsFromSettings(null), []);
+  assert.deepEqual(Attract.seatsFromSettings(["lobby"]), []);
+  const names = (id) => ({ tmnt: "TMNT" })[id] || id;
+  assert.throws(() => Attract.seatPayload([{ name: "lobby", games: [] }]), /Give seat lobby at least one game/);
+  assert.throws(() => Attract.seatPayload([{ name: "lobby", games: [{ id: "tmnt", priority: "" }] }], names),
+    /Give TMNT a priority at lobby/);
+  for (const priority of ["0", "1000", "1.5", "first"]) {
+    assert.throws(() => Attract.seatPayload([{ name: "lobby", games: [{ id: "tmnt", priority }] }], names),
+      /Priority for TMNT at lobby must be 1 to 999\./, priority);
+  }
+});
+
 test("choosing games sends them in order and requires at least one", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: "", chooseGames: true, gameIds: ["simpsons", "tmnt"] }).game_ids,
     ["simpsons", "tmnt"]);
@@ -80,7 +121,7 @@ const fire = (target, type, event = {}) =>
 function mountPanel(responses) {
   global.document = { createElement: element };
   global.Option = function Option(text, value) { return { text, value }; };
-  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-easing", "attract-order", "attract-choose-games", "attract-game-picker", "attract-games",
+  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-easing", "attract-order", "attract-seat-list", "attract-seat-name", "attract-add-seat", "attract-choose-games", "attract-game-picker", "attract-games",
     "attract-game-choice", "attract-add-game", "attract-result"];
   const parts = Object.fromEntries(ids.map((id) => [id, element()]));
   const save = element();
@@ -101,9 +142,11 @@ function mountPanel(responses) {
 }
 
 test("the panel shows saved settings and saves edits", async () => {
-  const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"] };
+  const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"],
+    seat_priorities: { lobby: { tmnt: 1, simpsons: 4 } } };
   const { binding, form, parts, calls } = mountPanel([
-    { idle_seconds: 30, slide_seconds: null, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"] }, saved,
+    { idle_seconds: 30, slide_seconds: null, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"],
+      seat_priorities: { lobby: { simpsons: 4, tmnt: 1 } } }, saved,
   ]);
   await binding.load();
   assert.equal(parts["attract-idle"].value, 30);
@@ -112,6 +155,7 @@ test("the panel shows saved settings and saves edits", async () => {
   assert.equal(parts["attract-transition-ms"].value, 1200);
   assert.equal(parts["attract-easing"].value, "ease-in");
   assert.equal(parts["attract-order"].value, "alphabetical");
+  assert.equal(parts["attract-seat-list"].children.length, 1);
   assert.equal(parts["attract-choose-games"].checked, true);
   assert.equal(parts["attract-game-picker"].hidden, false);
   assert.equal(parts["attract-games"].children.length, 1);
@@ -136,6 +180,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
   assert.equal(parts["attract-transition-ms"].value, "");
   assert.equal(parts["attract-easing"].value, "");
   assert.equal(parts["attract-order"].value, "");
+  assert.equal(parts["attract-seat-list"].children.length, 0);
   parts["attract-slide"].value = "2";
   await fire(form, "submit");
   assert.equal(calls.length, 1);
