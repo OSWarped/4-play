@@ -108,3 +108,23 @@ runtime launches MAME
 - Replace the development user with a dedicated runtime service account.
 - Test USB arcade encoders and virtual input devices.
 - Determine how KMSDRM interacts with concurrent runtime sessions and remote frame capture.
+
+## Later status (2026-12-24)
+
+- Supervised launcher with the 4-Play INI path: done; `session-runtime` always
+  passes `-inipath`.
+- PID, timing, and exit recording; SIGTERM and abnormal termination: done
+  through the runtime-host agent and durable session lifecycle events
+  ([Phase 1C](../testing/PHASE-1C-VALIDATION.md),
+  [failure isolation](../testing/TWO-SESSION-FAILURE-ISOLATION.md)).
+- Restoring display and audio state, and KMSDRM with concurrent sessions or
+  remote capture: no longer applicable. Sessions run headless and write raw
+  video and audio FIFOs instead of driving a local display
+  ([session runtime validation](SESSION_RUNTIME_VALIDATION.md)).
+- Virtual input devices: done; each session owns a `/dev/uinput` controller.
+- Dedicated runtime service account: not done. The example systemd units still
+  run as a login user, and input access is not yet narrowed beyond development
+  permissions.
+- USB arcade encoders: not recorded. The
+  [Phase 3 physical checklist](../testing/PHASE-3-PHYSICAL-CHECKLIST.md) covers
+  the table's physical controls but not encoders specifically.

@@ -116,6 +116,10 @@ Aliens and TMNT were run simultaneously with independent:
 Both streams were captured independently. Aliens remained synchronized. TMNT became synchronized after using its correct 60 Hz refresh metadata.
 
 This demonstrates media-side concurrent-session feasibility. It does not yet prove virtual-controller, save, NVRAM, or failure isolation.
+*Later:* all four were proven in Phase 1B; see
+[two-session isolation](../testing/TWO-SESSION-ISOLATION.md) and the
+[persistence](../testing/TWO-SESSION-PERSISTENCE-ISOLATION.md) and
+[failure](../testing/TWO-SESSION-FAILURE-ISOLATION.md) records.
 
 ## Process lifecycle validation
 
@@ -130,6 +134,8 @@ runtime now converts SIGINT and SIGTERM into an orderly shutdown request and
 also keeps kill-and-reap guards around both child processes for error paths.
 
 The session FIFOs remained in `/tmp/4play/session-4`. Removing stale session resources remains a cleanup task.
+*Later:* the runtime now removes its transient media FIFOs on exit, including
+after child failures.
 
 ## Virtual-controller validation
 
@@ -223,6 +229,8 @@ The runtime accepts one UDP source for this development session, rejects stale
 sequence numbers, and neutralizes the controller after 250 ms without a valid
 packet. After timeout, a restarted client may reconnect from a new source port.
 This experiment does not yet authenticate or encrypt input packets.
+*Later:* Phase 1C added grant-token authentication per session; input packets
+are still not encrypted.
 
 Repeated play tests confirmed that the state-based path supports diagonals,
 movement plus actions, and multi-button combinations without stuck controls.
@@ -343,3 +351,18 @@ Not yet validated:
 Measure the responsive baseline and action-to-sound timing objectively, then
 correct or explicitly accept the exact-60-Hz presentation cadence before the
 Phase 1A decision.
+
+## Later status (2026-12-24)
+
+Of the items listed as not yet validated:
+
+- Native-rate presentation for exact-60-Hz TMNT: done (60.06 fps); see
+  [cadence validation](../testing/CADENCE-VALIDATION.md).
+- Two-session controller and save isolation: done in Phase 1B.
+- Button-to-photon latency and objective action-to-sound timing: still not
+  measured. The [Phase 1A decision](../testing/PHASE-1A-DECISION.md) on
+  2026-10-04 accepted the architecture and deferred them.
+- Hardware capacity limits: still not established; see the
+  [Phase 1A resource report](../testing/PHASE-1A-RESOURCE-REPORT.md).
+
+The *Next experiment* above was resolved by that decision.
