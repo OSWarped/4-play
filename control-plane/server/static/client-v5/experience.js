@@ -89,7 +89,11 @@
   const gameLogo = attract.querySelector(".v5-attract-game-logo");
   const meta = attract.querySelector(".v5-attract-meta");
   let idleTimer = null, rotation = null, slide = 0, visible = false, gamepadState = "";
-  const idleMs = new URLSearchParams(location.search).get("attract") === "1" ? 1500 : 45000;
+  // The server sets data-attract-idle-seconds from FOURPLAY_ATTRACT_IDLE_SECONDS;
+  // 0 disables attract mode. ?attract=1 keeps the short preview for testing.
+  const configuredIdle = Number.parseInt(body.dataset.attractIdleSeconds ?? "", 10);
+  const idleSeconds = Number.isInteger(configuredIdle) && configuredIdle >= 0 ? configuredIdle : 45;
+  const idleMs = new URLSearchParams(location.search).get("attract") === "1" ? 1500 : idleSeconds * 1000;
 
   function slides() {
     return [...document.querySelectorAll("#games .game-cover")].map(card => {
@@ -135,7 +139,7 @@
       visible = false; attract.hidden = true; body.classList.remove("v5-attracting"); clearInterval(rotation);
     }
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(enterAttract, idleMs);
+    if (idleMs > 0) idleTimer = setTimeout(enterAttract, idleMs);
   }
   function activity(event) {
     if (visible) event?.preventDefault?.();

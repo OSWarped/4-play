@@ -33,16 +33,51 @@ struct Seats {
     networks: Vec<IpNet>,
     origins: Vec<String>,
     wan: Option<WanGate>,
+    attract_idle_seconds: u32,
+}
+
+/// Environment variable for Client V5's attract-mode idle period, in seconds.
+pub const ATTRACT_IDLE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_IDLE_SECONDS";
+/// Idle seconds before Client V5 enters attract mode when unset.
+pub const DEFAULT_ATTRACT_IDLE_SECONDS: u32 = 45;
+const MIN_ATTRACT_IDLE_SECONDS: u32 = 5;
+const MAX_ATTRACT_IDLE_SECONDS: u32 = 60 * 60;
+
+/// Parses the attract idle period: unset keeps the default, `0` disables attract
+/// mode, and otherwise whole seconds from 5 to 3600 are accepted.
+fn attract_idle_seconds(value: Option<&str>) -> Result<u32, String> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_ATTRACT_IDLE_SECONDS);
+    };
+    let invalid = || {
+        format!(
+            "{ATTRACT_IDLE_ENVIRONMENT_VARIABLE} must be 0 (disabled) or whole seconds from \
+             {MIN_ATTRACT_IDLE_SECONDS} to {MAX_ATTRACT_IDLE_SECONDS}"
+        )
+    };
+    let seconds = value.trim().parse::<u32>().map_err(|_| invalid())?;
+    if seconds != 0 && !(MIN_ATTRACT_IDLE_SECONDS..=MAX_ATTRACT_IDLE_SECONDS).contains(&seconds) {
+        return Err(invalid());
+    }
+    Ok(seconds)
 }
 
 /// Empty settings disable automatic enrollment. No forwarded headers are trusted.
+/// Uses the default attract idle period.
 pub fn with_browser_seats(
     app: Router,
     secret: String,
     networks: &str,
     origins: &str,
 ) -> Result<Router, String> {
-    browser_router(app, secret, networks, origins, None)
+    browser_router(
+        app,
+        secret,
+        networks,
+        origins,
+        None,
+        DEFAULT_ATTRACT_IDLE_SECONDS,
+    )
 }
 
 pub async fn with_wan_browser_seats(
@@ -52,11 +87,18 @@ pub async fn with_wan_browser_seats(
     origins: &str,
     config: Option<WanTesterConfig>,
 ) -> Result<Router, String> {
+    // Read here, beside the other browser-seat settings, so a bad value fails
+    // startup with the same error path.
+    let attract_idle = attract_idle_seconds(
+        std::env::var(ATTRACT_IDLE_ENVIRONMENT_VARIABLE)
+            .ok()
+            .as_deref(),
+    )?;
     let wan = match config {
         Some(config) => Some(WanGate::open(config).await?),
         None => None,
     };
-    browser_router(app, secret, networks, origins, wan)
+    browser_router(app, secret, networks, origins, wan, attract_idle)
 }
 
 fn browser_router(
@@ -65,6 +107,7 @@ fn browser_router(
     networks: &str,
     origins: &str,
     wan: Option<WanGate>,
+    attract_idle_seconds: u32,
 ) -> Result<Router, String> {
     let networks = networks
         .split(',')
@@ -101,6 +144,7 @@ fn browser_router(
         networks,
         origins,
         wan,
+        attract_idle_seconds,
     };
     Ok(app.merge(
         Router::new()
@@ -303,9 +347,13 @@ async fn minimal_styles() -> Response {
     )
 }
 
-async fn floating_index() -> Response {
+async fn floating_index(State(state): State<Seats>) -> Response {
+    let generation = format!(
+        "data-client-skin=\"minimal\" data-client-generation=\"5\" data-attract-idle-seconds=\"{}\"",
+        state.attract_idle_seconds
+    );
     let html = minimal_html()
-        .replace("data-client-skin=\"minimal\"", "data-client-skin=\"minimal\" data-client-generation=\"5\"")
+        .replace("data-client-skin=\"minimal\"", &generation)
         .replace("4-Play Arcade | V4", "4-Play Arcade | V5")
         .replace("</head>", "<link rel=\"stylesheet\" href=\"/client-v5/styles.css\" /></head>")
         .replace("<script src=\"/client/app.js\"", "<script src=\"/client-v5/experience.js\" defer></script>\n<script src=\"/client/app.js\"");
@@ -1243,6 +1291,83 @@ mod tests {
         assert_ne!(seat, other_seat);
     }
 
+    #[test]
+    fn attract_idle_accepts_default_disabled_and_bounded_seconds() {
+        assert_eq!(attract_idle_seconds(None), Ok(DEFAULT_ATTRACT_IDLE_SECONDS));
+        assert_eq!(attract_idle_seconds(Some("0")), Ok(0));
+        assert_eq!(attract_idle_seconds(Some("5")), Ok(5));
+        assert_eq!(attract_idle_seconds(Some(" 120 ")), Ok(120));
+        assert_eq!(attract_idle_seconds(Some("3600")), Ok(3600));
+        for value in ["4", "3601", "-1", "1.5", "", "soon"] {
+            assert!(attract_idle_seconds(Some(value)).is_err(), "{value:?}");
+        }
+    }
+
+    async fn v5_page(app: Router) -> String {
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/client-v5")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        String::from_utf8(
+            to_bytes(response.into_body(), 1024 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn v5_page_carries_configured_attract_idle_period() {
+        let inner = Router::new().route("/api/v1/{*path}", get(echo));
+        let configured = browser_router(
+            inner.clone(),
+            SECRET.into(),
+            "192.168.20.0/24",
+            ORIGIN,
+            None,
+            120,
+        )
+        .unwrap();
+        let text = v5_page(configured).await;
+        assert!(text.contains("data-client-generation=\"5\" data-attract-idle-seconds=\"120\""));
+
+        let disabled =
+            browser_router(inner, SECRET.into(), "192.168.20.0/24", ORIGIN, None, 0).unwrap();
+        assert!(
+            v5_page(disabled)
+                .await
+                .contains("data-attract-idle-seconds=\"0\"")
+        );
+
+        // V4 shares the page template but has no attract mode.
+        let v4 = fixture()
+            .oneshot(
+                Request::builder()
+                    .uri("/client-v4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let v4 = to_bytes(v4.into_body(), 1024 * 1024).await.unwrap();
+        assert!(!String::from_utf8_lossy(&v4).contains("data-attract-idle-seconds"));
+    }
+
+    #[tokio::test]
+    async fn default_browser_seats_use_default_attract_idle_period() {
+        let text = v5_page(fixture()).await;
+        assert!(text.contains(&format!(
+            "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\""
+        )));
+    }
+
     #[tokio::test]
     async fn v2_assets_are_separate_and_never_embed_server_credentials() {
         let app = fixture();
@@ -1579,6 +1704,7 @@ mod tests {
             networks: vec![],
             origins: vec![],
             wan: None,
+            attract_idle_seconds: DEFAULT_ATTRACT_IDLE_SECONDS,
         };
         let id = Uuid::new_v4();
         let issued = state.issue(id, 100, true);
