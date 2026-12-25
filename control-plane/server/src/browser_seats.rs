@@ -142,12 +142,45 @@ fn attract_transition(value: Option<&str>) -> Result<AttractTransition, String> 
     }
 }
 
+/// Environment variable for how long a slide transition animates, in milliseconds.
+pub const ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_TRANSITION_MS";
+pub(crate) const MIN_ATTRACT_TRANSITION_MS: u32 = 100;
+/// The shortest slide is 3 seconds, so a transition never outlasts its slide.
+pub(crate) const MAX_ATTRACT_TRANSITION_MS: u32 = 3_000;
+
+/// 100..=3000 milliseconds; shared by the env var and Admin.
+pub(crate) fn valid_attract_transition_ms(milliseconds: u32) -> bool {
+    (MIN_ATTRACT_TRANSITION_MS..=MAX_ATTRACT_TRANSITION_MS).contains(&milliseconds)
+}
+
+/// Parses the transition length. Unset keeps each style's own length
+/// (420 ms for rise, 700 ms for fade); cut has no animation to time.
+fn attract_transition_ms(value: Option<&str>) -> Result<Option<u32>, String> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    value
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|milliseconds| valid_attract_transition_ms(*milliseconds))
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "{ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE} must be whole milliseconds from \
+                 {MIN_ATTRACT_TRANSITION_MS} to {MAX_ATTRACT_TRANSITION_MS}"
+            )
+        })
+}
+
 /// Client V5 attract-mode server settings, validated once at startup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AttractConfig {
     idle_seconds: u32,
     slide_seconds: u32,
     transition: AttractTransition,
+    /// `None` keeps the transition style's own length.
+    transition_ms: Option<u32>,
 }
 
 impl Default for AttractConfig {
@@ -156,6 +189,7 @@ impl Default for AttractConfig {
             idle_seconds: DEFAULT_ATTRACT_IDLE_SECONDS,
             slide_seconds: DEFAULT_ATTRACT_SLIDE_SECONDS,
             transition: AttractTransition::default(),
+            transition_ms: None,
         }
     }
 }
@@ -165,11 +199,13 @@ impl AttractConfig {
         idle: Option<&str>,
         slide: Option<&str>,
         transition: Option<&str>,
+        transition_ms: Option<&str>,
     ) -> Result<Self, String> {
         Ok(Self {
             idle_seconds: attract_idle_seconds(idle)?,
             slide_seconds: attract_slide_seconds(slide)?,
             transition: attract_transition(transition)?,
+            transition_ms: attract_transition_ms(transition_ms)?,
         })
     }
 
@@ -177,7 +213,13 @@ impl AttractConfig {
         let idle = std::env::var(ATTRACT_IDLE_ENVIRONMENT_VARIABLE).ok();
         let slide = std::env::var(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE).ok();
         let transition = std::env::var(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE).ok();
-        Self::from_values(idle.as_deref(), slide.as_deref(), transition.as_deref())
+        let transition_ms = std::env::var(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE).ok();
+        Self::from_values(
+            idle.as_deref(),
+            slide.as_deref(),
+            transition.as_deref(),
+            transition_ms.as_deref(),
+        )
     }
 }
 
@@ -466,10 +508,15 @@ async fn floating_index(State(state): State<Seats>) -> Response {
     let generation = format!(
         "data-client-skin=\"minimal\" data-client-generation=\"5\" \
          data-attract-idle-seconds=\"{}\" data-attract-slide-seconds=\"{}\" \
-         data-attract-transition=\"{}\"",
+         data-attract-transition=\"{}\" data-attract-transition-ms=\"{}\"",
         state.attract.idle_seconds,
         state.attract.slide_seconds,
-        state.attract.transition.as_str()
+        state.attract.transition.as_str(),
+        // Empty keeps the transition style's own length.
+        state
+            .attract
+            .transition_ms
+            .map_or_else(String::new, |milliseconds| milliseconds.to_string())
     );
     let html = minimal_html()
         .replace("data-client-skin=\"minimal\"", &generation)
@@ -1443,23 +1490,38 @@ mod tests {
     #[test]
     fn attract_timings_report_whichever_setting_is_bad() {
         assert_eq!(
-            AttractConfig::from_values(None, None, None),
+            AttractConfig::from_values(None, None, None, None),
             Ok(AttractConfig::default())
         );
         assert_eq!(
-            AttractConfig::from_values(Some("0"), Some("20"), Some("fade")),
+            AttractConfig::from_values(Some("0"), Some("20"), Some("fade"), Some("1500")),
             Ok(AttractConfig {
                 idle_seconds: 0,
                 slide_seconds: 20,
                 transition: AttractTransition::Fade,
+                transition_ms: Some(1500),
             })
         );
-        let idle = AttractConfig::from_values(Some("2"), Some("20"), None).unwrap_err();
+        let idle = AttractConfig::from_values(Some("2"), Some("20"), None, None).unwrap_err();
         assert!(idle.contains(ATTRACT_IDLE_ENVIRONMENT_VARIABLE));
-        let slide = AttractConfig::from_values(Some("60"), Some("1"), None).unwrap_err();
+        let slide = AttractConfig::from_values(Some("60"), Some("1"), None, None).unwrap_err();
         assert!(slide.contains(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE));
-        let transition = AttractConfig::from_values(None, None, Some("wipe")).unwrap_err();
+        let transition = AttractConfig::from_values(None, None, Some("wipe"), None).unwrap_err();
         assert!(transition.contains(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE));
+        let length = AttractConfig::from_values(None, None, None, Some("50")).unwrap_err();
+        assert!(length.contains(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE));
+    }
+
+    #[test]
+    fn attract_transition_length_accepts_bounded_milliseconds() {
+        assert_eq!(attract_transition_ms(None), Ok(None));
+        assert_eq!(attract_transition_ms(Some("100")), Ok(Some(100)));
+        assert_eq!(attract_transition_ms(Some(" 900 ")), Ok(Some(900)));
+        assert_eq!(attract_transition_ms(Some("3000")), Ok(Some(3000)));
+        for value in ["0", "99", "3001", "-200", "0.5", "", "slow"] {
+            let error = attract_transition_ms(Some(value)).unwrap_err();
+            assert!(error.contains("100 to 3000"), "{value:?}");
+        }
     }
 
     #[test]
@@ -1506,7 +1568,8 @@ mod tests {
         let timings = AttractConfig {
             idle_seconds: 120,
             slide_seconds: 25,
-            transition: AttractTransition::Cut,
+            transition: AttractTransition::Fade,
+            transition_ms: Some(1200),
         };
         let configured = browser_router(
             inner.clone(),
@@ -1520,7 +1583,8 @@ mod tests {
         let text = v5_page(configured).await;
         assert!(text.contains(
             "data-client-generation=\"5\" data-attract-idle-seconds=\"120\" \
-             data-attract-slide-seconds=\"25\" data-attract-transition=\"cut\""
+             data-attract-slide-seconds=\"25\" data-attract-transition=\"fade\" \
+             data-attract-transition-ms=\"1200\""
         ));
 
         let disabled = AttractConfig {
@@ -1565,7 +1629,7 @@ mod tests {
         assert!(text.contains(&format!(
             "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\" \
              data-attract-slide-seconds=\"{DEFAULT_ATTRACT_SLIDE_SECONDS}\" \
-             data-attract-transition=\"rise\""
+             data-attract-transition=\"rise\" data-attract-transition-ms=\"\""
         )));
     }
 

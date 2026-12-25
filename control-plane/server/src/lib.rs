@@ -1118,7 +1118,7 @@ async fn update_session_notes(
 
 /// Admin overrides for Client V5 attract mode. `None` keeps the server setting:
 /// `FOURPLAY_ATTRACT_IDLE_SECONDS`, `FOURPLAY_ATTRACT_SLIDE_SECONDS`,
-/// `FOURPLAY_ATTRACT_TRANSITION`, and every game.
+/// `FOURPLAY_ATTRACT_TRANSITION`, `FOURPLAY_ATTRACT_TRANSITION_MS`, and every game.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AttractSettings {
@@ -1129,6 +1129,9 @@ struct AttractSettings {
     /// `rise`, `fade` or `cut`; settings saved before this field read as `None`.
     #[serde(default)]
     transition: Option<browser_seats::AttractTransition>,
+    /// Transition length in milliseconds; also `None` in settings saved before it existed.
+    #[serde(default)]
+    transition_ms: Option<u32>,
     /// Games shown as slides, in this order; `None` shows the whole library.
     #[serde(default)]
     game_ids: Option<Vec<String>>,
@@ -1142,6 +1145,7 @@ fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -
         "idle_seconds": settings.idle_seconds,
         "slide_seconds": settings.slide_seconds,
         "transition": settings.transition,
+        "transition_ms": settings.transition_ms,
         "game_ids": settings.game_ids,
         "updated_unix_ms": updated_unix_ms,
     })
@@ -1234,6 +1238,18 @@ fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError>
                 "slide_seconds must be whole seconds from {} to {}",
                 browser_seats::MIN_ATTRACT_SLIDE_SECONDS,
                 browser_seats::MAX_ATTRACT_SLIDE_SECONDS
+            ),
+        ));
+    }
+    if let Some(milliseconds) = settings.transition_ms
+        && !browser_seats::valid_attract_transition_ms(milliseconds)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_attract_transition_ms",
+            &format!(
+                "transition_ms must be whole milliseconds from {} to {}",
+                browser_seats::MIN_ATTRACT_TRANSITION_MS,
+                browser_seats::MAX_ATTRACT_TRANSITION_MS
             ),
         ));
     }
@@ -5023,6 +5039,7 @@ mod tests {
                 "idle_seconds": null,
                 "slide_seconds": null,
                 "transition": null,
+                "transition_ms": null,
                 "game_ids": null,
                 "updated_unix_ms": 0,
             })
@@ -5033,6 +5050,7 @@ mod tests {
             "idle_seconds": 0,
             "slide_seconds": 20,
             "transition": "fade",
+            "transition_ms": 1200,
             "game_ids": ["tmnt"],
         });
         let (status, saved) =
@@ -5041,6 +5059,7 @@ mod tests {
         assert_eq!(saved["idle_seconds"], 0);
         assert_eq!(saved["slide_seconds"], 20);
         assert_eq!(saved["transition"], "fade");
+        assert_eq!(saved["transition_ms"], 1200);
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5058,6 +5077,7 @@ mod tests {
         assert_eq!(cleared["idle_seconds"], Value::Null);
         assert_eq!(cleared["slide_seconds"], Value::Null);
         assert_eq!(cleared["transition"], Value::Null);
+        assert_eq!(cleared["transition_ms"], Value::Null);
         assert_eq!(cleared["game_ids"], Value::Null);
     }
 
@@ -5096,6 +5116,15 @@ mod tests {
             (json!({ "transition": "wipe" }), "invalid_attract_settings"),
             (json!({ "transition": "Fade" }), "invalid_attract_settings"),
             (json!({ "transition": 1 }), "invalid_attract_settings"),
+            (
+                json!({ "transition_ms": 99 }),
+                "invalid_attract_transition_ms",
+            ),
+            (
+                json!({ "transition_ms": 3001 }),
+                "invalid_attract_transition_ms",
+            ),
+            (json!({ "transition_ms": 1.5 }), "invalid_attract_settings"),
             (json!([]), "invalid_attract_settings"),
         ] {
             let (status, error) = request_json(
