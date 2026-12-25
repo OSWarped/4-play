@@ -159,3 +159,8 @@ installations and regressions; longer gameplay/resource validation is separate.
 Next steps after acceptance: longer stability/resource testing, then in-page
 Admin/Producer capture; explicit reverse-proxy/NAT trust and STUN/TURN remain future
 deployment work.
+
+Later: an [automated soak](WEBRTC-AUTOMATED-SOAK.md) covers resource and
+reconnect stability, and the WAN edge added trusted-proxy handling and a TURN
+relay ([browser access](WAN-BROWSER-ACCESS.md)). In-page Admin/Producer capture
+over WebRTC is still not built.

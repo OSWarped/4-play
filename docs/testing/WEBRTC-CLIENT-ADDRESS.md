@@ -32,6 +32,9 @@ edit to use the new automatic path.
   a useful non-loopback browser TCP address through this mechanism; explicit
   proxy trust configuration is future work. Do not enable unconditional trust of
   `X-Forwarded-For` or expose publishers publicly to bypass this restriction.
+  *Later:* the WAN edge trusts only the local nginx proxy that presents the
+  private edge key and replaces client-IP headers; see
+  [browser access](WAN-BROWSER-ACCESS.md). LAN behavior is unchanged.
 - Remote runtime hosts need an explicit signaling-proxy trust design rather than
   accepting the private header from every network caller.
 - NAT may change the observed address or port and requires ICE/STUN/TURN support

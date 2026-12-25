@@ -6,13 +6,20 @@ The follow-on [browser gate and experimental ICE implementation](WAN-BROWSER-ACC
 is now available behind explicit settings; it is not activated on the reference
 host. LAN enrollment is unchanged.
 
+Later (2026-12-24): the HTTP gate is wired, established WAN media rechecks
+admission expiry and revocation, and the Admin console's Access view issues
+and revokes invitations. Lifetime limits changed as noted below. Activation
+status is tracked in [the WAN tester rollout](../operations/WAN-TESTER-ROLLOUT.md#status).
+
 ## Implemented
 
 - Dedicated SQLite storage, separate from the existing control-plane database.
 - Random invitation codes and independent admission credentials, each with 244
   random bits. Only domain-separated SHA-256 hashes are persisted.
 - Invitation expiration of at most seven days; admission validity at most eight
-  hours and never past its invitation expiration. Reading/validating a credential
+  hours and never past its invitation expiration. *Later:* invitations may last
+  up to one year or never expire; an admission from a never-expiring invitation
+  does not expire either. Reading/validating a credential
   never renews it or consumes another enrollment.
 - One to eight lifetime browser enrollments per invitation; eight active
   admissions globally in this beta policy. Clearing cookies does not refund an
@@ -32,6 +39,8 @@ host. LAN enrollment is unchanged.
 Revocation does **not** currently close existing game sessions, input channels,
 or media grants. The HTTP gate is not wired yet. Its integration must check access
 on requests and lease renewal and define a bounded disconnect/revocation policy.
+*Later:* the gate is wired and established WAN media now checks admission
+expiry and revocation; see [browser access](WAN-BROWSER-ACCESS.md).
 Admission limits are not a substitute for public session, spectator, resource,
 and request-rate limits.
 
