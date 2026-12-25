@@ -63,10 +63,15 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
 .v5-attract-meta { max-width: 38rem; margin: 1.25rem 0 0; color: #d7e1de; font-size: clamp(.95rem,1.6vw,1.2rem); line-height: 1.55; text-wrap: pretty; }
 .v5-attract-meta[hidden] { display: none; }
 .v5-attract-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--v5-accent); }
-.v5-attract.is-changing .v5-attract-progress { animation: v5-progress 10s linear both; }
+.v5-attract.is-changing .v5-attract-progress { animation: v5-progress var(--v5-slide-duration, 10s) linear both; }
+/* data-transition comes from FOURPLAY_ATTRACT_TRANSITION or Admin: rise (default), fade or cut. */
 .v5-attract.is-changing .v5-attract-copy { animation: v5-copy-in 420ms ease-out both; }
+.v5-attract[data-transition="fade"].is-changing .v5-attract-copy,
+.v5-attract[data-transition="fade"].is-changing .v5-attract-art { animation: v5-fade-in 700ms ease-out both; }
+.v5-attract[data-transition="cut"].is-changing .v5-attract-copy { animation: none; }
 @keyframes v5-progress { from { width: 0; } to { width: 100%; } }
 @keyframes v5-copy-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes v5-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
   body[data-client-generation="5"] .game-cover, .v5-attract * { animation: none !important; transition: none !important; }

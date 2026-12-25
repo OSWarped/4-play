@@ -4,9 +4,9 @@ const Attract = require("../control-plane/server/static/admin/attract.js");
 
 test("blank times keep the server setting; ranges match the server", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
-    { idle_seconds: null, slide_seconds: null, game_ids: null });
-  assert.deepEqual(Attract.payload({ idle: "0", slide: "3", chooseGames: false, gameIds: [] }),
-    { idle_seconds: 0, slide_seconds: 3, game_ids: null });
+    { idle_seconds: null, slide_seconds: null, transition: null, game_ids: null });
+  assert.deepEqual(Attract.payload({ idle: "0", slide: "3", transition: "cut", chooseGames: false, gameIds: [] }),
+    { idle_seconds: 0, slide_seconds: 3, transition: "cut", game_ids: null });
   assert.deepEqual(Attract.payload({ idle: "3600", slide: "300", chooseGames: false, gameIds: [] }).idle_seconds, 3600);
   for (const idle of ["4", "3601", "-1", "1.5", "soon"]) {
     assert.throws(() => Attract.payload({ idle, slide: "", chooseGames: false, gameIds: [] }), /Idle time must be 0 \(off\) or 5 to 3600/);
@@ -14,6 +14,16 @@ test("blank times keep the server setting; ranges match the server", () => {
   for (const slide of ["0", "2", "301", "7.5"]) {
     assert.throws(() => Attract.payload({ idle: "", slide, chooseGames: false, gameIds: [] }), /Slide time must be 3 to 300/);
   }
+});
+
+test("the transition is rise, fade, cut, or the server setting", () => {
+  const transition = (value) => Attract.payload({ idle: "", slide: "", transition: value, chooseGames: false, gameIds: [] }).transition;
+  assert.equal(transition("rise"), "rise");
+  assert.equal(transition("fade"), "fade");
+  assert.equal(transition("cut"), "cut");
+  assert.equal(transition(""), null);
+  assert.equal(transition("wipe"), null);
+  assert.equal(Attract.payload({ idle: "", slide: "", chooseGames: false, gameIds: [] }).transition, null);
 });
 
 test("choosing games sends them in order and requires at least one", () => {
@@ -46,7 +56,7 @@ const fire = (target, type, event = {}) =>
 function mountPanel(responses) {
   global.document = { createElement: element };
   global.Option = function Option(text, value) { return { text, value }; };
-  const ids = ["attract-idle", "attract-slide", "attract-choose-games", "attract-game-picker", "attract-games",
+  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-choose-games", "attract-game-picker", "attract-games",
     "attract-game-choice", "attract-add-game", "attract-result"];
   const parts = Object.fromEntries(ids.map((id) => [id, element()]));
   const save = element();
@@ -67,11 +77,14 @@ function mountPanel(responses) {
 }
 
 test("the panel shows saved settings and saves edits", async () => {
-  const saved = { idle_seconds: 30, slide_seconds: 12, game_ids: ["tmnt"] };
-  const { binding, form, parts, calls } = mountPanel([{ idle_seconds: 30, slide_seconds: null, game_ids: ["tmnt"] }, saved]);
+  const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", game_ids: ["tmnt"] };
+  const { binding, form, parts, calls } = mountPanel([
+    { idle_seconds: 30, slide_seconds: null, transition: "fade", game_ids: ["tmnt"] }, saved,
+  ]);
   await binding.load();
   assert.equal(parts["attract-idle"].value, 30);
   assert.equal(parts["attract-slide"].value, "");
+  assert.equal(parts["attract-transition"].value, "fade");
   assert.equal(parts["attract-choose-games"].checked, true);
   assert.equal(parts["attract-game-picker"].hidden, false);
   assert.equal(parts["attract-games"].children.length, 1);
@@ -92,6 +105,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
     new Error("unknown game IDs: removed")]);
   await binding.load();
   assert.equal(parts["attract-game-picker"].hidden, true);
+  assert.equal(parts["attract-transition"].value, "");
   parts["attract-slide"].value = "2";
   await fire(form, "submit");
   assert.equal(calls.length, 1);

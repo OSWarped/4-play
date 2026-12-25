@@ -3,6 +3,7 @@
   // Mirrors the server's ranges; the server still validates every save.
   const IDLE = { min: 5, max: 3600 };
   const SLIDE = { min: 3, max: 300 };
+  const TRANSITIONS = ["rise", "fade", "cut"];
 
   function seconds(text, label, { min, max }, allowOff) {
     const value = String(text ?? "").trim();
@@ -14,12 +15,14 @@
       : `${label} must be ${min} to ${max} seconds.`);
   }
 
-  function payload({ idle, slide, chooseGames, gameIds }) {
+  function payload({ idle, slide, transition = "", chooseGames, gameIds }) {
     const game_ids = chooseGames ? [...gameIds] : null;
     if (game_ids && !game_ids.length) throw Error("Choose at least one game, or show every game.");
     return {
       idle_seconds: seconds(idle, "Idle time", IDLE, true),
       slide_seconds: seconds(slide, "Slide time", SLIDE, false),
+      // Blank, or anything unknown, keeps the server setting.
+      transition: TRANSITIONS.includes(transition) ? transition : null,
       game_ids,
     };
   }
@@ -37,6 +40,7 @@
     const form = panel.querySelector("#attract-form");
     const idle = form.querySelector("#attract-idle");
     const slide = form.querySelector("#attract-slide");
+    const transition = form.querySelector("#attract-transition");
     const choose = form.querySelector("#attract-choose-games");
     const picker = form.querySelector("#attract-game-picker");
     const list = form.querySelector("#attract-games");
@@ -84,6 +88,7 @@
     function show(settings) {
       idle.value = settings.idle_seconds ?? "";
       slide.value = settings.slide_seconds ?? "";
+      transition.value = TRANSITIONS.includes(settings.transition) ? settings.transition : "";
       chosen = Array.isArray(settings.game_ids) ? [...settings.game_ids] : [];
       choose.checked = chosen.length > 0;
       dirty = false;
@@ -126,7 +131,10 @@
       event.preventDefault();
       let body;
       try {
-        body = payload({ idle: idle.value, slide: slide.value, chooseGames: choose.checked, gameIds: chosen });
+        body = payload({
+          idle: idle.value, slide: slide.value, transition: transition.value,
+          chooseGames: choose.checked, gameIds: chosen,
+        });
       } catch (error) {
         status(error.message, "bad");
         return;

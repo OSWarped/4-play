@@ -16,14 +16,16 @@ function card(id, live = false) {
 // Runs V5's attract timing code with a stub page. `steps` runs after the
 // initial idle timer is scheduled, with exitAttract, enterAttract,
 // applySettings and slides in scope; its value is returned as `result`.
-function runAttract({ seconds, slideSeconds, search = "", cards = [card("game")], steps = "enterAttract()" }) {
+function runAttract({ seconds, slideSeconds, transition, search = "", cards = [card("game")], steps = "enterAttract()" }) {
   const timers = [];
   const intervals = [];
   const dataset = {};
   if (seconds !== undefined) dataset.attractIdleSeconds = seconds;
   if (slideSeconds !== undefined) dataset.attractSlideSeconds = slideSeconds;
+  if (transition !== undefined) dataset.attractTransition = transition;
   const classList = { add() {}, remove() {}, contains: () => false };
-  const attract = { hidden: true, classList };
+  const properties = {};
+  const attract = { hidden: true, classList, dataset: {}, style: { setProperty: (name, value) => { properties[name] = value; } } };
   const context = vm.createContext({
     URLSearchParams,
     Number,
@@ -45,7 +47,7 @@ const art = ${element}, title = ${element}, gameLogo = ${element}, meta = ${elem
 ${attractScheduling}
 exitAttract();
 ${steps}`, context);
-  return { timers, intervals, result, showing: !attract.hidden };
+  return { timers, intervals, result, showing: !attract.hidden, transition: attract.dataset.transition, progress: properties["--v5-slide-duration"] };
 }
 
 const scheduledIdle = options => runAttract(options).timers;
@@ -115,4 +117,28 @@ test("Admin changes apply while attract mode is showing", () => {
   assert.deepEqual(unchanged.intervals, [10000]);
   const gone = runAttract({ steps: "enterAttract(); applySettings({ game_ids: ['removed'] })" });
   assert.equal(gone.showing, false);
+});
+
+test("V5 slides use the server transition, and Admin can replace it", () => {
+  assert.equal(runAttract({}).transition, "rise");
+  assert.equal(runAttract({ transition: "fade" }).transition, "fade");
+  assert.equal(runAttract({ transition: "wipe" }).transition, "rise");
+  assert.equal(runAttract({ transition: "fade", steps: "applySettings({ transition: 'cut' })" }).transition, "cut");
+  assert.equal(runAttract({ transition: "fade", steps: "applySettings({ transition: null })" }).transition, "fade");
+  assert.equal(runAttract({ transition: "cut", steps: "applySettings({ transition: 'spin' })" }).transition, "cut");
+});
+
+test("the V5 progress bar fills over the slide time", () => {
+  assert.equal(runAttract({}).progress, "10000ms");
+  assert.equal(runAttract({ slideSeconds: "25" }).progress, "25000ms");
+  assert.equal(runAttract({ steps: "applySettings({ slide_seconds: 7 })" }).progress, "7000ms");
+});
+
+test("the V5 stylesheet styles every transition and times the progress bar from the slide", () => {
+  const css = fs.readFileSync(require.resolve("../control-plane/server/static/client-v5/styles.css"), "utf8");
+  assert.match(css, /\.v5-attract\.is-changing \.v5-attract-copy \{ animation: v5-copy-in /);
+  assert.match(css, /\.v5-attract\[data-transition="fade"\]\.is-changing \.v5-attract-art/);
+  assert.match(css, /\.v5-attract\[data-transition="cut"\]\.is-changing \.v5-attract-copy \{ animation: none; \}/);
+  assert.match(css, /\.v5-attract-progress \{ animation: v5-progress var\(--v5-slide-duration, 10s\)/);
+  assert.match(css, /prefers-reduced-motion: reduce\)[^}]*\.v5-attract \* \{ animation: none !important/);
 });
