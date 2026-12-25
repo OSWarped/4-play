@@ -211,6 +211,11 @@ The runtime architecture should therefore assume a lightweight graphical session
 
 Future runtime management may replace this with a virtual X server or another headless display solution suitable for streaming.
 
+*Later:* superseded. MAME was validated without X11 on 2026-07-28
+([KMSDRM validation](../experiments/MAME_KMSDRM_VALIDATION.md)), and sessions now
+run headless with raw media FIFOs and a runtime-owned `uinput` controller. See
+*Later notes* below.
+
 ---
 
 # Architectural Implications
@@ -273,3 +278,32 @@ Future runtime hosts should meet or exceed the capabilities documented here or p
 - Measure network bandwidth during gameplay
 - Compare VAAPI vs Quick Sync performance
 - Establish runtime monitoring and diagnostics
+
+## Later notes (2026-12-24)
+
+The decision holds; the reference host is unchanged. The runtime flow differs
+from *Architectural Implications*:
+
+```text
+catalog runtime profile
+  -> session-runtime
+  -> headless MAME (custom build: raw BGR0 video and S16LE audio FIFOs)
+  -> Rust media bridge
+  -> FFmpeg: h264_vaapi when its probe passes, otherwise libx264; AAC
+  -> UDP MPEG-TS to native seats
+raw FIFOs (when browser seats are enabled)
+  -> per-session GStreamer publisher: VP8 + Opus over WebRTC
+```
+
+There is no virtual display or frame capture. Input reaches MAME through a
+session-owned `/dev/uinput` controller.
+
+Future work status:
+
+- Hardware encoding and end-to-end stream latency: not benchmarked
+  objectively; deferred in Phase 1A.
+- Multiple simultaneous sessions: validated in Phase 1B.
+- Virtual display solutions: no longer needed.
+- Network bandwidth during gameplay: not recorded.
+- VAAPI versus Quick Sync: VAAPI H.264 is used when available; no comparison
+  was recorded.

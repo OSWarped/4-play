@@ -48,3 +48,12 @@ Major architecture decisions will be recorded as Architecture Decision Records.
 - Build automation will eventually need to identify which components changed.
 - Care must be taken not to store ROMs or large copyrighted game media in the
   source repository.
+
+## Later notes (2026-12-24)
+
+The decision holds: one monorepository and one Cargo workspace. The layout grew
+by responsibility rather than matching the list above exactly: the control
+plane lives in `control-plane/`, the runtime host and session runtime in
+`runtime/`, deployment assets in `deploy/`, and the reference catalog in
+`catalog/`. `server/` remains an empty placeholder. See the repository map in
+the [README](../../README.md#repository-map).

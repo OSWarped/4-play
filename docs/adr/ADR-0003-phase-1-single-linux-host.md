@@ -49,3 +49,21 @@ This ADR may move to Accepted when:
 ## Expected consequences
 
 This approach minimizes hardware cost and accelerates learning. It also prevents capacity conclusions from being generalized beyond the measured server configuration.
+
+## Capacity evidence (2026-12-24)
+
+Status is unchanged; accepting this ADR is the project owner's decision.
+
+- Hardware, operating system, encoders, and network are documented in
+  [ADR-0004](ADR-0004-reference-runtime-host.md) and the
+  [reference environment](../testing/REFERENCE-ENVIRONMENT.md).
+- Single-session resource use is in the
+  [Phase 1A resource report](../testing/PHASE-1A-RESOURCE-REPORT.md); two
+  concurrent sessions and failure isolation are in
+  [two-session isolation](../testing/TWO-SESSION-ISOLATION.md) and
+  [failure isolation](../testing/TWO-SESSION-FAILURE-ISOLATION.md).
+- The control plane and runtime host have run together as systemd services on
+  this machine since Phase 3.
+- Still open from the capacity gate: the baseline load of the other hosted
+  applications has not been recorded, and no expected concurrent-session count
+  has been set.

@@ -251,3 +251,34 @@ Keep:
 - MDN WebCodecs API: https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API
 - W3C WebTransport repository:
   https://github.com/w3c/webtransport
+
+## Implementation status (2026-12-24)
+
+Status is unchanged (*Proposed*); accepting this ADR is the project owner's
+decision.
+
+- **Slice 1:** done. `/webrtc-test` with a GStreamer test pattern, direct and
+  proxied ([spike](../testing/WEBRTC-BROWSER-MEDIA-SPIKE.md),
+  [validation](../testing/WEBRTC-BROWSER-MEDIA-VALIDATION.md)).
+- **Slice 2:** done, with two differences. The runtime-host agent, not
+  `session-runtime`, supervises the publisher, which reads the session's raw
+  FIFOs (`FOURPLAY_WEBRTC_SESSION_PUBLISHERS=1`). Browser spectators send a
+  WebRTC offer with the `spectator` role; UDP spectator grants remain the OBS
+  and producer path.
+- **Slice 3:** done in the browser clients (`/client`, V2–V5), not in the
+  native seat UI, which still uses FFplay.
+- **Slice 4:** not done. FFplay remains the native-seat default.
+
+Answers to the open questions so far:
+
+- Publisher stack: a GStreamer `webrtcbin` pipeline
+  (`tools/webrtc-gst-raw-session-publisher.py`).
+- Input: an unordered WebRTC data channel, relayed into the existing
+  authenticated UDP input.
+- Publishers: one per session, serving up to `FOURPLAY_WEBRTC_MAX_PEERS`
+  (default 8) browser peers.
+- OBS: production feeds still use UDP MPEG-TS; no WebRTC capture page exists.
+- Latency budget: not set; subjective play was accepted on the LAN.
+- Browsers: Chrome on Windows plus Safari on iOS
+  ([Safari record](../testing/SAFARI-BROWSER-MEDIA.md)); no first-class list is
+  recorded.
