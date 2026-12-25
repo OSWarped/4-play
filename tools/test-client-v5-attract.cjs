@@ -341,10 +341,39 @@ test("past midnight, a dated window goes by the date it started on", () => {
   assert.equal(timeTitles("01:00", february, { date: "2027-03-01" })[0], "simpsons");
 });
 
+test("a yearly window repeats its dates every year, over the new year too", () => {
+  const holiday = (from, until, extra = {}) => windowed([{ start: "00:00", end: "23:59", from, until, yearly: true, priorities: { simpsons: 1 }, ...extra }]);
+  const on = (settings, date, time = "12:00") => timeTitles(time, settings, { date })[0];
+  const halloween = holiday("10-31", "10-31");
+  for (const year of ["2026", "2027", "2030"]) {
+    assert.equal(on(halloween, `${year}-10-31`), "simpsons", year);
+    assert.equal(on(halloween, `${year}-10-30`), "tmnt", year);
+    assert.equal(on(halloween, `${year}-11-01`), "tmnt", year);
+  }
+  const season = holiday("12-20", "01-02");
+  for (const [date, expected] of [["2026-12-19", "tmnt"], ["2026-12-20", "simpsons"], ["2026-12-31", "simpsons"],
+    ["2027-01-01", "simpsons"], ["2027-01-02", "simpsons"], ["2027-01-03", "tmnt"], ["2027-06-15", "tmnt"], ["2027-12-25", "simpsons"]]) {
+    assert.equal(on(season, date), expected, date);
+  }
+  // Past midnight it goes by the day it started: 23:00 on 10-31 runs to 02:00 on 11-01.
+  const night = holiday("10-31", "10-31", { start: "23:00", end: "02:00" });
+  assert.equal(on(night, "2026-11-01", "01:00"), "simpsons");
+  assert.equal(on(night, "2026-11-01", "23:30"), "tmnt");
+  // A leap day comes only in leap years.
+  const leap = holiday("02-29", "02-29");
+  assert.equal(on(leap, "2028-02-29"), "simpsons");
+  assert.equal(on(leap, "2027-02-28"), "tmnt");
+  assert.equal(on(leap, "2027-03-01"), "tmnt");
+  // Without yearly: true the same text is not a date, so the window is ignored.
+  assert.equal(on(holiday("10-31", "10-31", { yearly: "true" }), "2026-10-31"), "tmnt");
+});
+
 test("unusable time windows are ignored", () => {
   for (const window of [
     { start: "00:00", end: "23:59", from: "2026-1-01", priorities: { simpsons: 1 } },
     { start: "00:00", end: "23:59", until: 20271231, priorities: { simpsons: 1 } },
+    { start: "00:00", end: "23:59", yearly: true, from: "12-18", priorities: { simpsons: 1 } },
+    { start: "00:00", end: "23:59", yearly: true, from: "2026-12-18", until: "12-18", priorities: { simpsons: 1 } },
     { start: "9:00", end: "23:00", priorities: { simpsons: 1 } },
     { start: "09:00", end: "09:00", priorities: { simpsons: 1 } },
     { start: "09:00", end: "24:00", priorities: { simpsons: 1 } },

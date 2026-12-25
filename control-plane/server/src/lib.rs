@@ -1157,8 +1157,10 @@ struct AttractSettings {
 /// It includes `start` but not `end`; a window that ends before it starts runs
 /// overnight, and `days` are the days it starts on (none means every day).
 /// `from` and `until` are the first and last dates, `YYYY-MM-DD`, it may start
-/// on; either may be left out to leave that side open. Where windows overlap,
-/// the first listed wins for a game both name.
+/// on; either may be left out to leave that side open. A `yearly` window has
+/// both, as `MM-DD`, and repeats them every year: one whose last date comes
+/// before its first runs over the new year. Where windows overlap, the first
+/// listed wins for a game both name.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AttractTimeWindow {
@@ -1170,6 +1172,8 @@ struct AttractTimeWindow {
     from: Option<String>,
     #[serde(default)]
     until: Option<String>,
+    #[serde(default)]
+    yearly: bool,
     priorities: std::collections::BTreeMap<String, u32>,
 }
 
@@ -1362,6 +1366,12 @@ fn valid_attract_date(date: &str) -> bool {
     year >= 1 && (1..=days_in_month).contains(&day)
 }
 
+/// A day of the year as `MM-DD`, checked as a day of 2000, a leap year, so that
+/// 02-29 counts: it comes only in leap years.
+fn valid_attract_month_day(day: &str) -> bool {
+    valid_attract_date(&format!("2000-{day}"))
+}
+
 fn attract_clock_minutes(time: &str) -> Option<u32> {
     let (hours, minutes) = time.split_once(':')?;
     let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -1412,15 +1422,28 @@ fn validate_attract_time_priorities(windows: Option<&[AttractTimeWindow]>) -> Re
         if days.len() != window.days.len() {
             return Err(invalid(&format!("window {number} lists a day twice")));
         }
+        if window.yearly {
+            let (Some(from), Some(until)) = (&window.from, &window.until) else {
+                return Err(invalid(&format!(
+                    "yearly window {number} must have a first and a last date"
+                )));
+            };
+            if !valid_attract_month_day(from) || !valid_attract_month_day(until) {
+                return Err(invalid(&format!(
+                    "yearly window {number} dates must be real MM-DD days"
+                )));
+            }
+        }
         for date in [&window.from, &window.until].into_iter().flatten() {
-            if !valid_attract_date(date) {
+            if !window.yearly && !valid_attract_date(date) {
                 return Err(invalid(&format!(
                     "window {number} dates must be real YYYY-MM-DD dates"
                 )));
             }
         }
-        // Valid dates in this form sort by their text.
+        // Valid dates in this form sort by their text; yearly ones may wrap.
         if let (Some(from), Some(until)) = (&window.from, &window.until)
+            && !window.yearly
             && from > until
         {
             return Err(invalid(&format!(
@@ -5361,6 +5384,7 @@ mod tests {
             "time_priorities": [
                 { "start": "17:00", "end": "23:30", "days": ["fri", "sat"], "priorities": { "tmnt": 1 } },
                 { "start": "22:00", "end": "02:00", "from": "2026-12-20", "until": "2027-01-02", "priorities": { "tmnt": 7 } },
+                { "start": "00:00", "end": "23:59", "from": "12-20", "until": "01-02", "yearly": true, "priorities": { "tmnt": 2 } },
             ],
         });
         let (status, saved) =
@@ -5382,6 +5406,10 @@ mod tests {
         assert_eq!(saved["time_priorities"][1]["start"], "22:00");
         assert_eq!(saved["time_priorities"][1]["from"], "2026-12-20");
         assert_eq!(saved["time_priorities"][1]["until"], "2027-01-02");
+        assert_eq!(saved["time_priorities"][1]["yearly"], false);
+        assert_eq!(saved["time_priorities"][2]["yearly"], true);
+        assert_eq!(saved["time_priorities"][2]["from"], "12-20");
+        assert_eq!(saved["time_priorities"][2]["until"], "01-02");
         // A window saved without dates runs all year.
         assert_eq!(saved["time_priorities"][0]["from"], Value::Null);
         assert_eq!(saved["time_priorities"][0]["until"], Value::Null);
@@ -5414,6 +5442,7 @@ mod tests {
     async fn attract_settings_reject_invalid_values_without_saving() {
         let window = |start: &str, end: &str, days: Value| json!({ "start": start, "end": end, "days": days, "priorities": { "tmnt": 1 } });
         let dated = |from: Value, until: Value| json!({ "start": "09:00", "end": "17:00", "from": from, "until": until, "priorities": { "tmnt": 1 } });
+        let yearly = |from: Value, until: Value| json!({ "start": "09:00", "end": "17:00", "from": from, "until": until, "yearly": true, "priorities": { "tmnt": 1 } });
         let service = app().await.unwrap();
         register_host_and_catalog(&service).await;
         for (body, code) in [
@@ -5545,6 +5574,26 @@ mod tests {
                 "invalid_attract_time_priorities",
             ),
             (
+                json!({ "time_priorities": [yearly(json!("12-20"), Value::Null)] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [yearly(Value::Null, json!("01-02"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [yearly(json!("2026-12-20"), json!("01-02"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [yearly(json!("12-20"), json!("02-30"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [dated(json!("12-20"), json!("12-24"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
                 json!({ "time_priorities": [dated(json!(20261220), Value::Null)] }),
                 "invalid_attract_settings",
             ),
@@ -5656,6 +5705,23 @@ mod tests {
             "",
         ] {
             assert!(!super::valid_attract_date(date), "{date:?}");
+        }
+        for day in ["01-01", "02-29", "12-31", "04-30"] {
+            assert!(super::valid_attract_month_day(day), "{day:?}");
+        }
+        for day in [
+            "02-30",
+            "04-31",
+            "13-01",
+            "00-10",
+            "01-00",
+            "1-01",
+            "2026-12-20",
+            "12/20",
+            "",
+            "-12-20",
+        ] {
+            assert!(!super::valid_attract_month_day(day), "{day:?}");
         }
     }
 
