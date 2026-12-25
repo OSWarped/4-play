@@ -126,16 +126,26 @@
   // The priorities of the windows open at `now`, first listed first. A window
   // includes its start but not its end; one that ends before it starts runs
   // overnight, and its days are the days it starts on (none means every day).
+  // A window's days and dates are those it starts on: past midnight, yesterday's.
+  const localDate = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part, index) => String(part).padStart(index ? 2 : 4, "0")).join("-");
+  const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
   function openTimePriorities(now) {
     const minutes = now.getHours() * 60 + now.getMinutes();
-    const today = weekdays[now.getDay()], yesterday = weekdays[(now.getDay() + 6) % 7];
+    const before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const today = { weekday: weekdays[now.getDay()], date: localDate(now) };
+    const yesterday = { weekday: weekdays[before.getDay()], date: localDate(before) };
     return timeWindows.filter(window => {
       const start = clockMinutes(window?.start), end = clockMinutes(window?.end);
       if (start === null || end === null || start === end) return false;
+      // An unreadable date would open the window more widely than meant.
+      if ([window.from, window.until].some(date => date != null && !isDate(date))) return false;
       const days = Array.isArray(window.days) && window.days.length ? window.days : weekdays;
+      const startsOn = day => days.includes(day.weekday)
+        && (window.from == null || day.date >= window.from) && (window.until == null || day.date <= window.until);
       return start < end
-        ? days.includes(today) && minutes >= start && minutes < end
-        : (days.includes(today) && minutes >= start) || (days.includes(yesterday) && minutes < end);
+        ? startsOn(today) && minutes >= start && minutes < end
+        : (startsOn(today) && minutes >= start) || (startsOn(yesterday) && minutes < end);
     }).map(window => window.priorities).filter(priorities => priorities && typeof priorities === "object");
   }
   // Shuffle ranks last until attract mode is left or a cycle ends.

@@ -1155,8 +1155,10 @@ struct AttractSettings {
 
 /// A daily window, on each seat's own clock, during which `priorities` apply.
 /// It includes `start` but not `end`; a window that ends before it starts runs
-/// overnight, and `days` are the days it starts on (none means every day). Where
-/// windows overlap, the first listed wins for a game both name.
+/// overnight, and `days` are the days it starts on (none means every day).
+/// `from` and `until` are the first and last dates, `YYYY-MM-DD`, it may start
+/// on; either may be left out to leave that side open. Where windows overlap,
+/// the first listed wins for a game both name.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AttractTimeWindow {
@@ -1164,6 +1166,10 @@ struct AttractTimeWindow {
     end: String,
     #[serde(default)]
     days: Vec<AttractDay>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    until: Option<String>,
     priorities: std::collections::BTreeMap<String, u32>,
 }
 
@@ -1331,6 +1337,31 @@ fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError>
 }
 
 /// Minutes after midnight for a 24-hour `HH:MM` time.
+fn valid_attract_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    let digits = |range: std::ops::Range<usize>| -> Option<u32> {
+        let part = date.get(range)?;
+        part.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| part.parse().ok())?
+    };
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (digits(0..4), digits(5..7), digits(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    year >= 1 && (1..=days_in_month).contains(&day)
+}
+
 fn attract_clock_minutes(time: &str) -> Option<u32> {
     let (hours, minutes) = time.split_once(':')?;
     let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -1380,6 +1411,21 @@ fn validate_attract_time_priorities(windows: Option<&[AttractTimeWindow]>) -> Re
         days.dedup();
         if days.len() != window.days.len() {
             return Err(invalid(&format!("window {number} lists a day twice")));
+        }
+        for date in [&window.from, &window.until].into_iter().flatten() {
+            if !valid_attract_date(date) {
+                return Err(invalid(&format!(
+                    "window {number} dates must be real YYYY-MM-DD dates"
+                )));
+            }
+        }
+        // Valid dates in this form sort by their text.
+        if let (Some(from), Some(until)) = (&window.from, &window.until)
+            && from > until
+        {
+            return Err(invalid(&format!(
+                "window {number} must not end its dates before it starts them"
+            )));
         }
         if window.priorities.is_empty() || window.priorities.len() > MAX_ATTRACT_GAMES {
             return Err(invalid(&format!(
@@ -5314,7 +5360,7 @@ mod tests {
             "seat_priorities": { "lobby": { "tmnt": 1 }, "bar-2": { "tmnt": 40 } },
             "time_priorities": [
                 { "start": "17:00", "end": "23:30", "days": ["fri", "sat"], "priorities": { "tmnt": 1 } },
-                { "start": "22:00", "end": "02:00", "priorities": { "tmnt": 7 } },
+                { "start": "22:00", "end": "02:00", "from": "2026-12-20", "until": "2027-01-02", "priorities": { "tmnt": 7 } },
             ],
         });
         let (status, saved) =
@@ -5334,6 +5380,11 @@ mod tests {
         // A window saved without days lists none: every day.
         assert_eq!(saved["time_priorities"][1]["days"], json!([]));
         assert_eq!(saved["time_priorities"][1]["start"], "22:00");
+        assert_eq!(saved["time_priorities"][1]["from"], "2026-12-20");
+        assert_eq!(saved["time_priorities"][1]["until"], "2027-01-02");
+        // A window saved without dates runs all year.
+        assert_eq!(saved["time_priorities"][0]["from"], Value::Null);
+        assert_eq!(saved["time_priorities"][0]["until"], Value::Null);
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5362,6 +5413,7 @@ mod tests {
     #[tokio::test]
     async fn attract_settings_reject_invalid_values_without_saving() {
         let window = |start: &str, end: &str, days: Value| json!({ "start": start, "end": end, "days": days, "priorities": { "tmnt": 1 } });
+        let dated = |from: Value, until: Value| json!({ "start": "09:00", "end": "17:00", "from": from, "until": until, "priorities": { "tmnt": 1 } });
         let service = app().await.unwrap();
         register_host_and_catalog(&service).await;
         for (body, code) in [
@@ -5481,6 +5533,22 @@ mod tests {
                 "invalid_attract_time_priorities",
             ),
             (
+                json!({ "time_priorities": [dated(json!("2026-12-20"), json!("2026-12-19"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [dated(json!("2026-02-30"), Value::Null)] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [dated(Value::Null, json!("2026-12-1"))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [dated(json!(20261220), Value::Null)] }),
+                "invalid_attract_settings",
+            ),
+            (
                 json!({ "time_priorities": [window("09:00", "17:00", json!(["monday"]))] }),
                 "invalid_attract_settings",
             ),
@@ -5558,6 +5626,36 @@ mod tests {
             "24:00", "9:00", "09:5", "+9:00", "09:+5", "09:60", "0900", "09:00:00", "", "ab:cd",
         ] {
             assert_eq!(super::attract_clock_minutes(time), None, "{time:?}");
+        }
+    }
+
+    #[test]
+    fn attract_dates_are_real_calendar_days() {
+        for date in [
+            "2026-12-24",
+            "2028-02-29",
+            "2000-02-29",
+            "0001-01-01",
+            "2026-12-31",
+        ] {
+            assert!(super::valid_attract_date(date), "{date:?}");
+        }
+        for date in [
+            "2026-02-29",
+            "1900-02-29",
+            "2026-04-31",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-01-00",
+            "0000-01-01",
+            "2026-1-01",
+            "2026/12/24",
+            "+026-12-24",
+            "2026-12-+4",
+            "2026-12-24T00",
+            "",
+        ] {
+            assert!(!super::valid_attract_date(date), "{date:?}");
         }
     }
 

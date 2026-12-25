@@ -41,7 +41,8 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, o
     Number,
     Math: math,
     // now: the seat clock as local "YYYY-MM-DDTHH:MM"; otherwise the real clock.
-    Date: now ? function FixedDate() { return new Date(now); } : Date,
+    // Only "now" is fixed; dates built from parts are real.
+    Date: now ? function FixedDate(...parts) { return parts.length ? new Date(...parts) : new Date(now); } : Date,
     Map,
     Array,
     body: { dataset, classList },
@@ -312,8 +313,38 @@ test("the seat beats the time window, which beats the game, and the first open w
   assert.deepEqual(timeTitles("12:00", settings, { metadata }), ["tmnt", "aliens", "simpsons"]);
 });
 
+test("a time window applies only on the dates it may start on", () => {
+  const settings = windowed([{ start: "09:00", end: "17:00", from: "2026-12-20", until: "2027-01-02", priorities: { simpsons: 1 } }]);
+  const on = (date) => timeTitles("12:00", settings, { date })[0];
+  assert.equal(on("2026-12-19"), "tmnt");
+  assert.equal(on("2026-12-20"), "simpsons", "the first date is included");
+  assert.equal(on("2027-01-02"), "simpsons", "the last date is included");
+  assert.equal(on("2027-01-03"), "tmnt");
+  // Either side may be left open.
+  const opened = (from, until) => timeTitles("12:00", windowed([{ start: "09:00", end: "17:00", from, until, priorities: { simpsons: 1 } }]),
+    { date: "2026-12-18" })[0];
+  assert.equal(opened(null, "2026-12-18"), "simpsons");
+  assert.equal(opened(undefined, "2026-12-17"), "tmnt");
+  assert.equal(opened("2026-12-18", null), "simpsons");
+  assert.equal(opened("2026-12-19", undefined), "tmnt");
+});
+
+test("past midnight, a dated window goes by the date it started on", () => {
+  const settings = windowed([{ start: "22:00", end: "02:00", from: "2026-12-31", until: "2026-12-31", priorities: { simpsons: 1 } }]);
+  assert.equal(timeTitles("23:00", settings, { date: "2026-12-31" })[0], "simpsons");
+  // Across the new year, the window that started on the 31st still runs.
+  assert.equal(timeTitles("01:00", settings, { date: "2027-01-01" })[0], "simpsons");
+  assert.equal(timeTitles("23:00", settings, { date: "2027-01-01" })[0], "tmnt");
+  assert.equal(timeTitles("01:00", settings, { date: "2026-12-31" })[0], "tmnt");
+  // Across a month end: started on 2027-02-28, still running on 03-01.
+  const february = windowed([{ start: "22:00", end: "02:00", from: "2027-02-28", until: "2027-02-28", priorities: { simpsons: 1 } }]);
+  assert.equal(timeTitles("01:00", february, { date: "2027-03-01" })[0], "simpsons");
+});
+
 test("unusable time windows are ignored", () => {
   for (const window of [
+    { start: "00:00", end: "23:59", from: "2026-1-01", priorities: { simpsons: 1 } },
+    { start: "00:00", end: "23:59", until: 20271231, priorities: { simpsons: 1 } },
     { start: "9:00", end: "23:00", priorities: { simpsons: 1 } },
     { start: "09:00", end: "09:00", priorities: { simpsons: 1 } },
     { start: "09:00", end: "24:00", priorities: { simpsons: 1 } },
