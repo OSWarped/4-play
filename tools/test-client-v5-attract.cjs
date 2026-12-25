@@ -178,6 +178,35 @@ test("V5 shuffle starts over when attract mode is left", () => {
   assert.deepEqual(titles, ["simpsons", "tmnt"]);
 });
 
+test("games with an attract priority show first, lowest number first", () => {
+  const cards = () => [card("tmnt"), card("aliens"), card("simpsons"), card("xmen")];
+  const metadata = { simpsons: { attract_priority: 2 }, xmen: { attract_priority: 1 } };
+  assert.deepEqual(shownTitles(4, { cards: cards(), metadata }), ["xmen", "simpsons", "tmnt", "aliens"]);
+  // The rest keep the slide order: here alphabetical.
+  assert.deepEqual(shownTitles(4, { cards: cards(), metadata: { tmnt: { attract_priority: 5 } }, order: "alphabetical" }),
+    ["tmnt", "aliens", "simpsons", "xmen"]);
+  // Equal priorities keep the slide order between them.
+  const tied = { tmnt: { attract_priority: 3 }, aliens: { attract_priority: 3 } };
+  assert.deepEqual(shownTitles(4, { cards: cards(), metadata: tied, order: "alphabetical" }),
+    ["aliens", "tmnt", "simpsons", "xmen"]);
+});
+
+test("attract priorities stay first under shuffle, and live sessions still lead", () => {
+  const metadata = { aliens: { attract_priority: 1 } };
+  for (let run = 0; run < 20; run += 1) {
+    const titles = shownTitles(3, { cards: library(), order: "shuffle", metadata });
+    assert.equal(titles[0], "aliens");
+    assert.deepEqual([...titles].sort(), ["aliens", "simpsons", "tmnt"]);
+  }
+  const live = [card("tmnt"), card("aliens"), card("simpsons", true)];
+  assert.deepEqual(shownTitles(3, { cards: live, metadata }), ["simpsons", "aliens", "tmnt"]);
+});
+
+test("unusable attract priorities are ignored", () => {
+  const metadata = { simpsons: { attract_priority: 0 }, aliens: { attract_priority: "1" }, tmnt: { attract_priority: 1.5 } };
+  assert.deepEqual(shownTitles(3, { cards: library(), metadata }), ["tmnt", "aliens", "simpsons"]);
+});
+
 test("Admin can change the slide order", () => {
   assert.deepEqual(JSON.parse(runAttract({
     cards: library(), steps: "applySettings({ order: 'alphabetical' }); JSON.stringify(slides().map(slide => slide.title))",

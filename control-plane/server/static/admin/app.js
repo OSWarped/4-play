@@ -657,6 +657,7 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
       ${metadataInput("Manufacturer", "manufacturer", metadata.manufacturer)}
       ${metadataInput("Release year", "release_year", metadata.release_year, "number", "e.g. 1989")}
       ${metadataInput("Player count", "player_count", metadata.player_count, "number", "1-16")}
+      ${metadataInput("Attract priority", "attract_priority", metadata.attract_priority, "number", "1 shows first; blank follows the slide order")}
       ${metadataTextarea("Description", "description", metadata.description)}
       ${metadataTextarea("Control notes", "control_notes", metadata.control_notes)}
       <fieldset class="stream-profile-editor">
@@ -1075,7 +1076,7 @@ function metadataFromForm(form) {
       metadata[field] = value;
     }
   }
-  for (const field of ["release_year", "player_count", "stream_width", "stream_height"]) {
+  for (const field of ["release_year", "player_count", "stream_width", "stream_height", "attract_priority"]) {
     const value = String(data.get(field) || "").trim();
     if (value) {
       metadata[field] = Number(value);
