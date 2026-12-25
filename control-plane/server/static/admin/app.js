@@ -67,6 +67,20 @@ document.querySelectorAll("[data-view], [data-go-view]").forEach((button) => {
 window.addEventListener("hashchange", () => showView(location.hash.slice(1) || "overview", false));
 showView(location.hash.slice(1) || "overview", false);
 renderOperationsRunbook();
+const attractSettings = FourPlayAttract.bind({
+  panel: document.querySelector("#attract-panel"),
+  games: () => state.games,
+  request: async (method, path, body) => {
+    const response = await fetch(path, {
+      method, cache: "no-store",
+      headers: { ...authHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(result.message || `${response.status} ${response.statusText}`);
+    return result;
+  },
+});
 loadGameImport = FourPlayGameImport.bind({
   panel: document.querySelector("#game-import-panel"), refreshed: refresh,
   request: async (path, body, method) => {
@@ -165,6 +179,7 @@ async function refresh() {
     renderHosts();
     renderActiveSessions();
     renderGames();
+    attractSettings.load();
     renderDiagnostics();
     renderSnapshot({ health, hosts, activeSessions, sessions, webrtcStatus });
     setConnected(true);

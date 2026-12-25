@@ -99,6 +99,11 @@ const SCHEMA: &str = "
         updated_unix_ms INTEGER NOT NULL,
         FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS attract_settings (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        settings_json TEXT NOT NULL,
+        updated_unix_ms INTEGER NOT NULL
+    );
 ";
 
 type AssignmentRow = (
@@ -899,6 +904,71 @@ impl RuntimeHostStore {
             return Err(StoreError::SessionNotFound);
         }
         Ok((notes, now_unix_ms))
+    }
+
+    /// The Admin attract-mode overrides as stored JSON, if any were saved.
+    pub async fn get_attract_settings(&self) -> Result<Option<(String, u64)>, StoreError> {
+        let row = self
+            .connection
+            .call(|connection| {
+                connection
+                    .query_row(
+                        "SELECT settings_json, updated_unix_ms FROM attract_settings WHERE id = 1",
+                        [],
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                    )
+                    .optional()
+            })
+            .await
+            .map_err(StoreError::database)?;
+        row.map(|(settings, updated)| {
+            u64::try_from(updated)
+                .map(|updated| (settings, updated))
+                .map_err(|_| StoreError::data("attract settings timestamp is negative"))
+        })
+        .transpose()
+    }
+
+    pub async fn update_attract_settings(
+        &self,
+        settings_json: String,
+        now_unix_ms: u64,
+    ) -> Result<u64, StoreError> {
+        let now = to_sql_integer(now_unix_ms, "attract settings timestamp")?;
+        self.connection
+            .call(move |connection| {
+                connection.execute(
+                    "INSERT INTO attract_settings (id, settings_json, updated_unix_ms)
+                     VALUES (1, ?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET
+                        settings_json = excluded.settings_json,
+                        updated_unix_ms = excluded.updated_unix_ms",
+                    params![settings_json, now],
+                )
+            })
+            .await
+            .map_err(StoreError::database)?;
+        Ok(now_unix_ms)
+    }
+
+    /// The given game IDs that are not in the games table, in their given order.
+    pub async fn missing_game_ids(&self, game_ids: Vec<String>) -> Result<Vec<String>, StoreError> {
+        self.connection
+            .call(
+                move |connection| -> tokio_rusqlite::rusqlite::Result<Vec<String>> {
+                    let mut exists =
+                        connection.prepare("SELECT EXISTS(SELECT 1 FROM games WHERE id = ?1)")?;
+                    let mut missing = Vec::new();
+                    for game_id in game_ids {
+                        if !exists.query_row([&game_id], |row| row.get::<_, bool>(0))? {
+                            missing.push(game_id);
+                        }
+                    }
+                    Ok(missing)
+                },
+            )
+            .await
+            .map_err(StoreError::database)
     }
 
     pub async fn create_spectator_grant(

@@ -89,17 +89,24 @@
   const gameLogo = attract.querySelector(".v5-attract-game-logo");
   const meta = attract.querySelector(".v5-attract-meta");
   let idleTimer = null, rotation = null, slide = 0, visible = false, gamepadState = "";
-  // The server sets data-attract-idle-seconds from FOURPLAY_ATTRACT_IDLE_SECONDS;
-  // 0 disables attract mode. ?attract=1 keeps the short preview for testing.
-  const configuredIdle = Number.parseInt(body.dataset.attractIdleSeconds ?? "", 10);
-  const idleSeconds = Number.isInteger(configuredIdle) && configuredIdle >= 0 ? configuredIdle : 45;
-  const idleMs = new URLSearchParams(location.search).get("attract") === "1" ? 1500 : idleSeconds * 1000;
-  // data-attract-slide-seconds comes from FOURPLAY_ATTRACT_SLIDE_SECONDS.
-  const configuredSlide = Number.parseInt(body.dataset.attractSlideSeconds ?? "", 10);
-  const slideMs = (Number.isInteger(configuredSlide) && configuredSlide > 0 ? configuredSlide : 10) * 1000;
+  // The page carries the server settings (FOURPLAY_ATTRACT_IDLE_SECONDS and
+  // FOURPLAY_ATTRACT_SLIDE_SECONDS); Admin overrides from /api/v1/attract replace
+  // them. Idle 0 turns attract mode off. ?attract=1 keeps the short preview.
+  const preview = new URLSearchParams(location.search).get("attract") === "1";
+  const wholeSeconds = (value, minimum) => Number.isInteger(value) && value >= minimum ? value : null;
+  const serverIdle = wholeSeconds(Number.parseInt(body.dataset.attractIdleSeconds ?? "", 10), 0) ?? 45;
+  const serverSlide = wholeSeconds(Number.parseInt(body.dataset.attractSlideSeconds ?? "", 10), 1) ?? 10;
+  let idleMs = preview ? 1500 : serverIdle * 1000;
+  let slideMs = serverSlide * 1000;
+  let gameOrder = null;
 
   function slides() {
-    return [...document.querySelectorAll("#games .game-cover")].map(card => {
+    let cards = [...document.querySelectorAll("#games .game-cover")];
+    if (gameOrder) {
+      cards = cards.filter(card => gameOrder.has(card.dataset.gameId))
+        .sort((a, b) => gameOrder.get(a.dataset.gameId) - gameOrder.get(b.dataset.gameId));
+    }
+    return cards.map(card => {
       const game = games.get(card.dataset.gameId);
       return {
         title: card.querySelector(".cover-name")?.textContent?.trim() || "4-Play Arcade",
@@ -144,6 +151,19 @@
     clearTimeout(idleTimer);
     if (idleMs > 0) idleTimer = setTimeout(enterAttract, idleMs);
   }
+  function applySettings(settings) {
+    const idle = wholeSeconds(settings?.idle_seconds, 0) ?? serverIdle;
+    const slideSeconds = wholeSeconds(settings?.slide_seconds, 1) ?? serverSlide;
+    const ids = Array.isArray(settings?.game_ids) ? settings.game_ids.filter(id => typeof id === "string") : [];
+    gameOrder = ids.length ? new Map(ids.map((id, index) => [id, index])) : null;
+    const nextIdle = preview ? 1500 : idle * 1000;
+    const nextSlide = slideSeconds * 1000;
+    const idleChanged = nextIdle !== idleMs, slideChanged = nextSlide !== slideMs;
+    idleMs = nextIdle; slideMs = nextSlide;
+    if (visible && !slides().length) return exitAttract();
+    if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }
+    if (!visible && idleChanged) exitAttract();
+  }
   function activity(event) {
     if (visible) event?.preventDefault?.();
     exitAttract();
@@ -160,6 +180,30 @@
     if (state !== gamepadState && /:true:|:false:true/.test(state)) activity();
     gamepadState = state;
   }, 500);
+
+  // Admin changes reach open seats within a minute, without a reload.
+  async function loadSettings() {
+    if (!window.FourPlayV2) return;
+    try {
+      const response = await fetch(window.FourPlayV2.apiUrl("/api/v1/attract"), {
+        credentials: "same-origin", cache: "no-store", headers: window.FourPlayV2.headers,
+      });
+      if (response.ok) applySettings(await response.json());
+    } catch {
+      // Keep the current settings; the next poll retries.
+    }
+  }
+  if (window.FourPlayV2) {
+    // The first cover update follows enrollment, so the seat cookie exists by then.
+    const coversBeforeSettings = window.FourPlayV2.updateCovers;
+    let settingsRequested = false;
+    window.FourPlayV2.updateCovers = (...args) => {
+      const result = coversBeforeSettings?.(...args);
+      if (!settingsRequested) { settingsRequested = true; loadSettings(); }
+      return result;
+    };
+    setInterval(loadSettings, 60000);
+  }
 
   const originalClose = window.FourPlayV4?.closeForPlay;
   const originalRestore = window.FourPlayV4?.restoreBrowse;
