@@ -77,3 +77,12 @@ it does not require the application or invitation database to be healthy.
 Keys, invitations, application configuration and media restrictions are retained.
 If a rollback fails, stop and report the token-safe output; do not open media
 ports or disable unrelated sites as a workaround.
+
+## Status
+
+No activation result for this step is recorded in the repository. The managed
+configuration has since gained Client V5 routes, longer artwork timeouts for
+cellular clients, and an in-place upgrade from the previous protected contents
+(`activate-protected-edge.py`). After running or rerunning activation, record
+the outcome of the browser check in
+[browser access](../testing/WAN-BROWSER-ACCESS.md).

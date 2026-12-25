@@ -1,23 +1,34 @@
 # Browser-only WAN tester rollout
 
-Target: `https://arcade.blakemilam.com/client-v4`. Testers use a normal browser,
-without installing a VPN or entering service API tokens.
+Target: `https://arcade.blakemilam.com/client-v4` (stable) and `/client-v5`
+(touch-first experiment). Testers use a normal browser, without installing a
+VPN or entering service API tokens.
 
-Status: DNS added by the owner and verified as `45.24.46.155`. HTTPS staging
-activated successfully by the owner; certificate issued with automatic renewal.
-The owner verified the intended staging response. No playable public endpoint,
-new firewall/router rule, or public enrollment flow has been activated.
+## Status
 
-Private invitation storage/operator CLI and an opt-in browser gate with experimental
-WAN ICE are implemented; see [browser access](../testing/WAN-BROWSER-ACCESS.md)
-for completed pieces, activation blockers, and the next masked coturn installation
-step. They are not activated on the reference host. Keep staging 503 until all
-gates pass.
+Recorded checkpoints, in order:
 
-Operator checkpoint (2026-10-21): protected TURN credentials installed, both
-application services restarted, and LAN `/client-v4` gameplay reconfirmed. Next:
-[private enrollment and token rotation walkthrough](WAN-ENROLLMENT-SETUP.md).
-The new helper stages configuration only; public activation is still separate.
+1. DNS added by the owner and verified as `45.24.46.155`; HTTPS staging
+   activated with automatic certificate renewal and the intended 503 response.
+2. Patched coturn validated under systemd confinement and commissioned
+   host-only behind the local-only guard (2026-10-19); application TURN secrets
+   delivered as systemd credentials. See
+   [browser access](../testing/WAN-BROWSER-ACCESS.md).
+3. Private enrollment configuration and API-token rotation installed, services
+   restarted, and LAN `/client-v4` gameplay reconfirmed (2026-10-21; see
+   [enrollment setup](WAN-ENROLLMENT-SETUP.md)).
+4. Every `check-local-wan-edge.py --run` check passed through a private local
+   nginx (2026-10-21).
+5. Next: [activate protected HTTPS while media remains closed](WAN-PROTECTED-EDGE-ACTIVATION.md).
+
+No activation result is recorded after step 5. Later commits (2026-10-31 to
+2026-11-01) add Client V5 and cellular-friendly timeouts to the protected
+configuration and an in-place upgrade path from the previously activated
+protected configuration, which suggests the edge has been activated and tried
+from a cellular network. Record the activation, the router/firewall changes,
+and any internet media results in
+[browser access](../testing/WAN-BROWSER-ACCESS.md) before treating gates 2–7
+below as passed.
 
 ## Verified starting point (2026-10-18)
 
@@ -127,9 +138,8 @@ at `76468d8` and `de9d451`; this does not enable public access or establish inte
 The client now schedules fresh whole-peer credentials at 45 minutes for WAN only.
 This can briefly interrupt media/input; real long-running browser acceptance is
 still required. The updated replacement grace also passed the operator's confined
-gate. Next prepare the separate tested-candidate bundle using
-`stage-tested-turn-candidate.py --apply --accept-local-patch` with sudo; this
-reruns the gate but installs/activates no service. Preserve the original baseline.
+gate, and the tested candidate was since bundled, installed, and commissioned
+host-only (see *Status*). The checks below remain open until recorded.
 See [current validation evidence](../testing/WAN-BROWSER-ACCESS.md).
 
 - Uninvited/expired/revoked testers cannot enroll or create media sessions.

@@ -14,10 +14,11 @@ The current reference deployment is:
 | Runtime/control server | `192.168.20.68` | Linux host running control-plane, runtime-host-agent, MAME, and FFmpeg |
 | Seat 1 | `windows-seat-1` | Windows client, media destination currently `192.168.20.10` |
 | Seat 2 | `windows-seat-2` | Windows client, can join or spectate active sessions |
-| Seat 3 | `windows-seat-3` | Planned third player/client |
-| Seat 4 | `windows-seat-4` | Planned fourth player/client |
+| Seat 3 | `windows-seat-3` | Windows client; four-seat launcher flow validated |
+| Seat 4 | `windows-seat-4` | Windows client; four-seat launcher flow validated |
+| Browser seats | any device on `FOURPLAY_BROWSER_SEAT_NETWORKS` | Opt-in WebRTC seats; `/client-v4` is the stable browser client |
 
-Phase 3 assumes wired LAN play. If a seat's IP changes, update the matching
+Phase 3 assumes wired LAN play for the Windows seats. If a seat's IP changes, update the matching
 launcher or set `FOURPLAY_SEAT_ADDRESS` before starting the client.
 
 The visible game list is intentionally curated. Do not add every verified MAME
@@ -46,6 +47,10 @@ The current validated reference catalog contains 14 visible games:
 - `tmnt2`
 - `wwfmania`
 
+This list is the checked-in `catalog/test-catalog.json`. Games installed through
+Admin imports ([import record](../testing/ADMIN-GAME-IMPORT.md))
+are added outside this file and follow the same launch rule.
+
 ## Standard ports
 
 The reference host should reserve a broad enough port pool for several sessions,
@@ -56,8 +61,10 @@ joined seats, spectators, and preview traffic:
 | Control plane HTTP | `8080/tcp` |
 | Media streams | `41000-41099/udp` |
 | Seat input | `42000-42099/udp` |
+| WebRTC ICE, browser seats only | `50000-50999/udp` |
+| WebRTC session signaling | `43000-43099/tcp`, bound to `127.0.0.1`; needs no firewall rule |
 
-The control plane owns allocation from these pools. Seats should not hard-code a
+The control plane owns allocation from the media and input pools. Seats should not hard-code a
 media port when using the control-plane workflow; they receive session and
 viewer grants from the server.
 
@@ -75,10 +82,21 @@ Systemd templates are provided in `deploy/systemd/`:
 
 - `4play-control-plane.service`
 - `4play-runtime-host-agent.service`
+- `4play-webrtc-spike-publisher.service` (test-pattern spike only; not needed
+  for session media)
 - `4play.env.example`
 - `install-reference-server.sh`
 
 Install them on the Linux server only after reviewing the tokens and paths.
+Optional features are off by default in the environment template:
+
+- browser seats: set `FOURPLAY_WEBRTC_SESSION_PUBLISHERS=1` and follow
+  [the systemd README](../../deploy/systemd/README.md);
+- Admin game imports: set the `FOURPLAY_GAME_IMPORT_*` values; see
+  [the import record](../testing/ADMIN-GAME-IMPORT.md);
+- WAN tester access: the TURN, enrollment, and nginx helpers in
+  `deploy/systemd/` and `deploy/nginx/` are covered by
+  [the WAN tester rollout](WAN-TESTER-ROLLOUT.md).
 
 ```bash
 cd ~/src/4-play
@@ -128,12 +146,27 @@ Windows launchers are provided in `deploy/windows/`:
 Each script starts `seat-input.exe` with a stable `--seat-id`, the reference
 control plane, the seat token, and the local media destination address.
 
+`Start-4Play-NativeSeat1.ps1` through `Start-4Play-NativeSeat4.ps1` start the
+packaged native seat client (`seat-client-native.exe`, release build preferred)
+with the same seat IDs and a localhost UI on ports `40704`–`40707`. If
+PowerShell blocks the scripts, `Enable-4PlaySeatLaunchers.ps1 -CurrentUser`
+allows them for the current Windows user.
+
 The scripts are intentionally manual first. After the four-seat behavior is
 stable, they can be registered as Windows startup tasks.
 
 See `deploy/windows/README.md` for the current four-seat manual test flow.
 
 ## Diagnostics
+
+The commands below take the seat API token from `FOURPLAY_SEAT_API_TOKEN`.
+Several Phase 3 scripts fall back to the old development token
+`phase-1c-seat-token-2026` when it is unset; that fallback fails against a
+server whose tokens have been rotated (see
+[WAN enrollment setup](WAN-ENROLLMENT-SETUP.md)), so set the variable
+explicitly. The Admin console's System view shows the same commands with
+placeholders, and its Sessions view can request stale-session cleanup without
+SSH.
 
 To clean up stale active sessions before a strict validation run:
 
@@ -183,12 +216,21 @@ FOURPLAY_TRUSTED_SOURCE=192.168.20.0/24 \
 tools/phase-3-firewall-plan.sh
 ```
 
+That plan covers HTTP and the native media and input pools only. When browser
+seats are enabled, also print the source-restricted ICE rules:
+
+```bash
+sudo python3 tools/webrtc-firewall-plan.py \
+  --env-file /etc/4play/4play.env \
+  --source 192.168.20.0/24
+```
+
 For a compact automated acceptance gate, run:
 
 ```bash
 cd ~/src/4-play
 FOURPLAY_CONTROL_PLANE_URL=http://127.0.0.1:8080 \
-FOURPLAY_SEAT_API_TOKEN=phase-1c-seat-token-2026 \
+FOURPLAY_SEAT_API_TOKEN=<seat-api-token> \
 tools/phase-3-acceptance-check.sh \
   --soak-results /tmp/4play-phase-3-soak-20261009-175455-manual
 ```
@@ -231,7 +273,7 @@ For a machine-readable catalog snapshot:
 
 ```bash
 FOURPLAY_CONTROL_PLANE_URL=http://127.0.0.1:8080 \
-FOURPLAY_SEAT_API_TOKEN=phase-1c-seat-token-2026 \
+FOURPLAY_SEAT_API_TOKEN=<seat-api-token> \
 ./target/release/catalog-admin report --json
 ```
 
@@ -240,11 +282,11 @@ metadata if the report shows incomplete catalog entries:
 
 ```bash
 FOURPLAY_CONTROL_PLANE_URL=http://127.0.0.1:8080 \
-FOURPLAY_SEAT_API_TOKEN=phase-1c-seat-token-2026 \
+FOURPLAY_SEAT_API_TOKEN=<seat-api-token> \
 ./target/release/catalog-admin seed-known-metadata
 
 FOURPLAY_CONTROL_PLANE_URL=http://127.0.0.1:8080 \
-FOURPLAY_SEAT_API_TOKEN=phase-1c-seat-token-2026 \
+FOURPLAY_SEAT_API_TOKEN=<seat-api-token> \
 ./target/release/catalog-admin seed-placeholders \
   --asset-root /home/blake/src/4-play/data/assets \
   --update-metadata
