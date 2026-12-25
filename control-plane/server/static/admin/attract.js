@@ -9,6 +9,9 @@
   const ORDERS = ["library", "alphabetical", "shuffle"];
   const PRIORITY = { min: 1, max: 999, unit: "" };
   const SEAT_NAME = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
+  const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const DAY_LABELS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
   function seconds(text, label, { min, max, unit = "seconds" }, allowOff) {
     const suffix = unit ? ` ${unit}` : "";
@@ -21,15 +24,17 @@
       : `${label} must be ${min} to ${max}${suffix}.`);
   }
 
-  // Seats are edited as [{ name, games: [{ id, priority }] }], priority as typed.
+  // Seats and time windows each hold games: [{ id, priority }], priority as typed.
+  function gamesFromSettings(value) {
+    return Object.entries(value && typeof value === "object" && !Array.isArray(value) ? value : {})
+      .sort(([idA, a], [idB, b]) => a - b || idA.localeCompare(idB))
+      .map(([id, priority]) => ({ id, priority: String(priority) }));
+  }
+
+  // Seats are edited as [{ name, games }].
   function seatsFromSettings(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    return Object.entries(value).map(([name, games]) => ({
-      name,
-      games: Object.entries(games && typeof games === "object" ? games : {})
-        .sort(([idA, a], [idB, b]) => a - b || idA.localeCompare(idB))
-        .map(([id, priority]) => ({ id, priority: String(priority) })),
-    }));
+    return Object.entries(value).map(([name, games]) => ({ name, games: gamesFromSettings(games) }));
   }
 
   function seatName(text) {
@@ -46,28 +51,64 @@
     return [...seats, { name, games: [] }];
   }
 
-  // A new game goes after the seat's others: one more than its highest priority.
-  function addSeatGame(seats, seatIndex, gameId) {
-    return seats.map((seat, index) => {
-      if (index !== seatIndex || !gameId || seat.games.some((entry) => entry.id === gameId)) return seat;
-      const highest = Math.max(0, ...seat.games.map((entry) => Number(entry.priority) || 0));
-      return { ...seat, games: [...seat.games, { id: gameId, priority: String(Math.min(PRIORITY.max, highest + 1)) }] };
+  // A new game goes after the group's others: one more than its highest priority.
+  function addGroupGame(groups, groupIndex, gameId) {
+    return groups.map((group, index) => {
+      if (index !== groupIndex || !gameId || group.games.some((entry) => entry.id === gameId)) return group;
+      const highest = Math.max(0, ...group.games.map((entry) => Number(entry.priority) || 0));
+      return { ...group, games: [...group.games, { id: gameId, priority: String(Math.min(PRIORITY.max, highest + 1)) }] };
     });
+  }
+
+  // `where` names the group in messages, such as "at lobby" or "in window 2".
+  function groupPriorities(games, where, name) {
+    return Object.fromEntries(games.map((entry) => {
+      const priority = seconds(entry.priority, `Priority for ${name(entry.id)} ${where}`, PRIORITY, false);
+      if (priority === null) throw Error(`Give ${name(entry.id)} a priority ${where}, or remove it.`);
+      return [entry.id, priority];
+    }));
   }
 
   function seatPayload(seats, name = (id) => id) {
     if (!seats.length) return null;
     return Object.fromEntries(seats.map((seat) => {
       if (!seat.games.length) throw Error(`Give seat ${seat.name} at least one game, or remove it.`);
-      return [seat.name, Object.fromEntries(seat.games.map((entry) => {
-        const priority = seconds(entry.priority, `Priority for ${name(entry.id)} at ${seat.name}`, PRIORITY, false);
-        if (priority === null) throw Error(`Give ${name(entry.id)} a priority at ${seat.name}, or remove it.`);
-        return [entry.id, priority];
-      }))];
+      return [seat.name, groupPriorities(seat.games, `at ${seat.name}`, name)];
     }));
   }
 
-  function payload({ idle, slide, transition = "", transitionMs = "", easing = "", order = "", chooseGames, gameIds, seats = [], name }) {
+  // Time windows are edited as [{ start, end, days, games }], times as "HH:MM".
+  function windowsFromSettings(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter((window) => window && typeof window === "object").map((window) => ({
+      start: typeof window.start === "string" ? window.start : "",
+      end: typeof window.end === "string" ? window.end : "",
+      days: DAYS.filter((day) => Array.isArray(window.days) && window.days.includes(day)),
+      games: gamesFromSettings(window.priorities),
+    }));
+  }
+
+  function addWindow(windows) {
+    return [...windows, { start: "", end: "", days: [], games: [] }];
+  }
+
+  function windowPayload(windows, name = (id) => id) {
+    if (!windows.length) return null;
+    return windows.map((window, index) => {
+      const number = index + 1;
+      const [start, end] = [window.start, window.end].map((time) => String(time ?? "").trim().slice(0, 5));
+      if (!CLOCK.test(start) || !CLOCK.test(end)) throw Error(`Give window ${number} a start and an end time.`);
+      if (start === end) throw Error(`Window ${number} can't start and end at the same time.`);
+      if (!window.games.length) throw Error(`Give window ${number} at least one game, or remove it.`);
+      return {
+        start, end,
+        days: DAYS.filter((day) => window.days.includes(day)),
+        priorities: groupPriorities(window.games, `in window ${number}`, name),
+      };
+    });
+  }
+
+  function payload({ idle, slide, transition = "", transitionMs = "", easing = "", order = "", chooseGames, gameIds, seats = [], windows = [], name }) {
     const game_ids = chooseGames ? [...gameIds] : null;
     if (game_ids && !game_ids.length) throw Error("Choose at least one game, or show every game.");
     return {
@@ -80,6 +121,7 @@
       order: ORDERS.includes(order) ? order : null,
       game_ids,
       seat_priorities: seatPayload(seats, name),
+      time_priorities: windowPayload(windows, name),
     };
   }
 
@@ -110,8 +152,14 @@
     const seatList = form.querySelector("#attract-seat-list");
     const seatNameInput = form.querySelector("#attract-seat-name");
     const addSeatButton = form.querySelector("#attract-add-seat");
+    const windowList = form.querySelector("#attract-window-list");
+    const addWindowButton = form.querySelector("#attract-add-window");
     let chosen = [];
     let seats = [];
+    let windows = [];
+    // Seats and windows share one editor; `kind` says which list a control edits.
+    const groups = { seat: () => seats, window: () => windows };
+    const setGroups = (kind, value) => { if (kind === "seat") seats = value; else windows = value; };
     let dirty = false;
     const name = (id) => games().find((game) => game.id === id)?.display_name || id;
 
@@ -147,46 +195,102 @@
       const available = games().filter((game) => !chosen.includes(game.id));
       choice.replaceChildren(...available.map((game) => new Option(game.display_name || game.id, game.id)));
       add.disabled = !available.length;
-      renderSeats();
+      renderGroups();
     }
-    function renderSeats() {
-      seatList.replaceChildren(...seats.map((seat, seatIndex) => {
+    function groupButton(action, text, label, kind, group, index = 0) {
+      const button = actionButton(action, text, label, index);
+      button.dataset.kind = kind;
+      button.dataset.group = String(group);
+      return button;
+    }
+    function groupInput(kind, group, attributes, label) {
+      const input = document.createElement("input");
+      Object.assign(input, attributes);
+      input.dataset.kind = kind;
+      input.dataset.group = String(group);
+      input.setAttribute("aria-label", label);
+      return input;
+    }
+    // A group's games with their priorities, and a list to add another.
+    function groupGames(entry, kind, group, where) {
+      const list = document.createElement("ol");
+      list.className = "attract-games";
+      list.append(...entry.games.map((game, index) => {
+        const item = document.createElement("li");
+        const label = document.createElement("label");
+        const text = document.createElement("span");
+        text.textContent = name(game.id);
+        const input = groupInput(kind, group, { type: "number", min: "1", max: "999", step: "1", value: game.priority },
+          `Priority for ${name(game.id)} ${where}`);
+        input.dataset.game = String(index);
+        label.append(text, input);
+        item.append(label, groupButton("remove-group-game", "Remove", `Remove ${name(game.id)} ${where}`, kind, group, index));
+        return item;
+      }));
+      const adder = document.createElement("div");
+      adder.className = "attract-add";
+      const pick = document.createElement("select");
+      pick.dataset.groupChoice = String(group);
+      pick.dataset.kind = kind;
+      pick.setAttribute("aria-label", `Game to add ${where}`);
+      const available = games().filter((game) => !entry.games.some((chosenGame) => chosenGame.id === game.id));
+      pick.append(...available.map((game) => new Option(game.display_name || game.id, game.id)));
+      const addGame = groupButton("add-group-game", "Add game", `Add a game ${where}`, kind, group);
+      addGame.className = "secondary";
+      addGame.disabled = !available.length;
+      adder.append(pick, addGame);
+      return [list, adder];
+    }
+    function renderGroups() {
+      seatList.replaceChildren(...seats.map((seat, group) => {
         const section = document.createElement("section");
         section.className = "attract-seat";
         const heading = document.createElement("h4");
         const title = document.createElement("span");
         title.textContent = `?seat=${seat.name}`;
-        heading.append(title, actionButton("remove-seat", "Remove seat", `Remove seat ${seat.name}`, seatIndex));
-        const list = document.createElement("ol");
-        list.className = "attract-games";
-        list.append(...seat.games.map((entry, gameIndex) => {
-          const item = document.createElement("li");
+        heading.append(title, groupButton("remove-group", "Remove seat", `Remove seat ${seat.name}`, "seat", group));
+        section.append(heading, ...groupGames(seat, "seat", group, `at ${seat.name}`));
+        return section;
+      }));
+      windowList.replaceChildren(...windows.map((window, group) => {
+        const number = group + 1;
+        const section = document.createElement("section");
+        section.className = "attract-seat attract-window";
+        const heading = document.createElement("h4");
+        const title = document.createElement("span");
+        title.textContent = `Window ${number}`;
+        heading.append(title,
+          groupButton("move-group-up", "↑", `Move window ${number} earlier`, "window", group),
+          groupButton("move-group-down", "↓", `Move window ${number} later`, "window", group),
+          groupButton("remove-group", "Remove window", `Remove window ${number}`, "window", group));
+        const times = document.createElement("div");
+        times.className = "attract-window-times";
+        for (const field of ["start", "end"]) {
           const label = document.createElement("label");
           const text = document.createElement("span");
-          text.textContent = name(entry.id);
-          const input = document.createElement("input");
-          Object.assign(input, { type: "number", min: "1", max: "999", step: "1", value: entry.priority });
-          input.dataset.seat = String(seatIndex);
-          input.dataset.game = String(gameIndex);
-          input.setAttribute("aria-label", `Priority for ${name(entry.id)} at ${seat.name}`);
+          text.textContent = field === "start" ? "From" : "Until";
+          const input = groupInput("window", group, { type: "time", value: window[field] },
+            `Window ${number} ${field === "start" ? "start" : "end"} time`);
+          input.dataset.field = field;
           label.append(text, input);
-          const remove = actionButton("remove-seat-game", "Remove", `Remove ${name(entry.id)} from ${seat.name}`, gameIndex);
-          remove.dataset.seat = String(seatIndex);
-          item.append(label, remove);
-          return item;
-        }));
-        const adder = document.createElement("div");
-        adder.className = "attract-add";
-        const pick = document.createElement("select");
-        pick.dataset.seatChoice = String(seatIndex);
-        pick.setAttribute("aria-label", `Game to add to seat ${seat.name}`);
-        const available = games().filter((game) => !seat.games.some((entry) => entry.id === game.id));
-        pick.append(...available.map((game) => new Option(game.display_name || game.id, game.id)));
-        const addGame = actionButton("add-seat-game", "Add game", `Add a game to seat ${seat.name}`, seatIndex);
-        addGame.className = "secondary";
-        addGame.disabled = !available.length;
-        adder.append(pick, addGame);
-        section.append(heading, list, adder);
+          times.append(label);
+        }
+        const days = document.createElement("div");
+        days.className = "attract-window-days";
+        days.setAttribute("role", "group");
+        days.setAttribute("aria-label", `Window ${number} days; none means every day`);
+        for (const day of DAYS) {
+          const label = document.createElement("label");
+          const box = groupInput("window", group, { type: "checkbox", checked: window.days.includes(day) },
+            `Window ${number} on ${DAY_LABELS[day]}`);
+          box.dataset.field = "day";
+          box.dataset.day = day;
+          const text = document.createElement("span");
+          text.textContent = DAY_LABELS[day];
+          label.append(box, text);
+          days.append(label);
+        }
+        section.append(heading, times, days, ...groupGames(window, "window", group, `in window ${number}`));
         return section;
       }));
     }
@@ -200,6 +304,7 @@
       chosen = Array.isArray(settings.game_ids) ? [...settings.game_ids] : [];
       choose.checked = chosen.length > 0;
       seats = seatsFromSettings(settings.seat_priorities);
+      windows = windowsFromSettings(settings.time_priorities);
       dirty = false;
       render();
     }
@@ -210,7 +315,7 @@
 
     form.addEventListener("input", (event) => {
       // Picking from an add list changes nothing until Add is pressed.
-      if (event.target !== choice && event.target?.dataset?.seatChoice === undefined) changed();
+      if (event.target !== choice && event.target?.dataset?.groupChoice === undefined) changed();
     });
     function addNamedSeat() {
       try {
@@ -221,7 +326,7 @@
       }
       seatNameInput.value = "";
       changed();
-      renderSeats();
+      renderGroups();
     }
     addSeatButton.addEventListener("click", addNamedSeat);
     seatNameInput.addEventListener("keydown", (event) => {
@@ -230,27 +335,48 @@
       event.preventDefault();
       addNamedSeat();
     });
-    seatList.addEventListener("input", (event) => {
-      const { seat, game } = event.target.dataset || {};
-      if (seat === undefined || game === undefined) return;
-      seats[Number(seat)].games[Number(game)].priority = event.target.value;
-    });
-    seatList.addEventListener("click", (event) => {
-      const button = event.target.closest("button[data-action]");
-      if (!button) return;
-      const index = Number(button.dataset.index);
-      const { action } = button.dataset;
-      if (action === "remove-seat") seats = seats.filter((_, position) => position !== index);
-      else if (action === "remove-seat-game") {
-        const seatIndex = Number(button.dataset.seat);
-        seats = seats.map((seat, position) => position !== seatIndex ? seat
-          : { ...seat, games: seat.games.filter((_, gamePosition) => gamePosition !== index) });
-      } else if (action === "add-seat-game") {
-        const pick = seatList.querySelector(`select[data-seat-choice="${index}"]`);
-        seats = addSeatGame(seats, index, pick?.value);
+    // Typing changes state in place, so focus stays put; buttons re-render.
+    function editGroup(event) {
+      const { kind, group, game, field, day } = event.target.dataset || {};
+      const entry = groups[kind]?.()[Number(group)];
+      if (!entry) return;
+      if (game !== undefined) entry.games[Number(game)].priority = event.target.value;
+      else if (field === "start" || field === "end") entry[field] = event.target.value;
+      else if (field === "day") {
+        entry.days = event.target.checked ? [...new Set([...entry.days, day])] : entry.days.filter((value) => value !== day);
       } else return;
       changed();
-      renderSeats();
+    }
+    function clickGroup(event) {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const { action, kind } = button.dataset;
+      const group = Number(button.dataset.group);
+      const index = Number(button.dataset.index);
+      let list = groups[kind]?.();
+      if (!list) return;
+      if (action === "remove-group") list = list.filter((_, position) => position !== group);
+      else if (action === "move-group-up") list = move(list, group, -1);
+      else if (action === "move-group-down") list = move(list, group, 1);
+      else if (action === "remove-group-game") {
+        list = list.map((entry, position) => position !== group ? entry
+          : { ...entry, games: entry.games.filter((_, gamePosition) => gamePosition !== index) });
+      } else if (action === "add-group-game") {
+        list = addGroupGame(list, group, button.parentElement?.querySelector("select")?.value);
+      } else return;
+      setGroups(kind, list);
+      changed();
+      renderGroups();
+    }
+    for (const container of [seatList, windowList]) {
+      container.addEventListener("input", editGroup);
+      container.addEventListener("change", editGroup);
+      container.addEventListener("click", clickGroup);
+    }
+    addWindowButton.addEventListener("click", () => {
+      windows = addWindow(windows);
+      changed();
+      renderGroups();
     });
     choose.addEventListener("change", render);
     add.addEventListener("click", () => {
@@ -282,7 +408,7 @@
       try {
         body = payload({
           idle: idle.value, slide: slide.value, transition: transition.value, transitionMs: transitionMs.value, easing: easing.value, order: order.value,
-          chooseGames: choose.checked, gameIds: chosen, seats, name,
+          chooseGames: choose.checked, gameIds: chosen, seats, windows, name,
         });
       } catch (error) {
         status(error.message, "bad");
@@ -313,7 +439,10 @@
     };
   }
 
-  const api = { payload, move, bind, seatsFromSettings, seatName, addSeat, addSeatGame, seatPayload };
+  const api = {
+    payload, move, bind, seatsFromSettings, seatName, addSeat, addGroupGame, seatPayload,
+    windowsFromSettings, addWindow, windowPayload,
+  };
   root.FourPlayAttract = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

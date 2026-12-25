@@ -668,3 +668,7 @@ dialog::backdrop { background: #050812c9; backdrop-filter: blur(4px); }
 #attract-panel .attract-seat h4 { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
 #attract-panel .attract-seat li label { display: inline-flex; align-items: center; gap: 0.5rem; }
 #attract-panel .attract-seat li input { width: 6rem; }
+#attract-panel .attract-window-times, #attract-panel .attract-window-days { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; }
+#attract-panel .attract-window-times label { display: inline-flex; align-items: center; gap: 0.5rem; }
+#attract-panel .attract-window-days label { display: inline-flex; align-items: center; gap: 0.3rem; }
+#attract-panel .attract-window-days input { width: auto; }

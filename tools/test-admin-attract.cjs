@@ -6,9 +6,9 @@ const vm = require("node:vm");
 
 test("blank times keep the server setting; ranges match the server", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
-    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, easing: null, order: null, game_ids: null, seat_priorities: null });
+    { idle_seconds: null, slide_seconds: null, transition: null, transition_ms: null, easing: null, order: null, game_ids: null, seat_priorities: null, time_priorities: null });
   assert.deepEqual(Attract.payload({ idle: "0", slide: "3", transition: "cut", transitionMs: "250", easing: "linear", order: "shuffle", chooseGames: false, gameIds: [] }),
-    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, easing: "linear", order: "shuffle", game_ids: null, seat_priorities: null });
+    { idle_seconds: 0, slide_seconds: 3, transition: "cut", transition_ms: 250, easing: "linear", order: "shuffle", game_ids: null, seat_priorities: null, time_priorities: null });
   assert.deepEqual(Attract.payload({ idle: "3600", slide: "300", chooseGames: false, gameIds: [] }).idle_seconds, 3600);
   for (const idle of ["4", "3601", "-1", "1.5", "soon"]) {
     assert.throws(() => Attract.payload({ idle, slide: "", chooseGames: false, gameIds: [] }), /Idle time must be 0 \(off\) or 5 to 3600/);
@@ -62,13 +62,13 @@ test("seat names are normalized and must be valid and unique", () => {
 
 test("a game added to a seat goes after its others", () => {
   let seats = Attract.addSeat([], "lobby");
-  seats = Attract.addSeatGame(seats, 0, "tmnt");
-  seats = Attract.addSeatGame(seats, 0, "aliens");
-  seats = Attract.addSeatGame(seats, 0, "tmnt");
+  seats = Attract.addGroupGame(seats, 0, "tmnt");
+  seats = Attract.addGroupGame(seats, 0, "aliens");
+  seats = Attract.addGroupGame(seats, 0, "tmnt");
   assert.deepEqual(seats[0].games, [{ id: "tmnt", priority: "1" }, { id: "aliens", priority: "2" }]);
   seats[0].games[1].priority = "999";
-  assert.equal(Attract.addSeatGame(seats, 0, "simpsons")[0].games[2].priority, "999");
-  assert.deepEqual(Attract.addSeatGame(seats, 0, ""), seats);
+  assert.equal(Attract.addGroupGame(seats, 0, "simpsons")[0].games[2].priority, "999");
+  assert.deepEqual(Attract.addGroupGame(seats, 0, ""), seats);
 });
 
 test("seat priorities round trip and are validated before saving", () => {
@@ -89,6 +89,43 @@ test("seat priorities round trip and are validated before saving", () => {
     assert.throws(() => Attract.seatPayload([{ name: "lobby", games: [{ id: "tmnt", priority }] }], names),
       /Priority for TMNT at lobby must be 1 to 999\./, priority);
   }
+});
+
+test("time windows round trip, with days in week order", () => {
+  const loaded = Attract.windowsFromSettings([
+    { start: "22:00", end: "02:00", days: ["sat", "fri", "funday"], priorities: { tmnt: 2, aliens: 1 } },
+    { start: "09:00", end: "12:00", priorities: { simpsons: 1 } },
+    null,
+  ]);
+  assert.deepEqual(loaded, [
+    { start: "22:00", end: "02:00", days: ["fri", "sat"], games: [{ id: "aliens", priority: "1" }, { id: "tmnt", priority: "2" }] },
+    { start: "09:00", end: "12:00", days: [], games: [{ id: "simpsons", priority: "1" }] },
+  ]);
+  assert.deepEqual(Attract.windowPayload(loaded), [
+    { start: "22:00", end: "02:00", days: ["fri", "sat"], priorities: { aliens: 1, tmnt: 2 } },
+    { start: "09:00", end: "12:00", days: [], priorities: { simpsons: 1 } },
+  ]);
+  assert.equal(Attract.windowPayload([]), null);
+  assert.deepEqual(Attract.windowsFromSettings({ start: "09:00" }), []);
+  // Times with seconds, as some browsers give, are cut to minutes.
+  assert.equal(Attract.windowPayload([{ ...loaded[1], start: "09:00:00" }])[0].start, "09:00");
+});
+
+test("time windows are validated before saving", () => {
+  const names = (id) => ({ tmnt: "TMNT" })[id] || id;
+  const window = (changes) => ({ start: "09:00", end: "12:00", days: [], games: [{ id: "tmnt", priority: "1" }], ...changes });
+  assert.deepEqual(Attract.addWindow([]), [{ start: "", end: "", days: [], games: [] }]);
+  for (const changes of [{ start: "" }, { end: "" }, { start: "9:00" }, { end: "24:00" }]) {
+    assert.throws(() => Attract.windowPayload([window(changes)], names), /Give window 1 a start and an end time/, JSON.stringify(changes));
+  }
+  assert.throws(() => Attract.windowPayload([window({}), window({ end: "09:00" })], names), /Window 2 can't start and end at the same time/);
+  assert.throws(() => Attract.windowPayload([window({ games: [] })], names), /Give window 1 at least one game/);
+  assert.throws(() => Attract.windowPayload([window({ games: [{ id: "tmnt", priority: "0" }] })], names),
+    /Priority for TMNT in window 1 must be 1 to 999\./);
+  assert.throws(() => Attract.windowPayload([window({ games: [{ id: "tmnt", priority: "" }] })], names),
+    /Give TMNT a priority in window 1, or remove it/);
+  const payload = Attract.payload({ idle: "", slide: "", chooseGames: false, gameIds: [], windows: [window({ days: ["sun", "mon"] })] });
+  assert.deepEqual(payload.time_priorities, [{ start: "09:00", end: "12:00", days: ["mon", "sun"], priorities: { tmnt: 1 } }]);
 });
 
 test("choosing games sends them in order and requires at least one", () => {
@@ -121,7 +158,7 @@ const fire = (target, type, event = {}) =>
 function mountPanel(responses) {
   global.document = { createElement: element };
   global.Option = function Option(text, value) { return { text, value }; };
-  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-easing", "attract-order", "attract-seat-list", "attract-seat-name", "attract-add-seat", "attract-choose-games", "attract-game-picker", "attract-games",
+  const ids = ["attract-idle", "attract-slide", "attract-transition", "attract-transition-ms", "attract-easing", "attract-order", "attract-seat-list", "attract-seat-name", "attract-add-seat", "attract-window-list", "attract-add-window", "attract-choose-games", "attract-game-picker", "attract-games",
     "attract-game-choice", "attract-add-game", "attract-result"];
   const parts = Object.fromEntries(ids.map((id) => [id, element()]));
   const save = element();
@@ -143,10 +180,12 @@ function mountPanel(responses) {
 
 test("the panel shows saved settings and saves edits", async () => {
   const saved = { idle_seconds: 30, slide_seconds: 12, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"],
-    seat_priorities: { lobby: { tmnt: 1, simpsons: 4 } } };
+    seat_priorities: { lobby: { tmnt: 1, simpsons: 4 } },
+    time_priorities: [{ start: "22:00", end: "02:00", days: ["fri", "sat"], priorities: { simpsons: 1 } }] };
   const { binding, form, parts, calls } = mountPanel([
     { idle_seconds: 30, slide_seconds: null, transition: "fade", transition_ms: 1200, easing: "ease-in", order: "alphabetical", game_ids: ["tmnt"],
-      seat_priorities: { lobby: { simpsons: 4, tmnt: 1 } } }, saved,
+      seat_priorities: { lobby: { simpsons: 4, tmnt: 1 } },
+      time_priorities: [{ start: "22:00", end: "02:00", days: ["sat", "fri"], priorities: { simpsons: 1 } }] }, saved,
   ]);
   await binding.load();
   assert.equal(parts["attract-idle"].value, 30);
@@ -156,6 +195,7 @@ test("the panel shows saved settings and saves edits", async () => {
   assert.equal(parts["attract-easing"].value, "ease-in");
   assert.equal(parts["attract-order"].value, "alphabetical");
   assert.equal(parts["attract-seat-list"].children.length, 1);
+  assert.equal(parts["attract-window-list"].children.length, 1);
   assert.equal(parts["attract-choose-games"].checked, true);
   assert.equal(parts["attract-game-picker"].hidden, false);
   assert.equal(parts["attract-games"].children.length, 1);
@@ -181,6 +221,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
   assert.equal(parts["attract-easing"].value, "");
   assert.equal(parts["attract-order"].value, "");
   assert.equal(parts["attract-seat-list"].children.length, 0);
+  assert.equal(parts["attract-window-list"].children.length, 0);
   parts["attract-slide"].value = "2";
   await fire(form, "submit");
   assert.equal(calls.length, 1);
@@ -191,6 +232,50 @@ test("the panel reports invalid input without saving, and shows server errors", 
   await fire(form, "submit");
   assert.equal(calls[1].method, "PUT");
   assert.match(parts["attract-result"].textContent, /unknown game IDs: removed/);
+});
+
+test("the panel builds, reorders and saves time windows", async () => {
+  const saved = { time_priorities: [
+    { start: "22:00", end: "02:00", days: ["fri"], priorities: { simpsons: 3 } },
+    { start: "09:00", end: "12:00", days: [], priorities: { tmnt: 1 } },
+  ] };
+  const { binding, form, parts, calls } = mountPanel([{ idle_seconds: null, slide_seconds: null, game_ids: null }, saved]);
+  await binding.load();
+  const windows = parts["attract-window-list"];
+  const all = (node) => [node, ...(node.children || []).flatMap(all)];
+  const find = (index, test) => all(windows.children[index]).find(test);
+  const click = (button) => fire(windows, "click", { target: Object.assign(button, { closest: () => button }) });
+  const type = (input, value) => { input.value = value; return fire(windows, "input", { target: input }); };
+
+  await fire(parts["attract-add-window"], "click");
+  await fire(parts["attract-add-window"], "click");
+  assert.equal(windows.children.length, 2);
+  for (const [index, start, end, game] of [[0, "09:00", "12:00", "tmnt"], [1, "22:00", "02:00", "simpsons"]]) {
+    await type(find(index, (node) => node.dataset?.field === "start"), start);
+    await type(find(index, (node) => node.dataset?.field === "end"), end);
+    const addGame = find(index, (node) => node.dataset?.action === "add-group-game");
+    addGame.parentElement = { querySelector: () => ({ value: game }) };
+    await click(addGame);
+  }
+  const friday = find(1, (node) => node.dataset?.day === "fri");
+  friday.checked = true;
+  await fire(windows, "change", { target: friday });
+  await type(find(1, (node) => node.dataset?.game === "0"), "3");
+  // The later window moves up, so it wins where the two overlap.
+  await click(find(1, (node) => node.dataset?.action === "move-group-up"));
+  assert.equal(find(0, (node) => node.textContent === "Window 1") !== undefined, true);
+
+  await fire(form, "submit");
+  assert.deepEqual(calls[1].body.time_priorities, saved.time_priorities);
+  assert.equal(windows.children.length, 2, "the saved windows are shown again");
+  assert.equal(calls[1].body.seat_priorities, null);
+
+  await click(find(0, (node) => node.dataset?.action === "remove-group"));
+  assert.equal(windows.children.length, 1);
+  await click(find(0, (node) => node.dataset?.action === "remove-group-game"));
+  await fire(form, "submit");
+  assert.equal(calls.length, 2, "a window with no games is not saved");
+  assert.match(parts["attract-result"].textContent, /Give window 1 at least one game/);
 });
 
 test("the game editor sends an attract priority, and leaves it out when blank", () => {

@@ -82,6 +82,12 @@
               <div id="attract-seat-list"></div>
               <div class="attract-add"><label><span>New seat name</span><input id="attract-seat-name" type="text" maxlength="32" placeholder="lobby" autocomplete="off" spellcheck="false" /></label><button id="attract-add-seat" class="secondary" type="button">Add seat</button></div>
             </fieldset>
+            <fieldset class="attract-seats">
+              <legend>Time priorities</legend>
+              <p class="muted">During a window, on each seat's own clock, its priorities replace each game's own; a seat's priorities above still win. A window runs from its start until its end, past midnight if it ends earlier, on the days it starts (none picked means every day). Where windows overlap, the higher one in the list wins.</p>
+              <div id="attract-window-list"></div>
+              <div><button id="attract-add-window" class="secondary" type="button">Add time window</button></div>
+            </fieldset>
             <p class="muted">Games with a live session show first in every slide order, then games with an attract priority (set in each game's details, 1 first). Without chosen games, every game in the library shows. The slide order is Library unless the env file changes it.</p>
             <div class="attract-actions"><button type="submit">Save attract settings</button><span id="attract-result" role="status" hidden></span></div>
           </form>
