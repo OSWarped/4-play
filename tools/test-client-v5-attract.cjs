@@ -16,7 +16,7 @@ function card(id, live = false) {
 // Runs V5's attract timing code with a stub page. `steps` runs after the
 // initial idle timer is scheduled, with exitAttract, enterAttract,
 // applySettings and slides in scope; its value is returned as `result`.
-function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, search = "", cards = [card("game")], steps = "enterAttract()" }) {
+function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, order, metadata = {}, random, search = "", cards = [card("game")], steps = "enterAttract()" }) {
   const timers = [];
   const intervals = [];
   const dataset = {};
@@ -25,6 +25,11 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, s
   if (transition !== undefined) dataset.attractTransition = transition;
   if (transitionMs !== undefined) dataset.attractTransitionMs = transitionMs;
   if (easing !== undefined) dataset.attractEasing = easing;
+  if (order !== undefined) dataset.attractOrder = order;
+  // random: values Math.random returns in turn, then 0.
+  const draws = [...(random || [])];
+  const math = Object.create(Math);
+  if (random) math.random = () => draws.length ? draws.shift() : 0;
   const classList = { add() {}, remove() {}, contains: () => false };
   const properties = {};
   const attract = { hidden: true, classList, dataset: {}, style: {
@@ -34,6 +39,7 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, s
   const context = vm.createContext({
     URLSearchParams,
     Number,
+    Math: math,
     Map,
     Array,
     body: { dataset, classList },
@@ -47,7 +53,8 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, s
     clearInterval: () => {},
   });
   const element = "({ hidden: false, classList: { add() {}, remove() {} } })";
-  const result = vm.runInContext(`const games = new Map();
+  const entries = Object.entries(metadata).map(([id, value]) => [id, { metadata: value }]);
+  const result = vm.runInContext(`const games = new Map(${JSON.stringify(entries)});
 const art = ${element}, title = ${element}, gameLogo = ${element}, meta = ${element};
 ${attractScheduling}
 exitAttract();
@@ -112,6 +119,77 @@ test("Admin game choice filters and orders slides, live sessions first", () => {
   assert.deepEqual(slideTitles(cards, { game_ids: ["simpsons", "aliens", "removed"] }), ["simpsons", "aliens"]);
   const live = [card("aliens"), card("tmnt", true), card("simpsons")];
   assert.deepEqual(slideTitles(live, { game_ids: ["simpsons", "tmnt"] }), ["tmnt", "simpsons"]);
+});
+
+// Titles of the first `count` slides shown after attract mode starts.
+function shownTitles(count, options) {
+  return JSON.parse(runAttract({
+    ...options,
+    steps: `const shown = []; enterAttract(); shown.push(title.textContent);
+      for (let index = 1; index < ${count}; index += 1) { renderSlide(); shown.push(title.textContent); }
+      JSON.stringify(shown)`,
+  }).result);
+}
+const library = () => [card("tmnt"), card("aliens"), card("simpsons")];
+
+test("V5 slides keep library order by default", () => {
+  assert.deepEqual(shownTitles(4, { cards: library() }), ["tmnt", "aliens", "simpsons", "tmnt"]);
+  assert.deepEqual(shownTitles(3, { cards: library(), order: "unknown" }), ["tmnt", "aliens", "simpsons"]);
+});
+
+test("V5 alphabetical order uses sort titles, ignores case, and keeps live games first", () => {
+  assert.deepEqual(shownTitles(3, { cards: library(), order: "alphabetical" }), ["aliens", "simpsons", "tmnt"]);
+  const metadata = { tmnt: { sort_title: "Ninja Turtles" }, simpsons: { sort_title: "SIMPSONS, THE" } };
+  assert.deepEqual(shownTitles(3, { cards: library(), order: "alphabetical", metadata }), ["aliens", "tmnt", "simpsons"]);
+  const live = [card("tmnt"), card("aliens"), card("simpsons", true)];
+  assert.deepEqual(shownTitles(3, { cards: live, order: "alphabetical" }), ["simpsons", "aliens", "tmnt"]);
+});
+
+test("V5 shuffle draws a random order and keeps it for the whole cycle", () => {
+  // Ranks are drawn in card order: tmnt 0.9, aliens 0.5, simpsons 0.1.
+  assert.deepEqual(shownTitles(3, { cards: library(), order: "shuffle", random: [0.9, 0.5, 0.1] }),
+    ["simpsons", "aliens", "tmnt"]);
+  const live = [card("tmnt", true), card("aliens"), card("simpsons")];
+  assert.deepEqual(shownTitles(3, { cards: live, order: "shuffle", random: [0.9, 0.5, 0.1] }),
+    ["tmnt", "simpsons", "aliens"]);
+});
+
+test("V5 shuffle reshuffles each cycle without repeating the last slide", () => {
+  // Cycle one ends on tmnt; with every later draw 0, cycle two would open on tmnt again.
+  const shown = shownTitles(6, { cards: library(), order: "shuffle", random: [0.9, 0.5, 0.1] });
+  assert.deepEqual(shown.slice(0, 3), ["simpsons", "aliens", "tmnt"]);
+  assert.deepEqual(shown.slice(3), ["aliens", "simpsons", "tmnt"]);
+  for (let run = 0; run < 25; run += 1) {
+    const titles = shownTitles(9, { cards: library(), order: "shuffle" });
+    for (const cycle of [titles.slice(0, 3), titles.slice(3, 6), titles.slice(6)]) {
+      assert.deepEqual([...cycle].sort(), ["aliens", "simpsons", "tmnt"]);
+    }
+    assert.notEqual(titles[3], titles[2]);
+    assert.notEqual(titles[6], titles[5]);
+  }
+});
+
+test("V5 shuffle starts over when attract mode is left", () => {
+  const titles = JSON.parse(runAttract({
+    cards: library(), order: "shuffle", random: [0.9, 0.5, 0.1, 0.1, 0.5, 0.9],
+    steps: `enterAttract(); const first = title.textContent; exitAttract(); enterAttract();
+      JSON.stringify([first, title.textContent])`,
+  }).result);
+  assert.deepEqual(titles, ["simpsons", "tmnt"]);
+});
+
+test("Admin can change the slide order", () => {
+  assert.deepEqual(JSON.parse(runAttract({
+    cards: library(), steps: "applySettings({ order: 'alphabetical' }); JSON.stringify(slides().map(slide => slide.title))",
+  }).result), ["aliens", "simpsons", "tmnt"]);
+  assert.deepEqual(JSON.parse(runAttract({
+    cards: library(), order: "alphabetical",
+    steps: "applySettings({ order: null }); JSON.stringify(slides().map(slide => slide.title))",
+  }).result), ["aliens", "simpsons", "tmnt"]);
+  assert.deepEqual(JSON.parse(runAttract({
+    cards: library(), order: "alphabetical",
+    steps: "applySettings({ order: 'library', game_ids: ['simpsons', 'tmnt'] }); JSON.stringify(slides().map(slide => slide.title))",
+  }).result), ["simpsons", "tmnt"]);
 });
 
 test("Admin changes apply while attract mode is showing", () => {
