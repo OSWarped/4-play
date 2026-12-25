@@ -55,7 +55,9 @@ The architecture should therefore preserve these deployment properties:
   seat devices, display/streaming receiver.
 
 Mobile/tablet clients are a future revision, not part of the current solidify
-phase. The likely shape is a touch-first seat/spectator client that can show an
+phase. *Later:* touch-first browser clients were built ahead of this plan
+(Clients V2–V5 with multi-touch controls); V5 awaits physical-device
+validation. The likely shape is a touch-first seat/spectator client that can show an
 on-screen control overlay and send input over the same authenticated input
 protocol. That future client should reuse the same control-plane APIs and public
 runtime handoff model, while using a device-appropriate input source instead of
@@ -402,6 +404,14 @@ selection prompts with a graphical workflow while preserving the proven runtime,
 input, and media pipeline.
 
 ## Suggested UI milestones
+
+Status (2026-12-24): v0 exists as the packaged native seat UI
+([ADR-0005](../adr/ADR-0005-packaged-native-seat-client.md)) and the browser
+`/client`. From v1, artwork-backed cards and spectator overlay animation exist,
+but controller-first library navigation does not. From v2, embedded media
+(WebRTC in browser clients) and an attract/idle mode (Client V5) exist. Most of
+v3 is the browser Admin/Producer console; the diagnostics browser and
+acceptance artifact viewer are not built.
 
 ### UI v0 — graphical shell
 

@@ -1,5 +1,22 @@
 # Browser-native media implementation plan
 
+## Status on 2026-12-24
+
+- W0–W2 are implemented: hosts advertise `web_rtc`, the runtime host runs one
+  raw-FIFO publisher per session, and the control plane proxies session offers.
+- W3 is implemented in `/client` and Clients V2–V5. Gameplay input moved to the
+  WebRTC data channel, relayed into the existing authenticated UDP input.
+- W4: touch controls for mobile browsers exist
+  ([record](../testing/MOBILE-TOUCH-CONTROLS.md)). In-page Admin/Producer
+  WebRTC feeds and an OBS browser-source capture page are not built; production
+  feeds still use UDP MPEG-TS.
+- Routed-LAN players and spectators were accepted on 2026-10-14. WAN access
+  through an invitation-gated edge and TURN relay is staged; internet media
+  acceptance is not recorded.
+- Browser media is opt-in (`FOURPLAY_WEBRTC_SESSION_PUBLISHERS`) and
+  [ADR-0006](../adr/ADR-0006-browser-native-media.md) is still *Proposed*;
+  native seats keep UDP/FFplay.
+
 ## Progress on 2026-10-12
 
 The reference user confirmed real MAME video playback and clean music after the
@@ -374,6 +391,10 @@ Input strategy:
 - later evaluate WebRTC data channels for input only if they improve deployment
   or reliability without adding latency.
 
+Later: browser input uses an unordered data channel whose messages the
+publisher relays into the existing authenticated UDP input; see
+[browser input](../testing/WEBRTC-BROWSER-INPUT.md).
+
 Latency gates:
 
 - gameplay with in-page video must feel as tight as current FFplay;
@@ -405,6 +426,11 @@ After player seats are stable:
 5. Validate longer browser gameplay soaks, resource ceilings, audio sync, and
    latency against the accepted FFplay experience before making WebRTC default.
 6. Follow through with Admin/Producer browser capture and later mobile controls.
+
+Later: item 4 was accepted on 2026-10-14, an
+[automated soak](../testing/WEBRTC-AUTOMATED-SOAK.md) covers part of items 2
+and 5, and mobile touch controls from item 6 exist. Longer real-gameplay soaks
+and Admin/Producer browser capture remain open.
 
 ### End-user client V2 draft
 

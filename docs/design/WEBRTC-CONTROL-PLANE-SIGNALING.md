@@ -1,5 +1,11 @@
 # WebRTC control-plane signaling plan
 
+Status (2026-12-24): implemented. Work-breakdown steps 1–7 are done: the
+runtime host supervises a per-session publisher fed by real session media, the
+control plane proxies offers to it, and browser clients use it, with gameplay
+input over the data channel. Step 8 still holds: UDP/FFplay remains the native
+seat path. See [the browser-native media plan](BROWSER-NATIVE-MEDIA-PLAN.md).
+
 ## Goal
 
 Move from the standalone WebRTC spike publisher to a control-plane-owned
@@ -121,8 +127,8 @@ localhost and media never flows.
 ## Implemented session endpoint contract
 
 The control plane now exposes the production-shaped session endpoint. It is
-deliberately fail-closed by default until runtime-host-owned per-session
-publishers exist and an explicit publisher proxy target is configured:
+deliberately fail-closed unless an explicit publisher proxy target is
+configured; runtime-host-owned per-session publishers now exist to receive it:
 
 ```http
 POST /api/v1/sessions/{session_id}/webrtc/offer
@@ -176,7 +182,7 @@ the role and supply the matching grant identity when needed:
 }
 ```
 
-The shared protocol types for this future API are:
+The shared protocol types for this API are:
 
 - `WebRtcSeatRole`
 - `WebRtcOfferRequest`

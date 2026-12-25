@@ -43,7 +43,8 @@ controls:
 
 The Phase 2 control plane stores administrator-editable presentation metadata
 beside runtime-discovered catalog entries. This is the foundation for a future
-admin module and a Batocera/RetroPie-style seat browser.
+admin module and a Batocera/RetroPie-style seat browser. *Later:* the browser
+[Admin/Producer console](ADMIN-PRODUCER-UI.md) edits the same metadata.
 
 Current editable fields:
 
@@ -167,7 +168,8 @@ cargo run -p catalog-admin -- `
   --asset-paths
 ```
 
-This CLI is an interim admin module. `report` summarizes how complete each
+This CLI is an interim admin module; the browser Admin/Producer console now
+covers routine metadata and artwork editing. `report` summarizes how complete each
 game's browser presentation metadata is before a future graphical admin UI
 exists, and `report --json` exposes the same completeness result in a
 machine-readable shape for validation and future admin interfaces. Exported
