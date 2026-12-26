@@ -27,7 +27,7 @@ test("invitation travels only in POST; form cleared; navigation has no credentia
   assert.equal(request.options.credentials, "same-origin");
   assert.equal(JSON.parse(request.options.body).invitation, "a".repeat(64));
   assert.equal(state.input.value, "");
-  assert.deepEqual(state.navigation, ["/client-v4"]);
+  assert.deepEqual(state.navigation, ["/client-v5"]);
 });
 
 test("rejections remain in the form and allow retry without leaking the code", async () => {

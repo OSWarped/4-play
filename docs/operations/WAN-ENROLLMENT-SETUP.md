@@ -75,7 +75,7 @@ systemctl is-active 4play-control-plane.service 4play-runtime-host-agent.service
 
 Expect three `active` lines. A service remaining active does not alone prove host
 registration or playback: confirm the catalog loads, start a game at
-`http://192.168.20.68:8080/client-v4`, and test video, sound, sustained movement,
+`http://192.168.20.68:8080/client-v5`, and test video, sound, sustained movement,
 leaving the game, and (if available) another joining player or spectator. Reload
 the browser after rotation; old cookies may need automatic reenrollment.
 
@@ -84,14 +84,14 @@ Confirm public staging is unchanged:
 ```bash
 curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}\n' \
   --resolve arcade.blakemilam.com:443:127.0.0.1 \
-  https://arcade.blakemilam.com/client-v4
+  https://arcade.blakemilam.com/client-v5
 ```
 
 Expected: `503`. No nginx reload is needed in this step.
 
 ## 4. Update older token-based consumers privately
 
-Browser `/client-v4` users do not enter service tokens. Server and local host
+Browser `/client-v5` users do not enter service tokens. Server and local host
 agent both receive the matching new API tokens from their shared override file.
 The Admin UI's saved token and legacy `seat-input`/native-client environments do
 not update automatically and will reject the old development token.

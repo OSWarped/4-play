@@ -20,7 +20,7 @@
       });
       const result = await response.json();
       if (!response.ok) throw Error(result.message || "Could not validate the invitation.");
-      location.replace("/client-v4");
+      location.replace("/client-v5");
     } catch (error) {
       status.textContent = error.message || "Could not reach the arcade. Please try again.";
       input.focus();
