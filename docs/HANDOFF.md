@@ -91,6 +91,10 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
 - `tools/test-wan-nginx.py`, including the isolated nginx test, passed on the
   reference host on 2026-12-26; its throwaway nginx keeps request bodies in its
   own temp folder so it runs without root.
+- `tools/check-local-wan-edge.py` checks that V5 and its assets load, that the
+  root redirects to `/client-v5`, and that an unknown V5 path is a 404.
+  `tools/test-local-wan-edge.py`, including its real disposable-nginx test,
+  passed on the reference host on 2026-12-26.
 
 Live state, 2026-12-26: the live nginx site
 (`/etc/nginx/sites-available/4play-arcade-staging`) redirects `/` to
@@ -265,8 +269,7 @@ merged that day replaced the earlier list.
    and Android, and try the Admin attract priorities editors in a real browser.
 4. Record V5 acceptance; keep Client V4 served until then.
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
-6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007), and add
-   `/client-v5` to `tools/check-local-wan-edge.py`.
+6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
 
 ## Known sharp edges
 

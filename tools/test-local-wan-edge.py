@@ -36,6 +36,14 @@ class EdgeTests(unittest.TestCase):
         with patch.object(sys, "argv", ["edge"]), patch.object(edge, "run") as run, patch.object(edge, "fixture") as fixture, contextlib.redirect_stdout(io.StringIO()):
             edge.main(); run.assert_not_called(); fixture.assert_not_called()
 
+    def test_root_must_redirect_to_client_v5(self):
+        for location in ["/client-v5", f"{edge.ORIGIN}/client-v5", f"{edge.ORIGIN}:18443/client-v5"]:
+            edge.require_root_redirect((302, {"location": location}, b""))
+        for result in [(302, {"location": "/client-v4"}, b""), (302, {"location": "https://evil.example/client-v5"}, b""),
+                       (302, {"location": "/client-v5/extra"}, b""), (302, {}, b""), (200, {"location": "/client-v5"}, b"")]:
+            with self.assertRaises(RuntimeError, msg=result):
+                edge.require_root_redirect(result)
+
     def test_status_errors_do_not_expose_response_contents(self):
         with self.assertRaises(RuntimeError) as error:
             edge.require((500, {}, b"private-value"), 200)
@@ -48,8 +56,9 @@ class EdgeTests(unittest.TestCase):
         tokens = b"FOURPLAY_SEAT_API_TOKEN=seat-fixture-token\nFOURPLAY_RUNTIME_HOST_API_TOKEN=host-fixture-token\n"
         setup = SimpleNamespace(DATABASE=Path("private.sqlite"), SETTINGS=Path("settings"),
                                 delivery=SimpleNamespace(stage=SimpleNamespace(read_private=lambda _path: tokens)))
-        tried = []
+        tried, requested = [], []
         def request(_port, path, **kwargs):
+            requested.append(path)
             authorization = (kwargs.get("extra") or {}).get("Authorization")
             if authorization and "fixture-token" in authorization: tried.append((authorization, path))
             if path == "/client-v2/tester-access" and kwargs.get("method") == "POST":
@@ -58,8 +67,10 @@ class EdgeTests(unittest.TestCase):
             # The protected edge: Admin served, raw API token-gated, runtime routes absent.
             if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
                 return 401, {}, b'{"code":"authentication_required"}'
-            if path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
+            if path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
+                        "/api/v1/runtime-hosts/reference-linux/heartbeat"):
                 return 404, {}, b""
+            if path == "/": return 302, {"location": f"{edge.ORIGIN}:18443/client-v5"}, b""
             if path in ("/client-v2/bootstrap", "/client-v2/api/games", "/client-v2/webrtc-config"):
                 return 401, {}, b'{"code":"tester_access_required"}'
             return 200, {}, b""
@@ -72,6 +83,10 @@ class EdgeTests(unittest.TestCase):
             self.assertNotIn("private-value", output.getvalue())
             for token in ("seat-fixture-token", "host-fixture-token"):
                 self.assertNotIn(token, output.getvalue())
+        # V5, its assets, the root redirect and an unknown V5 path were all checked.
+        for path in ["/client-v5", "/client-v5/", "/client-v5/experience.js", "/client-v5/styles.css",
+                     "/client-v5/app-logo.png", "/", "/client-v5/unknown"]:
+            self.assertIn(path, requested)
         # The check tried both service tokens on both Admin API paths.
         self.assertEqual(sorted(tried), sorted((f"Bearer {token}", path)
             for token in ("seat-fixture-token", "host-fixture-token")
@@ -105,7 +120,14 @@ class EdgeTests(unittest.TestCase):
                 FOURPLAY_CONTROL_PLANE_DATABASE=str(root / "control.sqlite"), FOURPLAY_SEAT_API_TOKEN="a"*64,
                 FOURPLAY_RUNTIME_HOST_API_TOKEN="b"*64, FOURPLAY_WAN_TESTER_ORIGIN=edge.ORIGIN,
                 FOURPLAY_WAN_EDGE_KEY="c"*64, FOURPLAY_WAN_TESTER_DATABASE=str(database),
-                FOURPLAY_WAN_TURN_HOST=edge.DOMAIN, FOURPLAY_WAN_TURN_SECRET="d"*64)
+                FOURPLAY_WAN_TURN_HOST=edge.DOMAIN, FOURPLAY_WAN_TURN_SECRET="d"*64,
+                FOURPLAY_ADMIN_API_TOKEN="e"*64)
+            # The checker reads the service tokens from the enrollment settings to
+            # prove the edge refuses them; this stands in for that private file.
+            (root / "service-tokens.env").write_text(
+                f"FOURPLAY_SEAT_API_TOKEN={'a'*64}\nFOURPLAY_RUNTIME_HOST_API_TOKEN={'b'*64}\n")
+            setup = SimpleNamespace(DATABASE=database, SETTINGS=root,
+                                    delivery=SimpleNamespace(stage=SimpleNamespace(read_private=Path.read_bytes)))
             process = subprocess.Popen([str(ROOT / "target/release/control-plane-server")], env=settings,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
@@ -126,8 +148,8 @@ class EdgeTests(unittest.TestCase):
                     edge.ssl, "create_default_context", return_value=context
                 ), patch.object(edge, "run", side_effect=unprivileged_run), contextlib.redirect_stdout(io.StringIO()) as output:
                     with edge.fixture(root) as port:
-                        edge.checks(port, SimpleNamespace(DATABASE=database))
-                for private in ("a"*64, "b"*64, "c"*64, "d"*64):
+                        edge.checks(port, setup)
+                for private in ("a"*64, "b"*64, "c"*64, "d"*64, "e"*64):
                     self.assertNotIn(private, output.getvalue())
                 self.assertIn("revocation immediately rejects", output.getvalue())
             finally:
