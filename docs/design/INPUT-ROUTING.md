@@ -63,6 +63,11 @@ before this protocol can be used outside the trusted development LAN.
 
 ## Future n-seat port allocation
 
+Later: implemented. The control plane allocates media and input ports from the
+configurable `FOURPLAY_MEDIA_PORT_*` and `FOURPLAY_INPUT_PORT_*` pools, returns
+them in session grants, and `tools/phase-3-firewall-plan.sh` derives firewall
+rules from the same settings.
+
 Future multi-seat deployments should treat media and input ports as runtime-host
 resources allocated from configured pools, not as hard-coded seat identities.
 The control plane and runtime host should be the source of truth for the exact

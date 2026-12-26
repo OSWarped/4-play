@@ -50,6 +50,10 @@ session runtime did not receive video and audio
 then remove it from the visible catalog until a runtime compatibility fix or a
 better variant is available.
 
+Some sets need an exact, audited acknowledgment of undumped chips before
+they can start headless. Only `rthunder` and `rampage` are approved; see
+[the MAME patches](../../deploy/mame/README.md#approved-undumped-chip-exceptions).
+
 Currently quarantined after Phase 3 manual retest with `skip_warnings` and
 `skip_gameinfo` enabled:
 

@@ -85,4 +85,6 @@ and [CSRF guidance](https://developer.mozilla.org/en-US/docs/Web/Security/Attack
 See [CLIENT-V2-VALIDATION.md](../testing/CLIENT-V2-VALIDATION.md).
 Future work: device enrollment/labels and revocation, public-venue authorization,
 TLS deployment, per-game button labels/custom layouts, and a polished fullscreen
-mobile HUD. These are not prerequisites for trying this separate LAN draft.
+mobile HUD. *Later:* revocable WAN tester invitations and TLS exist for the
+protected WAN edge only ([WAN tester access](../testing/WAN-TESTER-ACCESS.md));
+LAN browser seats are still approved by network and origin. These are not prerequisites for trying this separate LAN draft.
