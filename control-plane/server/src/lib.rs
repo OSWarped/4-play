@@ -1142,11 +1142,21 @@ struct AttractSettings {
     /// Games shown as slides, in this order; `None` shows the whole library.
     #[serde(default)]
     game_ids: Option<Vec<String>>,
+    /// Per-seat attract priorities: seat name (from `?seat=` in the seat's V5
+    /// address) to game ID to priority. A seat's priority for a game replaces the
+    /// game's own on that seat only.
+    #[serde(default)]
+    seat_priorities: Option<SeatPriorities>,
 }
+
+/// Seat name to game ID to attract priority.
+type SeatPriorities = std::collections::BTreeMap<String, std::collections::BTreeMap<String, u32>>;
 
 const MAX_ATTRACT_GAMES: usize = 200;
 /// Per-game attract priorities run 1 (shown first) to this.
 const MAX_ATTRACT_PRIORITY: u32 = 999;
+const MAX_ATTRACT_SEATS: usize = 50;
+const MAX_ATTRACT_SEAT_NAME_BYTES: usize = 32;
 const MAX_ATTRACT_GAME_ID_BYTES: usize = 128;
 
 fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -> Value {
@@ -1158,6 +1168,7 @@ fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -
         "easing": settings.easing,
         "order": settings.order,
         "game_ids": settings.game_ids,
+        "seat_priorities": settings.seat_priorities,
         "updated_unix_ms": updated_unix_ms,
     })
 }
@@ -1205,10 +1216,21 @@ async fn update_attract_settings(
         )
     })?;
     validate_attract_settings(&settings)?;
-    if let Some(game_ids) = &settings.game_ids {
+    // Every game the settings name, from the chosen list and every seat, checked once.
+    let mut named_games: std::collections::BTreeSet<String> =
+        settings.game_ids.iter().flatten().cloned().collect();
+    named_games.extend(
+        settings
+            .seat_priorities
+            .iter()
+            .flat_map(|seats| seats.values())
+            .flat_map(|games| games.keys())
+            .cloned(),
+    );
+    if !named_games.is_empty() {
         let missing = state
             .runtime_hosts
-            .missing_game_ids(game_ids.clone())
+            .missing_game_ids(named_games.into_iter().collect())
             .await
             .map_err(ApiError::store)?;
         if !missing.is_empty() {
@@ -1264,7 +1286,16 @@ fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError>
             ),
         ));
     }
-    let Some(game_ids) = &settings.game_ids else {
+    validate_attract_games(settings.game_ids.as_deref())?;
+    validate_attract_seat_priorities(settings.seat_priorities.as_ref())
+}
+
+fn valid_attract_game_id(game_id: &str) -> bool {
+    !game_id.is_empty() && game_id.len() <= MAX_ATTRACT_GAME_ID_BYTES
+}
+
+fn validate_attract_games(game_ids: Option<&[String]>) -> Result<(), ApiError> {
+    let Some(game_ids) = game_ids else {
         return Ok(());
     };
     let invalid = |message: &str| ApiError::bad_request("invalid_attract_games", message);
@@ -1280,11 +1311,63 @@ fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError>
     }
     let mut seen = std::collections::HashSet::new();
     for game_id in game_ids {
-        if game_id.is_empty() || game_id.len() > MAX_ATTRACT_GAME_ID_BYTES {
+        if !valid_attract_game_id(game_id) {
             return Err(invalid("each game ID must be 1 to 128 bytes"));
         }
         if !seen.insert(game_id.as_str()) {
             return Err(invalid(&format!("game ID {game_id} is listed twice")));
+        }
+    }
+    Ok(())
+}
+
+/// A seat name as written in `?seat=`: 1 to 32 lowercase letters, digits or
+/// hyphens, not starting or ending with a hyphen.
+fn valid_attract_seat_name(name: &str) -> bool {
+    (1..=MAX_ATTRACT_SEAT_NAME_BYTES).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
+fn validate_attract_seat_priorities(seats: Option<&SeatPriorities>) -> Result<(), ApiError> {
+    let Some(seats) = seats else {
+        return Ok(());
+    };
+    let invalid = |message: &str| ApiError::bad_request("invalid_attract_seat_priorities", message);
+    if seats.is_empty() {
+        return Err(invalid(
+            "seat_priorities must name at least one seat, or be null",
+        ));
+    }
+    if seats.len() > MAX_ATTRACT_SEATS {
+        return Err(invalid(&format!(
+            "seat_priorities must not name more than {MAX_ATTRACT_SEATS} seats"
+        )));
+    }
+    for (seat, games) in seats {
+        if !valid_attract_seat_name(seat) {
+            return Err(invalid(
+                "seat names must be 1 to 32 lowercase letters, digits or hyphens, \
+                 not starting or ending with a hyphen",
+            ));
+        }
+        if games.is_empty() || games.len() > MAX_ATTRACT_GAMES {
+            return Err(invalid(&format!(
+                "seat {seat} must give 1 to {MAX_ATTRACT_GAMES} games a priority"
+            )));
+        }
+        for (game_id, priority) in games {
+            if !valid_attract_game_id(game_id) {
+                return Err(invalid("each game ID must be 1 to 128 bytes"));
+            }
+            if !(1..=MAX_ATTRACT_PRIORITY).contains(priority) {
+                return Err(invalid(&format!(
+                    "seat {seat} priority for {game_id} must be between 1 and {MAX_ATTRACT_PRIORITY}"
+                )));
+            }
         }
     }
     Ok(())
@@ -5103,6 +5186,7 @@ mod tests {
                 "easing": null,
                 "order": null,
                 "game_ids": null,
+                "seat_priorities": null,
                 "updated_unix_ms": 0,
             })
         );
@@ -5116,6 +5200,7 @@ mod tests {
             "easing": "ease-in-out",
             "order": "shuffle",
             "game_ids": ["tmnt"],
+            "seat_priorities": { "lobby": { "tmnt": 1 }, "bar-2": { "tmnt": 40 } },
         });
         let (status, saved) =
             request_json(service, Method::PUT, "/api/v1/attract", Some(chosen)).await;
@@ -5126,6 +5211,10 @@ mod tests {
         assert_eq!(saved["transition_ms"], 1200);
         assert_eq!(saved["easing"], "ease-in-out");
         assert_eq!(saved["order"], "shuffle");
+        assert_eq!(
+            saved["seat_priorities"],
+            json!({ "bar-2": { "tmnt": 40 }, "lobby": { "tmnt": 1 } })
+        );
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5146,6 +5235,7 @@ mod tests {
         assert_eq!(cleared["transition_ms"], Value::Null);
         assert_eq!(cleared["easing"], Value::Null);
         assert_eq!(cleared["order"], Value::Null);
+        assert_eq!(cleared["seat_priorities"], Value::Null);
         assert_eq!(cleared["game_ids"], Value::Null);
     }
 
@@ -5197,6 +5287,54 @@ mod tests {
             (json!({ "easing": "ease_in" }), "invalid_attract_settings"),
             (json!({ "order": "random" }), "invalid_attract_settings"),
             (json!({ "order": "Shuffle" }), "invalid_attract_settings"),
+            (
+                json!({ "seat_priorities": {} }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": {} } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "Lobby": { "tmnt": 1 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "-lobby": { "tmnt": 1 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby-": { "tmnt": 1 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "the_lobby": { "tmnt": 1 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "a".repeat(33): { "tmnt": 1 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": { "tmnt": 0 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": { "tmnt": 1000 } } }),
+                "invalid_attract_seat_priorities",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": { "missing": 1 } } }),
+                "unknown_attract_game",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": { "tmnt": "1" } } }),
+                "invalid_attract_settings",
+            ),
+            (
+                json!({ "seat_priorities": { "lobby": ["tmnt"] } }),
+                "invalid_attract_settings",
+            ),
             (
                 json!({ "easing": "cubic-bezier(0, 0, 1, 1)" }),
                 "invalid_attract_settings",

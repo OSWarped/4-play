@@ -663,3 +663,8 @@ dialog::backdrop { background: #050812c9; backdrop-filter: blur(4px); }
 #attract-panel .attract-games button { padding: 0.2rem 0.5rem; }
 #attract-panel .attract-add { display: flex; align-items: end; gap: 0.6rem; flex-wrap: wrap; }
 #attract-panel .attract-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+#attract-panel .attract-seats { display: grid; gap: 0.75rem; border: 1px solid var(--border); border-radius: 0.8rem; padding: 0.85rem; min-width: 0; }
+#attract-panel .attract-seat { display: grid; gap: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.6rem; }
+#attract-panel .attract-seat h4 { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
+#attract-panel .attract-seat li label { display: inline-flex; align-items: center; gap: 0.5rem; }
+#attract-panel .attract-seat li input { width: 6rem; }

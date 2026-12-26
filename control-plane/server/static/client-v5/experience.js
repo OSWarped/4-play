@@ -112,6 +112,10 @@
   let transitionMs = serverTransitionMs;
   let easing = serverEasing;
   let order = serverOrder;
+  // ?seat=<name> in this seat's address picks its Admin seat priorities, if any.
+  const seatName = (name => /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(name) ? name : null)(
+    (new URLSearchParams(location.search).get("seat") ?? "").trim().toLowerCase());
+  let seatPriorities = null;
   // Shuffle ranks last until attract mode is left or a cycle ends.
   const shuffleRanks = new Map();
   let lastSlideId = null;
@@ -126,9 +130,11 @@
   }
   styleAttract();
 
-  // A game's Admin attract priority (1 shows first), or Infinity when it has none.
-  function attractPriority(game) {
-    const priority = game?.metadata?.attract_priority;
+  // A game's attract priority (1 shows first), or Infinity when it has none. This
+  // seat's priority for the game, if Admin set one, replaces the game's own.
+  function attractPriority(game, id) {
+    const priority = seatPriorities && Object.hasOwn(seatPriorities, id)
+      ? seatPriorities[id] : game?.metadata?.attract_priority;
     return Number.isInteger(priority) && priority >= 1 ? priority : Infinity;
   }
 
@@ -144,7 +150,7 @@
       return {
         id: card.dataset.gameId,
         sortKey: game?.metadata?.sort_title?.trim() || name,
-        priority: attractPriority(game),
+        priority: attractPriority(game, card.dataset.gameId),
         title: name,
         image: card.querySelector(".cover-art:not([hidden])")?.src || "",
         logo: card.querySelector(".v5-game-logo:not([hidden])")?.src || "",
@@ -219,6 +225,10 @@
     transitionMs = transitionLength(settings?.transition_ms) ?? serverTransitionMs;
     easing = easingName(settings?.easing) ?? serverEasing;
     order = orderName(settings?.order) ?? serverOrder;
+    const seats = settings?.seat_priorities;
+    const forSeat = seatName && seats && typeof seats === "object" && Object.hasOwn(seats, seatName)
+      ? seats[seatName] : null;
+    seatPriorities = forSeat && typeof forSeat === "object" && !Array.isArray(forSeat) ? forSeat : null;
     styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }

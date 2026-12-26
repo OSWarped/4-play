@@ -207,6 +207,54 @@ test("unusable attract priorities are ignored", () => {
   assert.deepEqual(shownTitles(3, { cards: library(), metadata }), ["tmnt", "aliens", "simpsons"]);
 });
 
+// Slide titles on a seat whose address is /client-v5?seat=<seat>, after Admin settings arrive.
+function seatTitles({ seat, settings, metadata, cards = library() }) {
+  return JSON.parse(runAttract({
+    cards, metadata, search: seat === undefined ? "" : `?seat=${encodeURIComponent(seat)}`,
+    steps: `applySettings(${JSON.stringify(settings)}); JSON.stringify(slides().map(slide => slide.title))`,
+  }).result);
+}
+
+test("a named seat's priorities replace the games' own on that seat only", () => {
+  const settings = { seat_priorities: { lobby: { simpsons: 1 }, bar: { aliens: 1 } } };
+  const metadata = { tmnt: { attract_priority: 5 } };
+  assert.deepEqual(seatTitles({ seat: "lobby", settings, metadata }), ["simpsons", "tmnt", "aliens"]);
+  assert.deepEqual(seatTitles({ seat: "bar", settings, metadata }), ["aliens", "tmnt", "simpsons"]);
+  assert.deepEqual(seatTitles({ seat: "patio", settings, metadata }), ["tmnt", "aliens", "simpsons"]);
+  assert.deepEqual(seatTitles({ settings, metadata }), ["tmnt", "aliens", "simpsons"]);
+  // A seat's priority can move a game behind another game's own priority.
+  const behind = { seat_priorities: { lobby: { tmnt: 9, aliens: 2 } } };
+  assert.deepEqual(seatTitles({ seat: "lobby", settings: behind, metadata: { simpsons: { attract_priority: 3 }, tmnt: { attract_priority: 1 } } }),
+    ["aliens", "simpsons", "tmnt"]);
+});
+
+test("seat names are matched case-insensitively and must be valid", () => {
+  const settings = { seat_priorities: { lobby: { simpsons: 1 } } };
+  assert.deepEqual(seatTitles({ seat: " LOBBY ", settings }), ["simpsons", "tmnt", "aliens"]);
+  for (const seat of ["lob by", "-lobby", "lobby-", "lob_by", "a".repeat(33), ""]) {
+    assert.deepEqual(seatTitles({ seat, settings: { seat_priorities: { [seat.trim().toLowerCase()]: { simpsons: 1 } } } }),
+      ["tmnt", "aliens", "simpsons"], seat);
+  }
+});
+
+test("seat priorities ignore inherited names and bad shapes", () => {
+  for (const seat of ["constructor", "tostring"]) {
+    assert.deepEqual(seatTitles({ seat, settings: { seat_priorities: { lobby: { simpsons: 1 } } } }),
+      ["tmnt", "aliens", "simpsons"], seat);
+  }
+  assert.deepEqual(seatTitles({ seat: "lobby", settings: { seat_priorities: { lobby: { constructor: 1, simpsons: "1" } } } }),
+    ["tmnt", "aliens", "simpsons"]);
+  assert.deepEqual(seatTitles({ seat: "lobby", settings: { seat_priorities: { lobby: ["simpsons"] } } }),
+    ["tmnt", "aliens", "simpsons"]);
+  assert.deepEqual(seatTitles({ seat: "lobby", settings: { seat_priorities: null } }), ["tmnt", "aliens", "simpsons"]);
+  // Clearing Admin's seat priorities returns the seat to the games' own.
+  assert.deepEqual(JSON.parse(runAttract({
+    search: "?seat=lobby", metadata: { aliens: { attract_priority: 1 } }, cards: library(),
+    steps: `applySettings({ seat_priorities: { lobby: { simpsons: 1 } } }); applySettings({});
+      JSON.stringify(slides().map(slide => slide.title))`,
+  }).result), ["aliens", "tmnt", "simpsons"]);
+});
+
 test("Admin can change the slide order", () => {
   assert.deepEqual(JSON.parse(runAttract({
     cards: library(), steps: "applySettings({ order: 'alphabetical' }); JSON.stringify(slides().map(slide => slide.title))",

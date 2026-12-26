@@ -76,6 +76,12 @@
               <ol id="attract-games" class="attract-games"></ol>
               <div class="attract-add"><label><span>Add a game</span><select id="attract-game-choice"></select></label><button id="attract-add-game" class="secondary" type="button">Add</button></div>
             </div>
+            <fieldset class="attract-seats">
+              <legend>Seat priorities</legend>
+              <p class="muted">Name a seat in its V5 address, such as <code>/client-v5?seat=lobby</code>. On that seat, the priorities below replace each game's own attract priority; other games keep theirs.</p>
+              <div id="attract-seat-list"></div>
+              <div class="attract-add"><label><span>New seat name</span><input id="attract-seat-name" type="text" maxlength="32" placeholder="lobby" autocomplete="off" spellcheck="false" /></label><button id="attract-add-seat" class="secondary" type="button">Add seat</button></div>
+            </fieldset>
             <p class="muted">Games with a live session show first in every slide order, then games with an attract priority (set in each game's details, 1 first). Without chosen games, every game in the library shows. The slide order is Library unless the env file changes it.</p>
             <div class="attract-actions"><button type="submit">Save attract settings</button><span id="attract-result" role="status" hidden></span></div>
           </form>
