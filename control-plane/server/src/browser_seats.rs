@@ -40,8 +40,13 @@ struct Seats {
 pub const ATTRACT_IDLE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_IDLE_SECONDS";
 /// Idle seconds before Client V5 enters attract mode when unset.
 pub const DEFAULT_ATTRACT_IDLE_SECONDS: u32 = 45;
-const MIN_ATTRACT_IDLE_SECONDS: u32 = 5;
-const MAX_ATTRACT_IDLE_SECONDS: u32 = 60 * 60;
+pub(crate) const MIN_ATTRACT_IDLE_SECONDS: u32 = 5;
+pub(crate) const MAX_ATTRACT_IDLE_SECONDS: u32 = 60 * 60;
+
+/// `0` (attract mode off) or 5..=3600 seconds; shared by the env var and Admin.
+pub(crate) fn valid_attract_idle_seconds(seconds: u32) -> bool {
+    seconds == 0 || (MIN_ATTRACT_IDLE_SECONDS..=MAX_ATTRACT_IDLE_SECONDS).contains(&seconds)
+}
 
 /// Parses the attract idle period: unset keeps the default, `0` disables attract
 /// mode, and otherwise whole seconds from 5 to 3600 are accepted.
@@ -56,7 +61,7 @@ fn attract_idle_seconds(value: Option<&str>) -> Result<u32, String> {
         )
     };
     let seconds = value.trim().parse::<u32>().map_err(|_| invalid())?;
-    if seconds != 0 && !(MIN_ATTRACT_IDLE_SECONDS..=MAX_ATTRACT_IDLE_SECONDS).contains(&seconds) {
+    if !valid_attract_idle_seconds(seconds) {
         return Err(invalid());
     }
     Ok(seconds)
@@ -66,8 +71,13 @@ fn attract_idle_seconds(value: Option<&str>) -> Result<u32, String> {
 pub const ATTRACT_SLIDE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_SLIDE_SECONDS";
 /// Seconds each attract slide shows when unset.
 pub const DEFAULT_ATTRACT_SLIDE_SECONDS: u32 = 10;
-const MIN_ATTRACT_SLIDE_SECONDS: u32 = 3;
-const MAX_ATTRACT_SLIDE_SECONDS: u32 = 5 * 60;
+pub(crate) const MIN_ATTRACT_SLIDE_SECONDS: u32 = 3;
+pub(crate) const MAX_ATTRACT_SLIDE_SECONDS: u32 = 5 * 60;
+
+/// 3..=300 seconds; shared by the env var and Admin.
+pub(crate) fn valid_attract_slide_seconds(seconds: u32) -> bool {
+    (MIN_ATTRACT_SLIDE_SECONDS..=MAX_ATTRACT_SLIDE_SECONDS).contains(&seconds)
+}
 
 /// Parses the slide rotation interval: unset keeps the default, otherwise whole
 /// seconds from 3 to 300 are accepted.
@@ -79,7 +89,7 @@ fn attract_slide_seconds(value: Option<&str>) -> Result<u32, String> {
         .trim()
         .parse::<u32>()
         .ok()
-        .filter(|seconds| (MIN_ATTRACT_SLIDE_SECONDS..=MAX_ATTRACT_SLIDE_SECONDS).contains(seconds))
+        .filter(|seconds| valid_attract_slide_seconds(*seconds))
         .ok_or_else(|| {
             format!(
                 "{ATTRACT_SLIDE_ENVIRONMENT_VARIABLE} must be whole seconds from \
@@ -800,7 +810,7 @@ fn allowed(method: &Method, path: &str) -> bool {
     if method == Method::GET
         && (matches!(
             path,
-            "games" | "active-sessions" | "experimental/webrtc/status"
+            "games" | "active-sessions" | "attract" | "experimental/webrtc/status"
         ) || path.starts_with("assets/"))
     {
         return true;
@@ -1604,6 +1614,38 @@ mod tests {
                 .status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    #[tokio::test]
+    async fn browser_cookies_can_read_but_not_change_attract_settings() {
+        let app = fixture();
+        let (cookie, _) = enroll(app.clone()).await;
+        let read = app
+            .clone()
+            .oneshot(request(
+                Method::GET,
+                "/client-v2/api/attract",
+                Some(&cookie),
+                "192.168.20.10",
+                ORIGIN,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(read.status(), StatusCode::OK);
+        for method in [Method::PUT, Method::POST, Method::DELETE] {
+            let response = app
+                .clone()
+                .oneshot(request(
+                    method.clone(),
+                    "/client-v2/api/attract",
+                    Some(&cookie),
+                    "192.168.20.10",
+                    ORIGIN,
+                ))
+                .await
+                .unwrap();
+            assert!(!response.status().is_success(), "{method}");
+        }
     }
 
     #[tokio::test]

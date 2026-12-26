@@ -1,0 +1,105 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const Attract = require("../control-plane/server/static/admin/attract.js");
+
+test("blank times keep the server setting; ranges match the server", () => {
+  assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
+    { idle_seconds: null, slide_seconds: null, game_ids: null });
+  assert.deepEqual(Attract.payload({ idle: "0", slide: "3", chooseGames: false, gameIds: [] }),
+    { idle_seconds: 0, slide_seconds: 3, game_ids: null });
+  assert.deepEqual(Attract.payload({ idle: "3600", slide: "300", chooseGames: false, gameIds: [] }).idle_seconds, 3600);
+  for (const idle of ["4", "3601", "-1", "1.5", "soon"]) {
+    assert.throws(() => Attract.payload({ idle, slide: "", chooseGames: false, gameIds: [] }), /Idle time must be 0 \(off\) or 5 to 3600/);
+  }
+  for (const slide of ["0", "2", "301", "7.5"]) {
+    assert.throws(() => Attract.payload({ idle: "", slide, chooseGames: false, gameIds: [] }), /Slide time must be 3 to 300/);
+  }
+});
+
+test("choosing games sends them in order and requires at least one", () => {
+  assert.deepEqual(Attract.payload({ idle: "", slide: "", chooseGames: true, gameIds: ["simpsons", "tmnt"] }).game_ids,
+    ["simpsons", "tmnt"]);
+  assert.throws(() => Attract.payload({ idle: "", slide: "", chooseGames: true, gameIds: [] }), /at least one game/);
+});
+
+test("moving a game stays inside the list", () => {
+  assert.deepEqual(Attract.move(["a", "b", "c"], 2, -1), ["a", "c", "b"]);
+  assert.deepEqual(Attract.move(["a", "b", "c"], 0, 1), ["b", "a", "c"]);
+  assert.deepEqual(Attract.move(["a", "b"], 0, -1), ["a", "b"]);
+  assert.deepEqual(Attract.move(["a", "b"], 1, 1), ["a", "b"]);
+});
+
+function element() {
+  const listeners = {};
+  return {
+    value: "", checked: false, hidden: false, disabled: false, textContent: "", className: "",
+    dataset: {}, children: [], listeners,
+    addEventListener(type, listener) { (listeners[type] ||= []).push(listener); },
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+    setAttribute() {}, focus() {}, querySelector: () => null,
+  };
+}
+const fire = (target, type, event = {}) =>
+  Promise.all((target.listeners[type] || []).map((listener) => listener({ target, preventDefault() {}, ...event })));
+
+function mountPanel(responses) {
+  global.document = { createElement: element };
+  global.Option = function Option(text, value) { return { text, value }; };
+  const ids = ["attract-idle", "attract-slide", "attract-choose-games", "attract-game-picker", "attract-games",
+    "attract-game-choice", "attract-add-game", "attract-result"];
+  const parts = Object.fromEntries(ids.map((id) => [id, element()]));
+  const save = element();
+  const form = { ...element(), querySelector: (selector) => selector === 'button[type="submit"]' ? save : parts[selector.slice(1)] };
+  const panel = { querySelector: () => form };
+  const calls = [];
+  const games = [{ id: "tmnt", display_name: "TMNT" }, { id: "simpsons", display_name: "The Simpsons" }];
+  const binding = Attract.bind({
+    panel, games: () => games,
+    request: async (method, path, body) => {
+      calls.push({ method, path, body });
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+  });
+  return { binding, form, parts, calls };
+}
+
+test("the panel shows saved settings and saves edits", async () => {
+  const saved = { idle_seconds: 30, slide_seconds: 12, game_ids: ["tmnt"] };
+  const { binding, form, parts, calls } = mountPanel([{ idle_seconds: 30, slide_seconds: null, game_ids: ["tmnt"] }, saved]);
+  await binding.load();
+  assert.equal(parts["attract-idle"].value, 30);
+  assert.equal(parts["attract-slide"].value, "");
+  assert.equal(parts["attract-choose-games"].checked, true);
+  assert.equal(parts["attract-game-picker"].hidden, false);
+  assert.equal(parts["attract-games"].children.length, 1);
+  assert.deepEqual(parts["attract-game-choice"].children.map((option) => option.value), ["simpsons"]);
+
+  parts["attract-slide"].value = "12";
+  await fire(form, "input", { target: parts["attract-slide"] });
+  await binding.load();
+  assert.equal(calls.length, 1, "a refresh must not discard unsaved edits");
+
+  await fire(form, "submit");
+  assert.deepEqual(calls[1], { method: "PUT", path: "/api/v1/attract", body: saved });
+  assert.match(parts["attract-result"].textContent, /Saved/);
+});
+
+test("the panel reports invalid input without saving, and shows server errors", async () => {
+  const { binding, form, parts, calls } = mountPanel([{ idle_seconds: null, slide_seconds: null, game_ids: null },
+    new Error("unknown game IDs: removed")]);
+  await binding.load();
+  assert.equal(parts["attract-game-picker"].hidden, true);
+  parts["attract-slide"].value = "2";
+  await fire(form, "submit");
+  assert.equal(calls.length, 1);
+  assert.match(parts["attract-result"].textContent, /Slide time/);
+  assert.match(parts["attract-result"].className, /bad/);
+
+  parts["attract-slide"].value = "";
+  await fire(form, "submit");
+  assert.equal(calls[1].method, "PUT");
+  assert.match(parts["attract-result"].textContent, /unknown game IDs: removed/);
+});

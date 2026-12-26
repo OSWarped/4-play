@@ -47,6 +47,7 @@ use control_protocol::{
     UpdateGameMetadataRequest, UpdateSessionState, WebRtcAnswerResponse, WebRtcInputLeaseRequest,
     WebRtcOfferRequest, WebRtcSeatRole, WebRtcSignalingGrant,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use store::RuntimeHostStore;
 pub use store::StoreError;
@@ -378,6 +379,10 @@ pub fn app_with_state(state: AppState) -> Router {
             "/api/v1/runtime-hosts/{host_id}/sessions/{session_id}/state",
             axum::routing::put(update_runtime_session_state),
         )
+        .route(
+            "/api/v1/attract",
+            get(get_attract_settings).put(update_attract_settings),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_api_auth,
@@ -390,6 +395,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/admin/", get(admin_index))
         .route("/admin/app.js", get(admin_script))
         .route("/admin/asset-upload.js", get(admin_asset_upload_script))
+        .route("/admin/attract.js", get(admin_attract_script))
         .route("/admin/game-import.js", get(game_imports::script))
         .route(
             "/admin/metadata-provider.js",
@@ -488,6 +494,13 @@ async fn admin_asset_upload_script() -> Response {
     static_response(
         "text/javascript; charset=utf-8",
         include_str!("../static/admin/asset-upload.js"),
+    )
+}
+
+async fn admin_attract_script() -> Response {
+    static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/admin/attract.js"),
     )
 }
 
@@ -1101,6 +1114,148 @@ async fn update_session_notes(
         "notes": notes,
         "updated_unix_ms": updated_unix_ms,
     })))
+}
+
+/// Admin overrides for Client V5 attract mode. `None` keeps the server setting:
+/// `FOURPLAY_ATTRACT_IDLE_SECONDS`, `FOURPLAY_ATTRACT_SLIDE_SECONDS`, and every game.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AttractSettings {
+    #[serde(default)]
+    idle_seconds: Option<u32>,
+    #[serde(default)]
+    slide_seconds: Option<u32>,
+    /// Games shown as slides, in this order; `None` shows the whole library.
+    #[serde(default)]
+    game_ids: Option<Vec<String>>,
+}
+
+const MAX_ATTRACT_GAMES: usize = 200;
+const MAX_ATTRACT_GAME_ID_BYTES: usize = 128;
+
+fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -> Value {
+    json!({
+        "idle_seconds": settings.idle_seconds,
+        "slide_seconds": settings.slide_seconds,
+        "game_ids": settings.game_ids,
+        "updated_unix_ms": updated_unix_ms,
+    })
+}
+
+fn stored_attract_settings_error() -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "invalid_stored_attract_settings",
+        "stored attract settings could not be read",
+    )
+}
+
+async fn get_attract_settings(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let stored = state
+        .runtime_hosts
+        .get_attract_settings()
+        .await
+        .map_err(ApiError::store)?;
+    let Some((settings, updated_unix_ms)) = stored else {
+        return Ok(Json(attract_settings_response(
+            &AttractSettings::default(),
+            0,
+        )));
+    };
+    let settings: AttractSettings =
+        serde_json::from_str(&settings).map_err(|_| stored_attract_settings_error())?;
+    Ok(Json(attract_settings_response(&settings, updated_unix_ms)))
+}
+
+async fn update_attract_settings(
+    State(state): State<AppState>,
+    Json(request): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    // serde would also accept an array here, silently clearing every override.
+    if !request.is_object() {
+        return Err(ApiError::bad_request(
+            "invalid_attract_settings",
+            "attract settings must be a JSON object",
+        ));
+    }
+    let settings: AttractSettings = serde_json::from_value(request).map_err(|error| {
+        ApiError::bad_request(
+            "invalid_attract_settings",
+            &format!("attract settings are invalid: {error}"),
+        )
+    })?;
+    validate_attract_settings(&settings)?;
+    if let Some(game_ids) = &settings.game_ids {
+        let missing = state
+            .runtime_hosts
+            .missing_game_ids(game_ids.clone())
+            .await
+            .map_err(ApiError::store)?;
+        if !missing.is_empty() {
+            return Err(ApiError::bad_request(
+                "unknown_attract_game",
+                &format!("unknown game IDs: {}", missing.join(", ")),
+            ));
+        }
+    }
+    let stored = serde_json::to_string(&settings).map_err(|_| stored_attract_settings_error())?;
+    let updated_unix_ms = state
+        .runtime_hosts
+        .update_attract_settings(stored, unix_time_ms())
+        .await
+        .map_err(ApiError::store)?;
+    Ok(Json(attract_settings_response(&settings, updated_unix_ms)))
+}
+
+fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError> {
+    if let Some(seconds) = settings.idle_seconds
+        && !browser_seats::valid_attract_idle_seconds(seconds)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_attract_idle_seconds",
+            &format!(
+                "idle_seconds must be 0 (attract mode off) or whole seconds from {} to {}",
+                browser_seats::MIN_ATTRACT_IDLE_SECONDS,
+                browser_seats::MAX_ATTRACT_IDLE_SECONDS
+            ),
+        ));
+    }
+    if let Some(seconds) = settings.slide_seconds
+        && !browser_seats::valid_attract_slide_seconds(seconds)
+    {
+        return Err(ApiError::bad_request(
+            "invalid_attract_slide_seconds",
+            &format!(
+                "slide_seconds must be whole seconds from {} to {}",
+                browser_seats::MIN_ATTRACT_SLIDE_SECONDS,
+                browser_seats::MAX_ATTRACT_SLIDE_SECONDS
+            ),
+        ));
+    }
+    let Some(game_ids) = &settings.game_ids else {
+        return Ok(());
+    };
+    let invalid = |message: &str| ApiError::bad_request("invalid_attract_games", message);
+    if game_ids.is_empty() {
+        return Err(invalid(
+            "game_ids must name at least one game, or be null to show every game",
+        ));
+    }
+    if game_ids.len() > MAX_ATTRACT_GAMES {
+        return Err(invalid(&format!(
+            "game_ids must not name more than {MAX_ATTRACT_GAMES} games"
+        )));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for game_id in game_ids {
+        if game_id.is_empty() || game_id.len() > MAX_ATTRACT_GAME_ID_BYTES {
+            return Err(invalid("each game ID must be 1 to 128 bytes"));
+        }
+        if !seen.insert(game_id.as_str()) {
+            return Err(invalid(&format!("game ID {game_id} is listed twice")));
+        }
+    }
+    Ok(())
 }
 
 async fn request_session_stop(
@@ -4845,6 +5000,141 @@ mod tests {
         .await;
         assert_eq!(invalid_status, 400);
         assert_eq!(invalid["code"], "invalid_session_notes");
+    }
+
+    #[tokio::test]
+    async fn attract_settings_default_to_server_settings_and_survive_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("control-plane.sqlite3");
+        let service = app_with_database(&database, Duration::from_secs(15))
+            .await
+            .unwrap();
+        let (status, initial) =
+            request_json(service.clone(), Method::GET, "/api/v1/attract", None).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            initial,
+            json!({
+                "idle_seconds": null,
+                "slide_seconds": null,
+                "game_ids": null,
+                "updated_unix_ms": 0,
+            })
+        );
+
+        register_host_and_catalog(&service).await;
+        let chosen = json!({ "idle_seconds": 0, "slide_seconds": 20, "game_ids": ["tmnt"] });
+        let (status, saved) =
+            request_json(service, Method::PUT, "/api/v1/attract", Some(chosen)).await;
+        assert_eq!(status, 200);
+        assert_eq!(saved["idle_seconds"], 0);
+        assert_eq!(saved["slide_seconds"], 20);
+        assert_eq!(saved["game_ids"], json!(["tmnt"]));
+        assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
+
+        let reopened = app_with_database(&database, Duration::from_secs(15))
+            .await
+            .unwrap();
+        let (_, loaded) =
+            request_json(reopened.clone(), Method::GET, "/api/v1/attract", None).await;
+        assert_eq!(loaded, saved);
+
+        // Clearing every field returns to the server settings.
+        let (status, cleared) =
+            request_json(reopened, Method::PUT, "/api/v1/attract", Some(json!({}))).await;
+        assert_eq!(status, 200);
+        assert_eq!(cleared["idle_seconds"], Value::Null);
+        assert_eq!(cleared["slide_seconds"], Value::Null);
+        assert_eq!(cleared["game_ids"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn attract_settings_reject_invalid_values_without_saving() {
+        let service = app().await.unwrap();
+        register_host_and_catalog(&service).await;
+        for (body, code) in [
+            (json!({ "idle_seconds": 4 }), "invalid_attract_idle_seconds"),
+            (
+                json!({ "idle_seconds": 3601 }),
+                "invalid_attract_idle_seconds",
+            ),
+            (
+                json!({ "slide_seconds": 0 }),
+                "invalid_attract_slide_seconds",
+            ),
+            (
+                json!({ "slide_seconds": 301 }),
+                "invalid_attract_slide_seconds",
+            ),
+            (json!({ "game_ids": [] }), "invalid_attract_games"),
+            (
+                json!({ "game_ids": ["tmnt", "tmnt"] }),
+                "invalid_attract_games",
+            ),
+            (json!({ "game_ids": [""] }), "invalid_attract_games"),
+            (
+                json!({ "game_ids": ["tmnt", "missing"] }),
+                "unknown_attract_game",
+            ),
+            (json!({ "idle_seconds": -1 }), "invalid_attract_settings"),
+            (json!({ "slide_seconds": "10" }), "invalid_attract_settings"),
+            (json!({ "game_ids": "tmnt" }), "invalid_attract_settings"),
+            (json!({ "rotation": 10 }), "invalid_attract_settings"),
+            (json!([]), "invalid_attract_settings"),
+        ] {
+            let (status, error) = request_json(
+                service.clone(),
+                Method::PUT,
+                "/api/v1/attract",
+                Some(body.clone()),
+            )
+            .await;
+            assert_eq!(status, 400, "{body}");
+            assert_eq!(error["code"], code, "{body}");
+        }
+        let (_, stored) = request_json(service, Method::GET, "/api/v1/attract", None).await;
+        assert_eq!(stored["updated_unix_ms"], 0);
+    }
+
+    #[tokio::test]
+    async fn admin_page_loads_the_attract_panel_script() {
+        let service = app().await.unwrap();
+        let (index_status, _, index_body) =
+            request_bytes(service.clone(), Method::GET, "/admin").await;
+        assert_eq!(index_status, 200);
+        let index_body = String::from_utf8(index_body).unwrap();
+        assert!(index_body.contains("id=\"attract-panel\""));
+        let attract = index_body.find("/admin/attract.js").unwrap();
+        assert!(attract < index_body.find("/admin/app.js").unwrap());
+
+        let (status, content_type, body) =
+            request_bytes(service, Method::GET, "/admin/attract.js").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            content_type.as_deref(),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert!(String::from_utf8(body).unwrap().contains("FourPlayAttract"));
+    }
+
+    #[tokio::test]
+    async fn attract_settings_require_api_auth() {
+        let service = app().await.unwrap();
+        for method in [Method::GET, Method::PUT] {
+            let response = service
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.clone())
+                        .uri("/api/v1/attract")
+                        .header("content-type", "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{method}");
+        }
     }
 
     #[tokio::test]
