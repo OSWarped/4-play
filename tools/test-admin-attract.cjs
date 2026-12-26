@@ -98,9 +98,9 @@ test("time windows round trip, with days in week order", () => {
     null,
   ]);
   assert.deepEqual(loaded, [
-    { start: "22:00", end: "02:00", days: ["fri", "sat"], from: "", until: "",
+    { start: "22:00", end: "02:00", days: ["fri", "sat"], from: "", until: "", yearly: false,
       games: [{ id: "aliens", priority: "1" }, { id: "tmnt", priority: "2" }] },
-    { start: "09:00", end: "12:00", days: [], from: "", until: "2027-01-02", games: [{ id: "simpsons", priority: "1" }] },
+    { start: "09:00", end: "12:00", days: [], from: "", until: "2027-01-02", yearly: false, games: [{ id: "simpsons", priority: "1" }] },
   ]);
   assert.deepEqual(Attract.windowPayload(loaded), [
     { start: "22:00", end: "02:00", days: ["fri", "sat"], priorities: { aliens: 1, tmnt: 2 } },
@@ -115,7 +115,7 @@ test("time windows round trip, with days in week order", () => {
 test("time windows are validated before saving", () => {
   const names = (id) => ({ tmnt: "TMNT" })[id] || id;
   const window = (changes) => ({ start: "09:00", end: "12:00", days: [], games: [{ id: "tmnt", priority: "1" }], ...changes });
-  assert.deepEqual(Attract.addWindow([]), [{ start: "", end: "", days: [], from: "", until: "", games: [] }]);
+  assert.deepEqual(Attract.addWindow([]), [{ start: "", end: "", days: [], from: "", until: "", yearly: false, games: [] }]);
   for (const changes of [{ start: "" }, { end: "" }, { start: "9:00" }, { end: "24:00" }]) {
     assert.throws(() => Attract.windowPayload([window(changes)], names), /Give window 1 a start and an end time/, JSON.stringify(changes));
   }
@@ -139,6 +139,21 @@ test("time windows are validated before saving", () => {
     const { start, end, days, priorities, ...dates } = Attract.windowPayload([window({ from, until })], names)[0];
     assert.deepEqual(dates, expected, `${from} to ${until}`);
   }
+  const yearly = (from, until) => window({ from, until, yearly: true });
+  assert.deepEqual(Attract.windowsFromSettings([{ start: "00:00", end: "23:59", from: "12-20", until: "01-02", yearly: true, priorities: {} }])
+    .map(({ from, until, yearly }) => ({ from, until, yearly })), [{ from: "12-20", until: "01-02", yearly: true }]);
+  for (const [from, until] of [["12-20", ""], ["", "01-02"], ["", ""]]) {
+    assert.throws(() => Attract.windowPayload([yearly(from, until)], names), /Give yearly window 1 a first and a last date/);
+  }
+  for (const [from, until] of [["02-30", "03-01"], ["12-20", "2027-01-02"], ["1-01", "01-02"], ["12-20", "13-01"]]) {
+    assert.throws(() => Attract.windowPayload([yearly(from, until)], names), /Yearly window 1 dates must be real days, as MM-DD/, from + until);
+  }
+  // A yearly window may run over the new year; a leap day is a real day of the year.
+  for (const [from, until] of [["12-20", "01-02"], ["02-29", "02-29"]]) {
+    const { from: first, until: last, yearly: repeats } = Attract.windowPayload([yearly(from, until)], names)[0];
+    assert.deepEqual({ first, last, repeats }, { first: from, last: until, repeats: true });
+  }
+  assert.equal("yearly" in Attract.windowPayload([window({})], names)[0], false, "one-off windows leave yearly out");
   const payload = Attract.payload({ idle: "", slide: "", chooseGames: false, gameIds: [], windows: [window({ days: ["sun", "mon"] })] });
   assert.deepEqual(payload.time_priorities, [{ start: "09:00", end: "12:00", days: ["mon", "sun"], priorities: { tmnt: 1 } }]);
 });
@@ -251,7 +266,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
 
 test("the panel builds, reorders and saves time windows", async () => {
   const saved = { time_priorities: [
-    { start: "22:00", end: "02:00", days: ["fri"], from: "2026-12-20", priorities: { simpsons: 3 } },
+    { start: "22:00", end: "02:00", days: ["fri"], from: "12-20", until: "01-02", yearly: true, priorities: { simpsons: 3 } },
     { start: "09:00", end: "12:00", days: [], priorities: { tmnt: 1 } },
   ] };
   const { binding, form, parts, calls } = mountPanel([{ idle_seconds: null, slide_seconds: null, game_ids: null }, saved]);
@@ -273,6 +288,13 @@ test("the panel builds, reorders and saves time windows", async () => {
     await click(addGame);
   }
   await type(find(1, (node) => node.dataset?.field === "from"), "2026-12-20");
+  const every = find(1, (node) => node.dataset?.field === "yearly");
+  every.checked = true;
+  await fire(windows, "change", { target: every });
+  const yearlyFrom = find(1, (node) => node.dataset?.field === "from");
+  assert.equal(yearlyFrom.type, "text", "yearly dates are typed as MM-DD");
+  assert.equal(yearlyFrom.value, "12-20", "the month and day are kept");
+  await type(find(1, (node) => node.dataset?.field === "until"), "01-02");
   const friday = find(1, (node) => node.dataset?.day === "fri");
   friday.checked = true;
   await fire(windows, "change", { target: friday });
@@ -284,6 +306,13 @@ test("the panel builds, reorders and saves time windows", async () => {
   await fire(form, "submit");
   assert.deepEqual(calls[1].body.time_priorities, saved.time_priorities);
   assert.equal(windows.children.length, 2, "the saved windows are shown again");
+  // Unticking Every year clears the dates: they have no year to go back to.
+  const repeat = find(0, (node) => node.dataset?.field === "yearly");
+  assert.equal(repeat.checked, true);
+  repeat.checked = false;
+  await fire(windows, "change", { target: repeat });
+  assert.equal(find(0, (node) => node.dataset?.field === "from").type, "date");
+  assert.equal(find(0, (node) => node.dataset?.field === "from").value, "");
   assert.equal(calls[1].body.seat_priorities, null);
 
   await click(find(0, (node) => node.dataset?.action === "remove-group"));

@@ -130,6 +130,17 @@
   const localDate = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part, index) => String(part).padStart(index ? 2 : 4, "0")).join("-");
   const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const isMonthDay = value => typeof value === "string" && /^\d{2}-\d{2}$/.test(value);
+  // Whether a start date is within a window's dates; yearly ones compare MM-DD and may wrap.
+  function inDates(window, date) {
+    if (window.yearly !== true) {
+      return (window.from == null || date >= window.from) && (window.until == null || date <= window.until);
+    }
+    const day = date.slice(5);
+    return window.from <= window.until
+      ? day >= window.from && day <= window.until
+      : day >= window.from || day <= window.until;
+  }
   function openTimePriorities(now) {
     const minutes = now.getHours() * 60 + now.getMinutes();
     const before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -139,10 +150,12 @@
       const start = clockMinutes(window?.start), end = clockMinutes(window?.end);
       if (start === null || end === null || start === end) return false;
       // An unreadable date would open the window more widely than meant.
-      if ([window.from, window.until].some(date => date != null && !isDate(date))) return false;
+      const readable = window.yearly === true
+        ? isMonthDay(window.from) && isMonthDay(window.until)
+        : [window.from, window.until].every(date => date == null || isDate(date));
+      if (!readable) return false;
       const days = Array.isArray(window.days) && window.days.length ? window.days : weekdays;
-      const startsOn = day => days.includes(day.weekday)
-        && (window.from == null || day.date >= window.from) && (window.until == null || day.date <= window.until);
+      const startsOn = day => days.includes(day.weekday) && inDates(window, day.date);
       return start < end
         ? startsOn(today) && minutes >= start && minutes < end
         : (startsOn(today) && minutes >= start) || (startsOn(yesterday) && minutes < end);

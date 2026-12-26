@@ -88,8 +88,11 @@
     return year >= 1 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   }
 
-  // Time windows are edited as [{ start, end, days, from, until, games }], times
-  // as "HH:MM" and dates as "YYYY-MM-DD" or "" for none.
+  // A day of the year as MM-DD; 02-29 counts, as it comes in leap years.
+  const monthDay = (text) => /^\d{2}-\d{2}$/.test(text) && calendarDate(`2000-${text}`);
+
+  // Time windows are edited as [{ start, end, days, from, until, yearly, games }],
+  // times as "HH:MM" and dates as "YYYY-MM-DD", or "MM-DD" when yearly, or "".
   function windowsFromSettings(value) {
     if (!Array.isArray(value)) return [];
     return value.filter((window) => window && typeof window === "object").map((window) => ({
@@ -98,12 +101,13 @@
       days: DAYS.filter((day) => Array.isArray(window.days) && window.days.includes(day)),
       from: typeof window.from === "string" ? window.from : "",
       until: typeof window.until === "string" ? window.until : "",
+      yearly: window.yearly === true,
       games: gamesFromSettings(window.priorities),
     }));
   }
 
   function addWindow(windows) {
-    return [...windows, { start: "", end: "", days: [], from: "", until: "", games: [] }];
+    return [...windows, { start: "", end: "", days: [], from: "", until: "", yearly: false, games: [] }];
   }
 
   function windowPayload(windows, name = (id) => id) {
@@ -114,10 +118,17 @@
       if (!CLOCK.test(start) || !CLOCK.test(end)) throw Error(`Give window ${number} a start and an end time.`);
       if (start === end) throw Error(`Window ${number} can't start and end at the same time.`);
       const [from, until] = [window.from, window.until].map((date) => String(date ?? "").trim());
-      if ([from, until].some((date) => date && !calendarDate(date))) {
-        throw Error(`Window ${number} dates must be real dates, as YYYY-MM-DD.`);
+      if (window.yearly) {
+        if (!from || !until) throw Error(`Give yearly window ${number} a first and a last date.`);
+        if (!monthDay(from) || !monthDay(until)) {
+          throw Error(`Yearly window ${number} dates must be real days, as MM-DD.`);
+        }
+      } else {
+        if ([from, until].some((date) => date && !calendarDate(date))) {
+          throw Error(`Window ${number} dates must be real dates, as YYYY-MM-DD.`);
+        }
+        if (from && until && from > until) throw Error(`Window ${number}'s last date is before its first.`);
       }
-      if (from && until && from > until) throw Error(`Window ${number}'s last date is before its first.`);
       if (!window.games.length) throw Error(`Give window ${number} at least one game, or remove it.`);
       return {
         start, end,
@@ -125,6 +136,7 @@
         // Dates left blank are left out: that side stays open.
         ...(from && { from }),
         ...(until && { until }),
+        ...(window.yearly && { yearly: true }),
         priorities: groupPriorities(window.games, `in window ${number}`, name),
       };
     });
@@ -303,12 +315,22 @@
           const label = document.createElement("label");
           const text = document.createElement("span");
           text.textContent = field === "from" ? "First date" : "Last date";
-          const input = groupInput("window", group, { type: "date", value: window[field] },
-            `Window ${number} ${field === "from" ? "first" : "last"} date; blank leaves it open`);
+          // Yearly dates have no year, which a date picker can't leave out.
+          const input = groupInput("window", group, window.yearly
+            ? { type: "text", value: window[field], placeholder: "MM-DD", maxLength: 5, inputMode: "numeric" }
+            : { type: "date", value: window[field] },
+          `Window ${number} ${field === "from" ? "first" : "last"} date${window.yearly ? ", as MM-DD" : "; blank leaves it open"}`);
           input.dataset.field = field;
           label.append(text, input);
           dates.append(label);
         }
+        const yearlyLabel = document.createElement("label");
+        const yearly = groupInput("window", group, { type: "checkbox", checked: window.yearly }, `Window ${number} repeats every year`);
+        yearly.dataset.field = "yearly";
+        const yearlyText = document.createElement("span");
+        yearlyText.textContent = "Every year";
+        yearlyLabel.append(yearly, yearlyText);
+        dates.append(yearlyLabel);
         const days = document.createElement("div");
         days.className = "attract-window-days";
         days.setAttribute("role", "group");
@@ -378,6 +400,16 @@
       else if (["start", "end", "from", "until"].includes(field)) entry[field] = event.target.value;
       else if (field === "day") {
         entry.days = event.target.checked ? [...new Set([...entry.days, day])] : entry.days.filter((value) => value !== day);
+      } else if (field === "yearly") {
+        // Keep the month and day of a full date; a yearly one has no year to go back to.
+        entry.yearly = event.target.checked;
+        for (const side of ["from", "until"]) {
+          entry[side] = entry.yearly ? (calendarDate(entry[side]) ? entry[side].slice(5) : "") : "";
+        }
+        changed();
+        renderGroups();
+        windowList.querySelector?.(`input[data-field="yearly"][data-group="${group}"]`)?.focus();
+        return;
       } else return;
       changed();
     }
