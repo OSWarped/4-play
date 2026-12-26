@@ -10,6 +10,7 @@
   const PRIORITY = { min: 1, max: 999, unit: "" };
   const SEAT_NAME = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
   const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
   const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
   const DAY_LABELS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
@@ -77,19 +78,32 @@
     }));
   }
 
-  // Time windows are edited as [{ start, end, days, games }], times as "HH:MM".
+  // A real calendar date as YYYY-MM-DD, as the server takes it.
+  function calendarDate(text) {
+    const match = DATE.exec(text);
+    if (!match) return false;
+    const [year, month, day] = match.slice(1).map(Number);
+    const date = new Date(Date.UTC(2000, month - 1, day));
+    date.setUTCFullYear(year);
+    return year >= 1 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }
+
+  // Time windows are edited as [{ start, end, days, from, until, games }], times
+  // as "HH:MM" and dates as "YYYY-MM-DD" or "" for none.
   function windowsFromSettings(value) {
     if (!Array.isArray(value)) return [];
     return value.filter((window) => window && typeof window === "object").map((window) => ({
       start: typeof window.start === "string" ? window.start : "",
       end: typeof window.end === "string" ? window.end : "",
       days: DAYS.filter((day) => Array.isArray(window.days) && window.days.includes(day)),
+      from: typeof window.from === "string" ? window.from : "",
+      until: typeof window.until === "string" ? window.until : "",
       games: gamesFromSettings(window.priorities),
     }));
   }
 
   function addWindow(windows) {
-    return [...windows, { start: "", end: "", days: [], games: [] }];
+    return [...windows, { start: "", end: "", days: [], from: "", until: "", games: [] }];
   }
 
   function windowPayload(windows, name = (id) => id) {
@@ -99,10 +113,18 @@
       const [start, end] = [window.start, window.end].map((time) => String(time ?? "").trim().slice(0, 5));
       if (!CLOCK.test(start) || !CLOCK.test(end)) throw Error(`Give window ${number} a start and an end time.`);
       if (start === end) throw Error(`Window ${number} can't start and end at the same time.`);
+      const [from, until] = [window.from, window.until].map((date) => String(date ?? "").trim());
+      if ([from, until].some((date) => date && !calendarDate(date))) {
+        throw Error(`Window ${number} dates must be real dates, as YYYY-MM-DD.`);
+      }
+      if (from && until && from > until) throw Error(`Window ${number}'s last date is before its first.`);
       if (!window.games.length) throw Error(`Give window ${number} at least one game, or remove it.`);
       return {
         start, end,
         days: DAYS.filter((day) => window.days.includes(day)),
+        // Dates left blank are left out: that side stays open.
+        ...(from && { from }),
+        ...(until && { until }),
         priorities: groupPriorities(window.games, `in window ${number}`, name),
       };
     });
@@ -275,6 +297,18 @@
           label.append(text, input);
           times.append(label);
         }
+        const dates = document.createElement("div");
+        dates.className = "attract-window-times";
+        for (const field of ["from", "until"]) {
+          const label = document.createElement("label");
+          const text = document.createElement("span");
+          text.textContent = field === "from" ? "First date" : "Last date";
+          const input = groupInput("window", group, { type: "date", value: window[field] },
+            `Window ${number} ${field === "from" ? "first" : "last"} date; blank leaves it open`);
+          input.dataset.field = field;
+          label.append(text, input);
+          dates.append(label);
+        }
         const days = document.createElement("div");
         days.className = "attract-window-days";
         days.setAttribute("role", "group");
@@ -290,7 +324,7 @@
           label.append(box, text);
           days.append(label);
         }
-        section.append(heading, times, days, ...groupGames(window, "window", group, `in window ${number}`));
+        section.append(heading, times, dates, days, ...groupGames(window, "window", group, `in window ${number}`));
         return section;
       }));
     }
@@ -341,7 +375,7 @@
       const entry = groups[kind]?.()[Number(group)];
       if (!entry) return;
       if (game !== undefined) entry.games[Number(game)].priority = event.target.value;
-      else if (field === "start" || field === "end") entry[field] = event.target.value;
+      else if (["start", "end", "from", "until"].includes(field)) entry[field] = event.target.value;
       else if (field === "day") {
         entry.days = event.target.checked ? [...new Set([...entry.days, day])] : entry.days.filter((value) => value !== day);
       } else return;

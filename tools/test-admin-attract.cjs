@@ -94,16 +94,17 @@ test("seat priorities round trip and are validated before saving", () => {
 test("time windows round trip, with days in week order", () => {
   const loaded = Attract.windowsFromSettings([
     { start: "22:00", end: "02:00", days: ["sat", "fri", "funday"], priorities: { tmnt: 2, aliens: 1 } },
-    { start: "09:00", end: "12:00", priorities: { simpsons: 1 } },
+    { start: "09:00", end: "12:00", from: null, until: "2027-01-02", priorities: { simpsons: 1 } },
     null,
   ]);
   assert.deepEqual(loaded, [
-    { start: "22:00", end: "02:00", days: ["fri", "sat"], games: [{ id: "aliens", priority: "1" }, { id: "tmnt", priority: "2" }] },
-    { start: "09:00", end: "12:00", days: [], games: [{ id: "simpsons", priority: "1" }] },
+    { start: "22:00", end: "02:00", days: ["fri", "sat"], from: "", until: "",
+      games: [{ id: "aliens", priority: "1" }, { id: "tmnt", priority: "2" }] },
+    { start: "09:00", end: "12:00", days: [], from: "", until: "2027-01-02", games: [{ id: "simpsons", priority: "1" }] },
   ]);
   assert.deepEqual(Attract.windowPayload(loaded), [
     { start: "22:00", end: "02:00", days: ["fri", "sat"], priorities: { aliens: 1, tmnt: 2 } },
-    { start: "09:00", end: "12:00", days: [], priorities: { simpsons: 1 } },
+    { start: "09:00", end: "12:00", days: [], until: "2027-01-02", priorities: { simpsons: 1 } },
   ]);
   assert.equal(Attract.windowPayload([]), null);
   assert.deepEqual(Attract.windowsFromSettings({ start: "09:00" }), []);
@@ -114,7 +115,7 @@ test("time windows round trip, with days in week order", () => {
 test("time windows are validated before saving", () => {
   const names = (id) => ({ tmnt: "TMNT" })[id] || id;
   const window = (changes) => ({ start: "09:00", end: "12:00", days: [], games: [{ id: "tmnt", priority: "1" }], ...changes });
-  assert.deepEqual(Attract.addWindow([]), [{ start: "", end: "", days: [], games: [] }]);
+  assert.deepEqual(Attract.addWindow([]), [{ start: "", end: "", days: [], from: "", until: "", games: [] }]);
   for (const changes of [{ start: "" }, { end: "" }, { start: "9:00" }, { end: "24:00" }]) {
     assert.throws(() => Attract.windowPayload([window(changes)], names), /Give window 1 a start and an end time/, JSON.stringify(changes));
   }
@@ -124,6 +125,20 @@ test("time windows are validated before saving", () => {
     /Priority for TMNT in window 1 must be 1 to 999\./);
   assert.throws(() => Attract.windowPayload([window({ games: [{ id: "tmnt", priority: "" }] })], names),
     /Give TMNT a priority in window 1, or remove it/);
+  for (const from of ["2026-02-29", "2026-04-31", "2026-13-01", "0000-01-01", "2026-1-01", "12/20/2026", "2026-12-20T09"]) {
+    assert.throws(() => Attract.windowPayload([window({ from })], names), /Window 1 dates must be real dates/, from);
+  }
+  assert.throws(() => Attract.windowPayload([window({ until: "2026-02-30" })], names), /Window 1 dates must be real dates/);
+  assert.throws(() => Attract.windowPayload([window({ from: "2026-12-20", until: "2026-12-19" })], names),
+    /Window 1's last date is before its first/);
+  for (const [from, until, expected] of [
+    ["2028-02-29", "2028-02-29", { from: "2028-02-29", until: "2028-02-29" }],
+    [" 2026-12-20 ", "", { from: "2026-12-20" }],
+    ["", "0099-12-31", { until: "0099-12-31" }],
+  ]) {
+    const { start, end, days, priorities, ...dates } = Attract.windowPayload([window({ from, until })], names)[0];
+    assert.deepEqual(dates, expected, `${from} to ${until}`);
+  }
   const payload = Attract.payload({ idle: "", slide: "", chooseGames: false, gameIds: [], windows: [window({ days: ["sun", "mon"] })] });
   assert.deepEqual(payload.time_priorities, [{ start: "09:00", end: "12:00", days: ["mon", "sun"], priorities: { tmnt: 1 } }]);
 });
@@ -236,7 +251,7 @@ test("the panel reports invalid input without saving, and shows server errors", 
 
 test("the panel builds, reorders and saves time windows", async () => {
   const saved = { time_priorities: [
-    { start: "22:00", end: "02:00", days: ["fri"], priorities: { simpsons: 3 } },
+    { start: "22:00", end: "02:00", days: ["fri"], from: "2026-12-20", priorities: { simpsons: 3 } },
     { start: "09:00", end: "12:00", days: [], priorities: { tmnt: 1 } },
   ] };
   const { binding, form, parts, calls } = mountPanel([{ idle_seconds: null, slide_seconds: null, game_ids: null }, saved]);
@@ -257,6 +272,7 @@ test("the panel builds, reorders and saves time windows", async () => {
     addGame.parentElement = { querySelector: () => ({ value: game }) };
     await click(addGame);
   }
+  await type(find(1, (node) => node.dataset?.field === "from"), "2026-12-20");
   const friday = find(1, (node) => node.dataset?.day === "fri");
   friday.checked = true;
   await fire(windows, "change", { target: friday });
