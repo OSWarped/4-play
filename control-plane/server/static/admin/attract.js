@@ -3,19 +3,20 @@
   // Mirrors the server's ranges; the server still validates every save.
   const IDLE = { min: 5, max: 3600 };
   const SLIDE = { min: 3, max: 300 };
+  const TRANSITION_MS = { min: 100, max: 3000, unit: "milliseconds" };
   const TRANSITIONS = ["rise", "fade", "cut"];
 
-  function seconds(text, label, { min, max }, allowOff) {
+  function seconds(text, label, { min, max, unit = "seconds" }, allowOff) {
     const value = String(text ?? "").trim();
     if (!value) return null;
     const number = /^\d+$/.test(value) ? Number(value) : NaN;
     if ((allowOff && number === 0) || (number >= min && number <= max)) return number;
     throw Error(allowOff
-      ? `${label} must be 0 (off) or ${min} to ${max} seconds.`
-      : `${label} must be ${min} to ${max} seconds.`);
+      ? `${label} must be 0 (off) or ${min} to ${max} ${unit}.`
+      : `${label} must be ${min} to ${max} ${unit}.`);
   }
 
-  function payload({ idle, slide, transition = "", chooseGames, gameIds }) {
+  function payload({ idle, slide, transition = "", transitionMs = "", chooseGames, gameIds }) {
     const game_ids = chooseGames ? [...gameIds] : null;
     if (game_ids && !game_ids.length) throw Error("Choose at least one game, or show every game.");
     return {
@@ -23,6 +24,7 @@
       slide_seconds: seconds(slide, "Slide time", SLIDE, false),
       // Blank, or anything unknown, keeps the server setting.
       transition: TRANSITIONS.includes(transition) ? transition : null,
+      transition_ms: seconds(transitionMs, "Transition length", TRANSITION_MS, false),
       game_ids,
     };
   }
@@ -41,6 +43,7 @@
     const idle = form.querySelector("#attract-idle");
     const slide = form.querySelector("#attract-slide");
     const transition = form.querySelector("#attract-transition");
+    const transitionMs = form.querySelector("#attract-transition-ms");
     const choose = form.querySelector("#attract-choose-games");
     const picker = form.querySelector("#attract-game-picker");
     const list = form.querySelector("#attract-games");
@@ -89,6 +92,7 @@
       idle.value = settings.idle_seconds ?? "";
       slide.value = settings.slide_seconds ?? "";
       transition.value = TRANSITIONS.includes(settings.transition) ? settings.transition : "";
+      transitionMs.value = settings.transition_ms ?? "";
       chosen = Array.isArray(settings.game_ids) ? [...settings.game_ids] : [];
       choose.checked = chosen.length > 0;
       dirty = false;
@@ -132,7 +136,7 @@
       let body;
       try {
         body = payload({
-          idle: idle.value, slide: slide.value, transition: transition.value,
+          idle: idle.value, slide: slide.value, transition: transition.value, transitionMs: transitionMs.value,
           chooseGames: choose.checked, gameIds: chosen,
         });
       } catch (error) {

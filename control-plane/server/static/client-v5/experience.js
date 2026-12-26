@@ -98,14 +98,20 @@
   const serverSlide = wholeSeconds(Number.parseInt(body.dataset.attractSlideSeconds ?? "", 10), 1) ?? 10;
   const transitionName = value => ["rise", "fade", "cut"].includes(value) ? value : null;
   const serverTransition = transitionName(body.dataset.attractTransition) ?? "rise";
+  // null keeps each style's own length from the stylesheet.
+  const transitionLength = value => Number.isInteger(value) && value >= 100 && value <= 3000 ? value : null;
+  const serverTransitionMs = transitionLength(Number.parseInt(body.dataset.attractTransitionMs ?? "", 10));
   let idleMs = preview ? 1500 : serverIdle * 1000;
   let slideMs = serverSlide * 1000;
   let transition = serverTransition;
+  let transitionMs = serverTransitionMs;
   let gameOrder = null;
-  // The stylesheet reads these: the transition style, and how long the progress bar fills.
+  // The stylesheet reads these: the transition style and length, and how long the progress bar fills.
   function styleAttract() {
     attract.dataset.transition = transition;
     attract.style.setProperty("--v5-slide-duration", `${slideMs}ms`);
+    if (transitionMs) attract.style.setProperty("--v5-transition-duration", `${transitionMs}ms`);
+    else attract.style.removeProperty("--v5-transition-duration");
   }
   styleAttract();
 
@@ -170,6 +176,7 @@
     const idleChanged = nextIdle !== idleMs, slideChanged = nextSlide !== slideMs;
     idleMs = nextIdle; slideMs = nextSlide;
     transition = transitionName(settings?.transition) ?? serverTransition;
+    transitionMs = transitionLength(settings?.transition_ms) ?? serverTransitionMs;
     styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }
