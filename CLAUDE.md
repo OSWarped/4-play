@@ -1,7 +1,7 @@
 # Claude project guide
 
 Start with [docs/HANDOFF.md](docs/HANDOFF.md). It is the current-state index,
-lists the in-progress branches and their validation status, and gives a safe
+lists recently merged work and what it still needs validated, and gives a safe
 continuation order. Do not assume the working tree is clean or discard changes
 you did not make.
 

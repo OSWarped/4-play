@@ -42,9 +42,12 @@ These are Product MVP requirements and are not required for the Phase 1A remote-
 
 Current evidence: seats list startable games and active sessions with occupied
 and open slots and preview status (Phase 2). Attract mode exists only in the
-experimental browser Client V5, after a fixed 45-second idle period, and input
-exits it. The idle period is not configurable, and native seats have no attract
-mode.
+browser Client V5, and input exits it. The idle period is configurable: it
+defaults to 45 seconds, and `FOURPLAY_ATTRACT_IDLE_SECONDS` sets it (0 turns
+attract mode off, otherwise 5 to 3600 seconds). Slide time, transition and
+slide order have their own settings, and the Admin console can override all of
+them, choose which games show, and set their priority per game, per seat, by
+time of day and by date. Native seats have no attract mode.
 
 ### Starting sessions
 
@@ -75,7 +78,8 @@ when the session or media path ends unexpectedly. Slots now carry editable
 labels, positions, characters, and artwork from game metadata. Whether a slot
 position has gameplay meaning is not modeled; every slot behaves as generic
 (see [player slots](../design/PLAYER-SLOTS.md)). The reconnect grace period
-is the grant lifetime, a fixed 300 seconds; it is not yet configurable.
+is configurable: it defaults to the 300-second grant lifetime, and
+`FOURPLAY_RECONNECT_GRACE_SECONDS` sets it (1 to 3600 seconds).
 
 ### Input
 

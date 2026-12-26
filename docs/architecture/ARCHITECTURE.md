@@ -187,12 +187,13 @@ Status: two seat families exist.
   return to browsing on stop or terminal state.
 - Browser seats (embedded `/client` and Client V2 to V5): the same flows over
   WebRTC, with keyboard, gamepad, and touch input over the data channel,
-  enrolled per LAN network or by WAN tester invitation. Client V4 is the
-  stable browser client; Client V5 is the mobile-controls experiment.
+  enrolled per LAN network or by WAN tester invitation. Client V5 is the
+  latest browser client and the one the public edge opens at its root;
+  Client V4 is still served.
 
 Player slots, join, spectating, reconnect grace, and preview cards are
-implemented (Phase 2). Client V5 adds an idle attract mode; the native seats
-have none.
+implemented (Phase 2). Client V5 adds an idle attract mode, configured by
+server settings and the Admin console; the native seats have none.
 
 ### Operator client
 
