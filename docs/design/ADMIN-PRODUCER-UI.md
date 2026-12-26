@@ -26,6 +26,10 @@ These can come later once the admin/producer workflow is proven.
 
 ## Primary surfaces
 
+This is the target layout. The implemented console groups the built parts into
+five views; see *Current console*. Events and most of Production and
+Diagnostics are not built.
+
 ```text
 Dashboard
   ├─ Site health
@@ -70,45 +74,38 @@ Diagnostics
   └─ Export support bundle
 ```
 
-## Admin/Producer v0
+## Current console
 
-The first checked-in Admin/Producer UI is intentionally small and dependency
-free. The control plane serves embedded static assets at:
+The Admin/Producer UI is dependency free. The control plane serves its embedded
+static assets at:
 
 ```text
 /admin
 ```
 
-The v0 console:
+The **Connect** dialog tests the bearer token before saving it in local
+storage; today that is the seat API token (see [SECURITY](../../SECURITY.md)).
+The producer/OBS destination IP is also kept in local storage. Navigation is
+split into five views, each addressable by URL hash (for example
+`/admin#library`):
 
-- accepts a bearer token in the browser and stores it in local storage;
-- accepts a producer/OBS destination IP and stores it in local storage;
-- shows control-plane health;
-- lists runtime hosts;
-- lists active sessions and player-slot state;
-- lists visible games and basic metadata;
-- edits visible game metadata for library presentation and runtime player count;
-- edits per-player slot metadata for future seat-selection and overlay use;
-- uploads artwork/media assets under the configured asset root;
-- previews configured game artwork/media in the catalog and metadata editor;
-- includes a production panel for selected sessions;
-- creates production spectator grants for selected sessions;
-- releases production spectator grants when the producer is done with a feed;
-- prints receiver URLs and ffplay commands for OBS/producer machines;
-- opens a clean production capture helper page for OBS setup/overlay use;
-- requests active session shutdown with a confirmation prompt;
-- stores local producer notes for selected sessions;
-- persists producer notes on the control plane when the session exists;
-- copies a JSON production/session summary for selected sessions;
-- summarizes session diagnostics for active, stopping, failed, and stale sessions;
-- requests stop for stale non-terminal sessions from diagnostics;
-- requests a graceful stale-session cleanup and reports structured results;
-- shows copyable Phase 3 operations commands for cleanup, smoke, diagnostics,
-  soak monitoring, and acceptance artifacts;
-- shows a raw API snapshot for diagnostics.
+| View | Contents |
+|---|---|
+| **Overview** | health, runtime-host, active-session, and game counts; WebRTC readiness; live sessions |
+| **Sessions** | active sessions and player-slot state; a details and production panel; session diagnostics |
+| **Library** | game grid with a filter; **Add game** import; a game details dialog for metadata, artwork, TheGamesDB, and deletion |
+| **Access** (User access) | tester invitations: create, list, and revoke |
+| **System** | runtime hosts; the copyable operations runbook; a recent API snapshot |
 
-The v0 console gates disruptive controls behind confirmation prompts. Production
-spectator grants remain non-disruptive because they do not reserve player slots.
+The Sessions details and production panel creates and releases production
+spectator grants, prints receiver URLs and ffplay commands for OBS or producer
+machines, opens the clean capture helper, keeps producer notes, copies a JSON
+session summary, and stops the session after confirmation. Its diagnostics
+summarize active, stopping, failed, and stale sessions and can request stop or
+graceful stale cleanup.
+
+Disruptive controls are gated behind confirmation. Production spectator grants
+remain non-disruptive because they do not reserve player slots.
 
 ## Outstanding Admin/Producer backlog
 
@@ -138,9 +135,11 @@ these features remain before calling it a complete production module:
 5. **Catalog and media management**
    - drag/drop asset upload;
    - bulk metadata import/export from the browser;
-   - ROM validation/import status;
    - hide/show games;
    - preferred ROM variant/region management.
+
+   Audited ROM import and safe game deletion are implemented; see *Game
+   import* and *Game deletion*.
 6. **Production and OBS polish**
    - stream-safe overlay templates;
    - player labels, match names, round labels, and score fields;
@@ -148,14 +147,12 @@ these features remain before calling it a complete production module:
    - copy/open OBS-oriented URLs per feed;
    - clean capture surfaces tied to event/match records.
 
-These items are intentionally separate from the player client UI. The player
-client can start now while Admin/Producer bookkeeping and operations continue in
-parallel.
+These items are intentionally separate from the player client UI.
 
 ## Game metadata workflow
 
-The Admin/Producer v0 console exposes a first-pass metadata editor from the
-catalog grid. Selecting **Edit metadata** on a game opens a form for:
+Selecting a game card in the Library view opens a game details dialog with a
+metadata form for:
 
 - sort title;
 - genre;
@@ -168,6 +165,10 @@ catalog grid. Selecting **Edit metadata** on a game opens a form for:
 - optional per-player slot labels, positions, character names, and artwork paths.
 - direct upload of artwork/media files to a relative asset path.
 - media previews for screenshot, artwork, marquee, and logo paths.
+- an optional TheGamesDB search and reviewed import (see below).
+- a **Delete game** entry point (see *Game deletion*).
+
+Closing the dialog with unsaved changes asks for confirmation.
 
 Saving uses the existing catalog metadata endpoint:
 
@@ -181,8 +182,8 @@ Asset uploads use the protected asset endpoint:
 PUT /api/v1/assets/{relative_asset_path}
 ```
 
-The upload body is the raw file bytes. The path must be relative and cannot
-contain traversal. After upload, the Admin/Producer UI applies the uploaded path
+The upload body is the raw file bytes, up to 10 MiB. The path must be relative
+and cannot contain traversal. After upload, the Admin/Producer UI applies the uploaded path
 to the selected metadata field; the operator then saves metadata to keep the
 reference.
 Before upload, the UI checks whether the target asset path already exists. If
@@ -195,6 +196,32 @@ token and rendered as browser-local blob URLs. This keeps the asset API
 authenticated while still allowing previews inside image elements.
 If the metadata path exists but the file has not been uploaded yet, the UI
 shows a deliberate missing-media placeholder instead of a broken image.
+
+## Game import
+
+**Add game** opens a three-step dialog. **Inspect** takes a MAME game name and
+plans the files it needs, including BIOS, CHD, and sample dependencies.
+**Upload & audit** uploads only the matching selected files, in chunks, and
+audits them with MAME. **Install** publishes the audited game, and **Discard**
+abandons the staged job without removing installed files. Imports run through
+`/api/v1/admin/game-imports` and a co-located worker that is off unless
+`FOURPLAY_GAME_IMPORT_ENABLED=1` is set. The browser never supplies executable
+or root paths. See [the import record](../testing/ADMIN-GAME-IMPORT.md).
+
+## Game deletion
+
+**Delete game** first fetches a deletion plan
+(`GET /api/v1/admin/games/{game_id}/deletion`), then deletes with
+`DELETE` on the same path. The operator must type the exact game ID. Deletion
+is refused for a game not installed on the import-managed runtime host, and
+for a game with any active session.
+
+## User access
+
+The Access view issues revocable tester invitations through
+`/api/v1/admin/tester-invitations`. Each has a label, a lifetime from 24 hours
+to one year or no expiry, and a limit of one to eight browser enrollments. The
+invitation code is shown once and stored only as a hash.
 
 ## Production spectator feed
 
@@ -217,17 +244,17 @@ session identity, setup instructions, and future stream overlays.
 
 ### Validated OBS workflow
 
-On 2026-10-09, the Admin/Producer v0 console successfully created a production
+On 2026-10-09, the then-current Admin/Producer console successfully created a production
 spectator grant for an active `tmnt2` session. OBS on the Windows producer
 machine consumed the generated UDP MPEG-TS URL as a Media Source and displayed
 the live gameplay feed.
 
-Validated operator flow:
+Validated operator flow (view names updated for the current console):
 
 1. Open `/admin`.
-2. Enter the bearer token.
+2. Connect with the bearer token.
 3. Enter the producer/OBS machine IP.
-4. Select an active session.
+4. Open **Sessions** and select an active session.
 5. Click **Create production spectator feed**.
 6. Copy the generated `udp://0.0.0.0:<port>?fifo_size=1000000&overrun_nonfatal=1`
    URL into an OBS Media Source with **Local File** unchecked.
@@ -288,7 +315,7 @@ should be explicit:
 
 ## Session stop workflow
 
-The Admin/Producer v0 console exposes a **Stop session** action in the
+The console exposes a **Stop session** action in the Sessions details and
 production panel for a selected active session. The action uses the existing
 control-plane endpoint:
 
@@ -350,7 +377,7 @@ orderly emulator, encoder, virtual-controller, and temporary-resource cleanup.
 
 ## Phase 3 operations runbook
 
-The console includes a copyable Phase 3 runbook panel for the commands that are
+The System view includes a copyable Phase 3 runbook for the commands that are
 still intentionally executed over SSH:
 
 - cleanup with smoke;
