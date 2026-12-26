@@ -65,6 +65,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         env::var(WEBRTC_TEST_PATTERN_PUBLISHER_ENVIRONMENT_VARIABLE).ok();
     let webrtc_session_publisher_url_template =
         env::var(WEBRTC_SESSION_PUBLISHER_ENVIRONMENT_VARIABLE).ok();
+    let session_reconcile = session_reconcile_config()?;
     let listener = TcpListener::bind(bind_address).await?;
     let app = control_plane_server::app_with_database_tokens_ports_assets_preview_and_webrtc(
         &database_path,
@@ -76,6 +77,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Duration::from_millis(preview_stale_ms),
         webrtc_test_pattern_publisher_url.clone(),
         webrtc_session_publisher_url_template.clone(),
+        Some(session_reconcile),
     )
     .await?;
     let app = control_plane_server::with_thegamesdb(
@@ -225,4 +227,30 @@ async fn shutdown_signal() {
         () = ctrl_c => {},
         () = terminate => {},
     }
+}
+
+fn session_reconcile_config() -> Result<control_plane_server::SessionReconcileConfig, Box<dyn Error>>
+{
+    let defaults = control_plane_server::SessionReconcileConfig::default();
+    let seconds = |name: &str, default: Duration| -> Result<Duration, Box<dyn Error>> {
+        let value = match env::var(name) {
+            Ok(value) => value.parse::<u64>()?,
+            Err(_) => default.as_secs(),
+        };
+        if value == 0 {
+            return Err(format!("{name} must be greater than zero").into());
+        }
+        Ok(Duration::from_secs(value))
+    };
+    Ok(control_plane_server::SessionReconcileConfig {
+        interval: seconds("FOURPLAY_SESSION_RECONCILE_SECONDS", defaults.interval)?,
+        transition_timeout: seconds(
+            "FOURPLAY_SESSION_TRANSITION_TIMEOUT_SECONDS",
+            defaults.transition_timeout,
+        )?,
+        stopping_timeout: seconds(
+            "FOURPLAY_SESSION_STOPPING_TIMEOUT_SECONDS",
+            defaults.stopping_timeout,
+        )?,
+    })
 }
