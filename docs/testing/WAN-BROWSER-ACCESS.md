@@ -5,6 +5,12 @@ must remain on the staging 503 site.** Invitations, proxy trust, resource limits
 and an experimental WAN ICE profile are implemented; TURN installation, real
 relay integration, and external acceptance are still required before activation.
 
+Later (2026-12-24): the patched relay is installed and commissioned host-only
+with application credentials (sections below, through 2026-10-19). Enrollment,
+token rotation, and the local edge check followed on 2026-10-21; see
+[the WAN tester rollout status](../operations/WAN-TESTER-ROLLOUT.md#status).
+External (internet) acceptance is still not recorded.
+
 ## Admission and trusted edge
 
 Set all three variables together only during the later operator setup:

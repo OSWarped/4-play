@@ -60,6 +60,8 @@ The agent republishes its authoritative allowlist whenever it registers.
 
 ## Next step
 
+Later: done in Phase 1C; see [the Phase 1C validation record](PHASE-1C-VALIDATION.md).
+
 Create durable sessions by selecting an online runtime profile, allocating
 non-conflicting media/input ports, issuing a time-limited connection grant, and
 recording canonical lifecycle transitions.

@@ -3,6 +3,11 @@
 This runbook validates the browser-native media path without changing the
 working UDP MPEG-TS/FFplay gameplay path.
 
+Later: the spike's planned raw MAME pipeline now exists as the per-session
+publisher enabled by `FOURPLAY_WEBRTC_SESSION_PUBLISHERS=1`; see
+[the validation record](WEBRTC-BROWSER-MEDIA-VALIDATION.md). This runbook
+remains for the generated test pattern.
+
 The first spike uses:
 
 ```text

@@ -32,6 +32,9 @@ edit to use the new automatic path.
   a useful non-loopback browser TCP address through this mechanism; explicit
   proxy trust configuration is future work. Do not enable unconditional trust of
   `X-Forwarded-For` or expose publishers publicly to bypass this restriction.
+  *Later:* the WAN edge trusts only the local nginx proxy that presents the
+  private edge key and replaces client-IP headers; see
+  [browser access](WAN-BROWSER-ACCESS.md). LAN behavior is unchanged.
 - Remote runtime hosts need an explicit signaling-proxy trust design rather than
   accepting the private header from every network caller.
 - NAT may change the observed address or port and requires ICE/STUN/TURN support
@@ -102,3 +105,5 @@ while someone is playing. No environment/firewall edits are made by this update.
 
 No claim of cross-subnet success should be recorded until real playback and input
 are observed on that PC, including simultaneous access from the original PC.
+
+*Later:* on 2026-10-14 the owner accepted joining-player and spectator playback from `192.168.0.186` across the routed LAN; see [bounded UDP validation](WEBRTC-BOUNDED-UDP.md#reference-network-acceptance). That accepts the tested topology only.

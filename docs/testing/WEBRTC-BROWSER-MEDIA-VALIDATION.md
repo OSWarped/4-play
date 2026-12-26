@@ -163,6 +163,12 @@ The production-shaped signaling path is viable for generated WebRTC media.
 The next work is runtime-host-owned publisher lifecycle and then feeding real
 session-runtime media into the WebRTC publisher.
 
+Later: both landed on 2026-10-12. The runtime host supervises a per-session
+raw-FIFO publisher (`tools/webrtc-gst-raw-session-publisher.py`); see
+[raw publisher recovery](WEBRTC-RAW-PUBLISHER-RECOVERY.md) and
+[browser input](WEBRTC-BROWSER-INPUT.md). UDP/FFplay remains the native-seat
+path.
+
 ## Remaining spike checks
 
 - 5-10 minute latency/buffer stability observation.

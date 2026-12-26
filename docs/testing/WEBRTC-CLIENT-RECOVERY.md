@@ -61,3 +61,5 @@ client-only update. Refresh `/client` with Ctrl+F5 after restarting.
 
 Record real-play results before marking recovery or Escape manually accepted.
 Other PCs/subnets remain deferred, including the fixed browser-IP workaround.
+*Later:* on 2026-10-14 the owner accepted joining-player and spectator playback from `192.168.0.186` across the routed LAN; see [bounded UDP validation](WEBRTC-BOUNDED-UDP.md#reference-network-acceptance). That accepts the tested topology only. Per-request client addresses replaced the fixed browser-IP
+workaround, which remains only a manual fallback.
