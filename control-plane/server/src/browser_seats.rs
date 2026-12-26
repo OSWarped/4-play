@@ -33,7 +33,7 @@ struct Seats {
     networks: Vec<IpNet>,
     origins: Vec<String>,
     wan: Option<WanGate>,
-    attract_idle_seconds: u32,
+    attract: AttractTimings,
 }
 
 /// Environment variable for Client V5's attract-mode idle period, in seconds.
@@ -62,8 +62,65 @@ fn attract_idle_seconds(value: Option<&str>) -> Result<u32, String> {
     Ok(seconds)
 }
 
+/// Environment variable for how long each Client V5 attract slide shows, in seconds.
+pub const ATTRACT_SLIDE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_SLIDE_SECONDS";
+/// Seconds each attract slide shows when unset.
+pub const DEFAULT_ATTRACT_SLIDE_SECONDS: u32 = 10;
+const MIN_ATTRACT_SLIDE_SECONDS: u32 = 3;
+const MAX_ATTRACT_SLIDE_SECONDS: u32 = 5 * 60;
+
+/// Parses the slide rotation interval: unset keeps the default, otherwise whole
+/// seconds from 3 to 300 are accepted.
+fn attract_slide_seconds(value: Option<&str>) -> Result<u32, String> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_ATTRACT_SLIDE_SECONDS);
+    };
+    value
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|seconds| (MIN_ATTRACT_SLIDE_SECONDS..=MAX_ATTRACT_SLIDE_SECONDS).contains(seconds))
+        .ok_or_else(|| {
+            format!(
+                "{ATTRACT_SLIDE_ENVIRONMENT_VARIABLE} must be whole seconds from \
+                 {MIN_ATTRACT_SLIDE_SECONDS} to {MAX_ATTRACT_SLIDE_SECONDS}"
+            )
+        })
+}
+
+/// Client V5 attract-mode timings, validated once at startup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AttractTimings {
+    idle_seconds: u32,
+    slide_seconds: u32,
+}
+
+impl Default for AttractTimings {
+    fn default() -> Self {
+        Self {
+            idle_seconds: DEFAULT_ATTRACT_IDLE_SECONDS,
+            slide_seconds: DEFAULT_ATTRACT_SLIDE_SECONDS,
+        }
+    }
+}
+
+impl AttractTimings {
+    fn from_values(idle: Option<&str>, slide: Option<&str>) -> Result<Self, String> {
+        Ok(Self {
+            idle_seconds: attract_idle_seconds(idle)?,
+            slide_seconds: attract_slide_seconds(slide)?,
+        })
+    }
+
+    fn from_environment() -> Result<Self, String> {
+        let idle = std::env::var(ATTRACT_IDLE_ENVIRONMENT_VARIABLE).ok();
+        let slide = std::env::var(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE).ok();
+        Self::from_values(idle.as_deref(), slide.as_deref())
+    }
+}
+
 /// Empty settings disable automatic enrollment. No forwarded headers are trusted.
-/// Uses the default attract idle period.
+/// Uses the default attract timings.
 pub fn with_browser_seats(
     app: Router,
     secret: String,
@@ -76,7 +133,7 @@ pub fn with_browser_seats(
         networks,
         origins,
         None,
-        DEFAULT_ATTRACT_IDLE_SECONDS,
+        AttractTimings::default(),
     )
 }
 
@@ -89,16 +146,12 @@ pub async fn with_wan_browser_seats(
 ) -> Result<Router, String> {
     // Read here, beside the other browser-seat settings, so a bad value fails
     // startup with the same error path.
-    let attract_idle = attract_idle_seconds(
-        std::env::var(ATTRACT_IDLE_ENVIRONMENT_VARIABLE)
-            .ok()
-            .as_deref(),
-    )?;
+    let attract = AttractTimings::from_environment()?;
     let wan = match config {
         Some(config) => Some(WanGate::open(config).await?),
         None => None,
     };
-    browser_router(app, secret, networks, origins, wan, attract_idle)
+    browser_router(app, secret, networks, origins, wan, attract)
 }
 
 fn browser_router(
@@ -107,7 +160,7 @@ fn browser_router(
     networks: &str,
     origins: &str,
     wan: Option<WanGate>,
-    attract_idle_seconds: u32,
+    attract: AttractTimings,
 ) -> Result<Router, String> {
     let networks = networks
         .split(',')
@@ -144,7 +197,7 @@ fn browser_router(
         networks,
         origins,
         wan,
-        attract_idle_seconds,
+        attract,
     };
     Ok(app.merge(
         Router::new()
@@ -349,8 +402,9 @@ async fn minimal_styles() -> Response {
 
 async fn floating_index(State(state): State<Seats>) -> Response {
     let generation = format!(
-        "data-client-skin=\"minimal\" data-client-generation=\"5\" data-attract-idle-seconds=\"{}\"",
-        state.attract_idle_seconds
+        "data-client-skin=\"minimal\" data-client-generation=\"5\" \
+         data-attract-idle-seconds=\"{}\" data-attract-slide-seconds=\"{}\"",
+        state.attract.idle_seconds, state.attract.slide_seconds
     );
     let html = minimal_html()
         .replace("data-client-skin=\"minimal\"", &generation)
@@ -1303,6 +1357,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn attract_slides_accept_default_and_bounded_seconds() {
+        assert_eq!(
+            attract_slide_seconds(None),
+            Ok(DEFAULT_ATTRACT_SLIDE_SECONDS)
+        );
+        assert_eq!(attract_slide_seconds(Some("3")), Ok(3));
+        assert_eq!(attract_slide_seconds(Some(" 25 ")), Ok(25));
+        assert_eq!(attract_slide_seconds(Some("300")), Ok(300));
+        for value in ["0", "2", "301", "-5", "7.5", "", "slow"] {
+            let error = attract_slide_seconds(Some(value)).unwrap_err();
+            assert!(
+                error.contains(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn attract_timings_report_whichever_setting_is_bad() {
+        assert_eq!(
+            AttractTimings::from_values(None, None),
+            Ok(AttractTimings::default())
+        );
+        assert_eq!(
+            AttractTimings::from_values(Some("0"), Some("20")),
+            Ok(AttractTimings {
+                idle_seconds: 0,
+                slide_seconds: 20,
+            })
+        );
+        let idle = AttractTimings::from_values(Some("2"), Some("20")).unwrap_err();
+        assert!(idle.contains(ATTRACT_IDLE_ENVIRONMENT_VARIABLE));
+        let slide = AttractTimings::from_values(Some("60"), Some("1")).unwrap_err();
+        assert!(slide.contains(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE));
+    }
+
     async fn v5_page(app: Router) -> String {
         let response = app
             .oneshot(
@@ -1324,26 +1415,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v5_page_carries_configured_attract_idle_period() {
+    async fn v5_page_carries_configured_attract_timings() {
         let inner = Router::new().route("/api/v1/{*path}", get(echo));
+        let timings = AttractTimings {
+            idle_seconds: 120,
+            slide_seconds: 25,
+        };
         let configured = browser_router(
             inner.clone(),
             SECRET.into(),
             "192.168.20.0/24",
             ORIGIN,
             None,
-            120,
+            timings,
         )
         .unwrap();
         let text = v5_page(configured).await;
-        assert!(text.contains("data-client-generation=\"5\" data-attract-idle-seconds=\"120\""));
+        assert!(text.contains(
+            "data-client-generation=\"5\" data-attract-idle-seconds=\"120\" \
+             data-attract-slide-seconds=\"25\""
+        ));
 
-        let disabled =
-            browser_router(inner, SECRET.into(), "192.168.20.0/24", ORIGIN, None, 0).unwrap();
+        let disabled = AttractTimings {
+            idle_seconds: 0,
+            ..AttractTimings::default()
+        };
+        let disabled = browser_router(
+            inner,
+            SECRET.into(),
+            "192.168.20.0/24",
+            ORIGIN,
+            None,
+            disabled,
+        )
+        .unwrap();
         assert!(
             v5_page(disabled)
                 .await
-                .contains("data-attract-idle-seconds=\"0\"")
+                .contains("data-attract-idle-seconds=\"0\" data-attract-slide-seconds=\"10\"")
         );
 
         // V4 shares the page template but has no attract mode.
@@ -1357,14 +1466,17 @@ mod tests {
             .await
             .unwrap();
         let v4 = to_bytes(v4.into_body(), 1024 * 1024).await.unwrap();
-        assert!(!String::from_utf8_lossy(&v4).contains("data-attract-idle-seconds"));
+        let v4 = String::from_utf8_lossy(&v4);
+        assert!(!v4.contains("data-attract-idle-seconds"));
+        assert!(!v4.contains("data-attract-slide-seconds"));
     }
 
     #[tokio::test]
-    async fn default_browser_seats_use_default_attract_idle_period() {
+    async fn default_browser_seats_use_default_attract_timings() {
         let text = v5_page(fixture()).await;
         assert!(text.contains(&format!(
-            "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\""
+            "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\" \
+             data-attract-slide-seconds=\"{DEFAULT_ATTRACT_SLIDE_SECONDS}\""
         )));
     }
 
@@ -1704,7 +1816,7 @@ mod tests {
             networks: vec![],
             origins: vec![],
             wan: None,
-            attract_idle_seconds: DEFAULT_ATTRACT_IDLE_SECONDS,
+            attract: AttractTimings::default(),
         };
         let id = Uuid::new_v4();
         let issued = state.issue(id, 100, true);

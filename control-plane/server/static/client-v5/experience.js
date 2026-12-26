@@ -94,6 +94,9 @@
   const configuredIdle = Number.parseInt(body.dataset.attractIdleSeconds ?? "", 10);
   const idleSeconds = Number.isInteger(configuredIdle) && configuredIdle >= 0 ? configuredIdle : 45;
   const idleMs = new URLSearchParams(location.search).get("attract") === "1" ? 1500 : idleSeconds * 1000;
+  // data-attract-slide-seconds comes from FOURPLAY_ATTRACT_SLIDE_SECONDS.
+  const configuredSlide = Number.parseInt(body.dataset.attractSlideSeconds ?? "", 10);
+  const slideMs = (Number.isInteger(configuredSlide) && configuredSlide > 0 ? configuredSlide : 10) * 1000;
 
   function slides() {
     return [...document.querySelectorAll("#games .game-cover")].map(card => {
@@ -132,7 +135,7 @@
   function enterAttract() {
     if (!canAttract() || visible) return;
     visible = true; slide = 0; attract.hidden = false; body.classList.add("v5-attracting");
-    renderSlide(); rotation = setInterval(renderSlide, 10000);
+    renderSlide(); rotation = setInterval(renderSlide, slideMs);
   }
   function exitAttract() {
     if (visible) {
