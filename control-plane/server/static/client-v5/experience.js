@@ -96,9 +96,18 @@
   const wholeSeconds = (value, minimum) => Number.isInteger(value) && value >= minimum ? value : null;
   const serverIdle = wholeSeconds(Number.parseInt(body.dataset.attractIdleSeconds ?? "", 10), 0) ?? 45;
   const serverSlide = wholeSeconds(Number.parseInt(body.dataset.attractSlideSeconds ?? "", 10), 1) ?? 10;
+  const transitionName = value => ["rise", "fade", "cut"].includes(value) ? value : null;
+  const serverTransition = transitionName(body.dataset.attractTransition) ?? "rise";
   let idleMs = preview ? 1500 : serverIdle * 1000;
   let slideMs = serverSlide * 1000;
+  let transition = serverTransition;
   let gameOrder = null;
+  // The stylesheet reads these: the transition style, and how long the progress bar fills.
+  function styleAttract() {
+    attract.dataset.transition = transition;
+    attract.style.setProperty("--v5-slide-duration", `${slideMs}ms`);
+  }
+  styleAttract();
 
   function slides() {
     let cards = [...document.querySelectorAll("#games .game-cover")];
@@ -160,6 +169,8 @@
     const nextSlide = slideSeconds * 1000;
     const idleChanged = nextIdle !== idleMs, slideChanged = nextSlide !== slideMs;
     idleMs = nextIdle; slideMs = nextSlide;
+    transition = transitionName(settings?.transition) ?? serverTransition;
+    styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }
     if (!visible && idleChanged) exitAttract();

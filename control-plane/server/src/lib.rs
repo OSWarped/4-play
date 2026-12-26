@@ -1117,7 +1117,8 @@ async fn update_session_notes(
 }
 
 /// Admin overrides for Client V5 attract mode. `None` keeps the server setting:
-/// `FOURPLAY_ATTRACT_IDLE_SECONDS`, `FOURPLAY_ATTRACT_SLIDE_SECONDS`, and every game.
+/// `FOURPLAY_ATTRACT_IDLE_SECONDS`, `FOURPLAY_ATTRACT_SLIDE_SECONDS`,
+/// `FOURPLAY_ATTRACT_TRANSITION`, and every game.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AttractSettings {
@@ -1125,6 +1126,9 @@ struct AttractSettings {
     idle_seconds: Option<u32>,
     #[serde(default)]
     slide_seconds: Option<u32>,
+    /// `rise`, `fade` or `cut`; settings saved before this field read as `None`.
+    #[serde(default)]
+    transition: Option<browser_seats::AttractTransition>,
     /// Games shown as slides, in this order; `None` shows the whole library.
     #[serde(default)]
     game_ids: Option<Vec<String>>,
@@ -1137,6 +1141,7 @@ fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -
     json!({
         "idle_seconds": settings.idle_seconds,
         "slide_seconds": settings.slide_seconds,
+        "transition": settings.transition,
         "game_ids": settings.game_ids,
         "updated_unix_ms": updated_unix_ms,
     })
@@ -5017,18 +5022,25 @@ mod tests {
             json!({
                 "idle_seconds": null,
                 "slide_seconds": null,
+                "transition": null,
                 "game_ids": null,
                 "updated_unix_ms": 0,
             })
         );
 
         register_host_and_catalog(&service).await;
-        let chosen = json!({ "idle_seconds": 0, "slide_seconds": 20, "game_ids": ["tmnt"] });
+        let chosen = json!({
+            "idle_seconds": 0,
+            "slide_seconds": 20,
+            "transition": "fade",
+            "game_ids": ["tmnt"],
+        });
         let (status, saved) =
             request_json(service, Method::PUT, "/api/v1/attract", Some(chosen)).await;
         assert_eq!(status, 200);
         assert_eq!(saved["idle_seconds"], 0);
         assert_eq!(saved["slide_seconds"], 20);
+        assert_eq!(saved["transition"], "fade");
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5045,6 +5057,7 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(cleared["idle_seconds"], Value::Null);
         assert_eq!(cleared["slide_seconds"], Value::Null);
+        assert_eq!(cleared["transition"], Value::Null);
         assert_eq!(cleared["game_ids"], Value::Null);
     }
 
@@ -5080,6 +5093,9 @@ mod tests {
             (json!({ "slide_seconds": "10" }), "invalid_attract_settings"),
             (json!({ "game_ids": "tmnt" }), "invalid_attract_settings"),
             (json!({ "rotation": 10 }), "invalid_attract_settings"),
+            (json!({ "transition": "wipe" }), "invalid_attract_settings"),
+            (json!({ "transition": "Fade" }), "invalid_attract_settings"),
+            (json!({ "transition": 1 }), "invalid_attract_settings"),
             (json!([]), "invalid_attract_settings"),
         ] {
             let (status, error) = request_json(
