@@ -1118,7 +1118,8 @@ async fn update_session_notes(
 
 /// Admin overrides for Client V5 attract mode. `None` keeps the server setting:
 /// `FOURPLAY_ATTRACT_IDLE_SECONDS`, `FOURPLAY_ATTRACT_SLIDE_SECONDS`,
-/// `FOURPLAY_ATTRACT_TRANSITION`, `FOURPLAY_ATTRACT_TRANSITION_MS`, and every game.
+/// `FOURPLAY_ATTRACT_TRANSITION`, `FOURPLAY_ATTRACT_TRANSITION_MS`,
+/// `FOURPLAY_ATTRACT_EASING`, and every game.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct AttractSettings {
@@ -1132,6 +1133,9 @@ struct AttractSettings {
     /// Transition length in milliseconds; also `None` in settings saved before it existed.
     #[serde(default)]
     transition_ms: Option<u32>,
+    /// A CSS easing keyword such as `ease-in-out`; `None` in older saved settings.
+    #[serde(default)]
+    easing: Option<browser_seats::AttractEasing>,
     /// Games shown as slides, in this order; `None` shows the whole library.
     #[serde(default)]
     game_ids: Option<Vec<String>>,
@@ -1146,6 +1150,7 @@ fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -
         "slide_seconds": settings.slide_seconds,
         "transition": settings.transition,
         "transition_ms": settings.transition_ms,
+        "easing": settings.easing,
         "game_ids": settings.game_ids,
         "updated_unix_ms": updated_unix_ms,
     })
@@ -5040,6 +5045,7 @@ mod tests {
                 "slide_seconds": null,
                 "transition": null,
                 "transition_ms": null,
+                "easing": null,
                 "game_ids": null,
                 "updated_unix_ms": 0,
             })
@@ -5051,6 +5057,7 @@ mod tests {
             "slide_seconds": 20,
             "transition": "fade",
             "transition_ms": 1200,
+            "easing": "ease-in-out",
             "game_ids": ["tmnt"],
         });
         let (status, saved) =
@@ -5060,6 +5067,7 @@ mod tests {
         assert_eq!(saved["slide_seconds"], 20);
         assert_eq!(saved["transition"], "fade");
         assert_eq!(saved["transition_ms"], 1200);
+        assert_eq!(saved["easing"], "ease-in-out");
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5078,6 +5086,7 @@ mod tests {
         assert_eq!(cleared["slide_seconds"], Value::Null);
         assert_eq!(cleared["transition"], Value::Null);
         assert_eq!(cleared["transition_ms"], Value::Null);
+        assert_eq!(cleared["easing"], Value::Null);
         assert_eq!(cleared["game_ids"], Value::Null);
     }
 
@@ -5125,6 +5134,12 @@ mod tests {
                 "invalid_attract_transition_ms",
             ),
             (json!({ "transition_ms": 1.5 }), "invalid_attract_settings"),
+            (json!({ "easing": "bounce" }), "invalid_attract_settings"),
+            (json!({ "easing": "ease_in" }), "invalid_attract_settings"),
+            (
+                json!({ "easing": "cubic-bezier(0, 0, 1, 1)" }),
+                "invalid_attract_settings",
+            ),
             (json!([]), "invalid_attract_settings"),
         ] {
             let (status, error) = request_json(

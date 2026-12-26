@@ -45,7 +45,7 @@
         <section class="card" id="attract-panel">
           <div class="section-heading"><div><p class="eyebrow">Client V5</p><h2>Attract mode</h2></div></div>
           <form id="attract-form" class="metadata-form attract-form">
-            <p class="muted">Leave a setting blank to use the server setting: 45 seconds, 10 seconds and Rise unless the env file changes them. An idle time of 0 turns attract mode off. A blank transition length keeps each style's own (420 ms for Rise, 700 ms for Fade); Cut ignores it.</p>
+            <p class="muted">Leave a setting blank to use the server setting: 45 seconds, 10 seconds and Rise unless the env file changes them. An idle time of 0 turns attract mode off. A blank transition length keeps each style's own (420 ms for Rise, 700 ms for Fade); Cut ignores both the length and the easing, which is Ease out unless the env file changes it.</p>
             <div class="metadata-grid">
               <label><span>Idle seconds before attract mode</span><input id="attract-idle" type="number" min="0" max="3600" step="1" inputmode="numeric" placeholder="Server setting" /></label>
               <label><span>Seconds per slide</span><input id="attract-slide" type="number" min="3" max="300" step="1" inputmode="numeric" placeholder="Server setting" /></label>
@@ -56,6 +56,14 @@
                 <option value="cut">Cut: change at once, no animation</option>
               </select></label>
               <label><span>Transition length (ms)</span><input id="attract-transition-ms" type="number" min="100" max="3000" step="1" inputmode="numeric" placeholder="Server setting" /></label>
+              <label><span>Transition easing</span><select id="attract-easing">
+                <option value="">Server setting</option>
+                <option value="ease-out">Ease out: fast start, gentle finish</option>
+                <option value="ease-in-out">Ease in and out: gentle start and finish</option>
+                <option value="ease-in">Ease in: gentle start, fast finish</option>
+                <option value="ease">Ease: quick middle, gentle finish</option>
+                <option value="linear">Linear: steady speed</option>
+              </select></label>
             </div>
             <label class="attract-choose"><input id="attract-choose-games" type="checkbox" /><span>Show only chosen games, in this order</span></label>
             <div id="attract-game-picker" hidden>

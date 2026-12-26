@@ -16,7 +16,7 @@ function card(id, live = false) {
 // Runs V5's attract timing code with a stub page. `steps` runs after the
 // initial idle timer is scheduled, with exitAttract, enterAttract,
 // applySettings and slides in scope; its value is returned as `result`.
-function runAttract({ seconds, slideSeconds, transition, transitionMs, search = "", cards = [card("game")], steps = "enterAttract()" }) {
+function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, search = "", cards = [card("game")], steps = "enterAttract()" }) {
   const timers = [];
   const intervals = [];
   const dataset = {};
@@ -24,6 +24,7 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, search = 
   if (slideSeconds !== undefined) dataset.attractSlideSeconds = slideSeconds;
   if (transition !== undefined) dataset.attractTransition = transition;
   if (transitionMs !== undefined) dataset.attractTransitionMs = transitionMs;
+  if (easing !== undefined) dataset.attractEasing = easing;
   const classList = { add() {}, remove() {}, contains: () => false };
   const properties = {};
   const attract = { hidden: true, classList, dataset: {}, style: {
@@ -51,7 +52,7 @@ const art = ${element}, title = ${element}, gameLogo = ${element}, meta = ${elem
 ${attractScheduling}
 exitAttract();
 ${steps}`, context);
-  return { timers, intervals, result, showing: !attract.hidden, transition: attract.dataset.transition, progress: properties["--v5-slide-duration"], transitionLength: properties["--v5-transition-duration"] };
+  return { timers, intervals, result, showing: !attract.hidden, transition: attract.dataset.transition, progress: properties["--v5-slide-duration"], transitionLength: properties["--v5-transition-duration"], easing: properties["--v5-transition-easing"] };
 }
 
 const scheduledIdle = options => runAttract(options).timers;
@@ -150,10 +151,19 @@ test("V5 transitions keep their own length unless the server or Admin sets one",
   assert.equal(runAttract({ steps: "applySettings({ transition_ms: 900 }); applySettings({})" }).transitionLength, undefined);
 });
 
+test("V5 transitions use the server easing, and Admin can replace it", () => {
+  assert.equal(runAttract({}).easing, "ease-out");
+  assert.equal(runAttract({ easing: "linear" }).easing, "linear");
+  assert.equal(runAttract({ easing: "cubic-bezier(0, 0, 1, 1)" }).easing, "ease-out");
+  assert.equal(runAttract({ easing: "linear", steps: "applySettings({ easing: 'ease-in-out' })" }).easing, "ease-in-out");
+  assert.equal(runAttract({ easing: "linear", steps: "applySettings({ easing: null })" }).easing, "linear");
+  assert.equal(runAttract({ easing: "ease-in", steps: "applySettings({ easing: 'steps(4)' })" }).easing, "ease-in");
+});
+
 test("the V5 stylesheet styles every transition and times the progress bar from the slide", () => {
   const css = fs.readFileSync(require.resolve("../control-plane/server/static/client-v5/styles.css"), "utf8");
-  assert.match(css, /\.v5-attract\.is-changing \.v5-attract-copy \{ animation: v5-copy-in var\(--v5-transition-duration, 420ms\)/);
-  assert.match(css, /\.v5-attract-art \{ animation: v5-fade-in var\(--v5-transition-duration, 700ms\)/);
+  assert.match(css, /\.v5-attract\.is-changing \.v5-attract-copy \{ animation: v5-copy-in var\(--v5-transition-duration, 420ms\) var\(--v5-transition-easing, ease-out\)/);
+  assert.match(css, /\.v5-attract-art \{ animation: v5-fade-in var\(--v5-transition-duration, 700ms\) var\(--v5-transition-easing, ease-out\)/);
   assert.match(css, /\.v5-attract\[data-transition="fade"\]\.is-changing \.v5-attract-art/);
   assert.match(css, /\.v5-attract\[data-transition="cut"\]\.is-changing \.v5-attract-copy \{ animation: none; \}/);
   assert.match(css, /\.v5-attract-progress \{ animation: v5-progress var\(--v5-slide-duration, 10s\)/);

@@ -142,6 +142,55 @@ fn attract_transition(value: Option<&str>) -> Result<AttractTransition, String> 
     }
 }
 
+/// Environment variable for the slide transition's easing curve.
+pub const ATTRACT_EASING_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_EASING";
+
+/// The CSS easing a rise or fade transition uses. A fixed set of standard
+/// keywords, so nothing free-form reaches the stylesheet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum AttractEasing {
+    Ease,
+    EaseIn,
+    /// Fast start, gentle finish: what both transitions used before this setting.
+    #[default]
+    EaseOut,
+    EaseInOut,
+    Linear,
+}
+
+impl AttractEasing {
+    pub(crate) const NAMES: &str = "ease, ease-in, ease-out, ease-in-out or linear";
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Ease => "ease",
+            Self::EaseIn => "ease-in",
+            Self::EaseOut => "ease-out",
+            Self::EaseInOut => "ease-in-out",
+            Self::Linear => "linear",
+        }
+    }
+}
+
+/// Parses the easing: unset keeps `ease-out`; names are case-insensitive.
+fn attract_easing(value: Option<&str>) -> Result<AttractEasing, String> {
+    let Some(value) = value else {
+        return Ok(AttractEasing::default());
+    };
+    match value.trim().to_ascii_lowercase().as_str() {
+        "ease" => Ok(AttractEasing::Ease),
+        "ease-in" => Ok(AttractEasing::EaseIn),
+        "ease-out" => Ok(AttractEasing::EaseOut),
+        "ease-in-out" => Ok(AttractEasing::EaseInOut),
+        "linear" => Ok(AttractEasing::Linear),
+        _ => Err(format!(
+            "{ATTRACT_EASING_ENVIRONMENT_VARIABLE} must be {}",
+            AttractEasing::NAMES
+        )),
+    }
+}
+
 /// Environment variable for how long a slide transition animates, in milliseconds.
 pub const ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_TRANSITION_MS";
 pub(crate) const MIN_ATTRACT_TRANSITION_MS: u32 = 100;
@@ -181,6 +230,7 @@ struct AttractConfig {
     transition: AttractTransition,
     /// `None` keeps the transition style's own length.
     transition_ms: Option<u32>,
+    easing: AttractEasing,
 }
 
 impl Default for AttractConfig {
@@ -190,36 +240,33 @@ impl Default for AttractConfig {
             slide_seconds: DEFAULT_ATTRACT_SLIDE_SECONDS,
             transition: AttractTransition::default(),
             transition_ms: None,
+            easing: AttractEasing::default(),
         }
     }
 }
 
 impl AttractConfig {
-    fn from_values(
-        idle: Option<&str>,
-        slide: Option<&str>,
-        transition: Option<&str>,
-        transition_ms: Option<&str>,
-    ) -> Result<Self, String> {
+    /// Reads each setting by its environment variable name through `lookup`.
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         Ok(Self {
-            idle_seconds: attract_idle_seconds(idle)?,
-            slide_seconds: attract_slide_seconds(slide)?,
-            transition: attract_transition(transition)?,
-            transition_ms: attract_transition_ms(transition_ms)?,
+            idle_seconds: attract_idle_seconds(
+                lookup(ATTRACT_IDLE_ENVIRONMENT_VARIABLE).as_deref(),
+            )?,
+            slide_seconds: attract_slide_seconds(
+                lookup(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE).as_deref(),
+            )?,
+            transition: attract_transition(
+                lookup(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE).as_deref(),
+            )?,
+            transition_ms: attract_transition_ms(
+                lookup(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE).as_deref(),
+            )?,
+            easing: attract_easing(lookup(ATTRACT_EASING_ENVIRONMENT_VARIABLE).as_deref())?,
         })
     }
 
     fn from_environment() -> Result<Self, String> {
-        let idle = std::env::var(ATTRACT_IDLE_ENVIRONMENT_VARIABLE).ok();
-        let slide = std::env::var(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE).ok();
-        let transition = std::env::var(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE).ok();
-        let transition_ms = std::env::var(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE).ok();
-        Self::from_values(
-            idle.as_deref(),
-            slide.as_deref(),
-            transition.as_deref(),
-            transition_ms.as_deref(),
-        )
+        Self::from_lookup(|name| std::env::var(name).ok())
     }
 }
 
@@ -508,7 +555,8 @@ async fn floating_index(State(state): State<Seats>) -> Response {
     let generation = format!(
         "data-client-skin=\"minimal\" data-client-generation=\"5\" \
          data-attract-idle-seconds=\"{}\" data-attract-slide-seconds=\"{}\" \
-         data-attract-transition=\"{}\" data-attract-transition-ms=\"{}\"",
+         data-attract-transition=\"{}\" data-attract-transition-ms=\"{}\" \
+         data-attract-easing=\"{}\"",
         state.attract.idle_seconds,
         state.attract.slide_seconds,
         state.attract.transition.as_str(),
@@ -516,7 +564,8 @@ async fn floating_index(State(state): State<Seats>) -> Response {
         state
             .attract
             .transition_ms
-            .map_or_else(String::new, |milliseconds| milliseconds.to_string())
+            .map_or_else(String::new, |milliseconds| milliseconds.to_string()),
+        state.attract.easing.as_str()
     );
     let html = minimal_html()
         .replace("data-client-skin=\"minimal\"", &generation)
@@ -1487,29 +1536,69 @@ mod tests {
         }
     }
 
+    fn attract_config(settings: &[(&str, &str)]) -> Result<AttractConfig, String> {
+        AttractConfig::from_lookup(|name| {
+            settings
+                .iter()
+                .find(|(variable, _)| *variable == name)
+                .map(|(_, value)| (*value).to_owned())
+        })
+    }
+
     #[test]
     fn attract_timings_report_whichever_setting_is_bad() {
+        assert_eq!(attract_config(&[]), Ok(AttractConfig::default()));
         assert_eq!(
-            AttractConfig::from_values(None, None, None, None),
-            Ok(AttractConfig::default())
-        );
-        assert_eq!(
-            AttractConfig::from_values(Some("0"), Some("20"), Some("fade"), Some("1500")),
+            attract_config(&[
+                (ATTRACT_IDLE_ENVIRONMENT_VARIABLE, "0"),
+                (ATTRACT_SLIDE_ENVIRONMENT_VARIABLE, "20"),
+                (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "fade"),
+                (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "1500"),
+                (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "linear"),
+            ]),
             Ok(AttractConfig {
                 idle_seconds: 0,
                 slide_seconds: 20,
                 transition: AttractTransition::Fade,
                 transition_ms: Some(1500),
+                easing: AttractEasing::Linear,
             })
         );
-        let idle = AttractConfig::from_values(Some("2"), Some("20"), None, None).unwrap_err();
-        assert!(idle.contains(ATTRACT_IDLE_ENVIRONMENT_VARIABLE));
-        let slide = AttractConfig::from_values(Some("60"), Some("1"), None, None).unwrap_err();
-        assert!(slide.contains(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE));
-        let transition = AttractConfig::from_values(None, None, Some("wipe"), None).unwrap_err();
-        assert!(transition.contains(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE));
-        let length = AttractConfig::from_values(None, None, None, Some("50")).unwrap_err();
-        assert!(length.contains(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE));
+        for (variable, bad) in [
+            (ATTRACT_IDLE_ENVIRONMENT_VARIABLE, "2"),
+            (ATTRACT_SLIDE_ENVIRONMENT_VARIABLE, "1"),
+            (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "wipe"),
+            (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "50"),
+            (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "bounce"),
+        ] {
+            let error = attract_config(&[(variable, bad)]).unwrap_err();
+            assert!(error.contains(variable), "{variable}");
+        }
+    }
+
+    #[test]
+    fn attract_easing_accepts_css_keywords_in_any_case() {
+        assert_eq!(attract_easing(None), Ok(AttractEasing::EaseOut));
+        for (value, easing) in [
+            ("ease", AttractEasing::Ease),
+            ("ease-in", AttractEasing::EaseIn),
+            ("ease-out", AttractEasing::EaseOut),
+            (" Ease-In-Out ", AttractEasing::EaseInOut),
+            ("LINEAR", AttractEasing::Linear),
+        ] {
+            assert_eq!(attract_easing(Some(value)), Ok(easing), "{value:?}");
+            assert_eq!(attract_easing(Some(easing.as_str())), Ok(easing));
+        }
+        for value in [
+            "",
+            "ease_out",
+            "cubic-bezier(0, 0, 1, 1)",
+            "steps(4)",
+            "bounce",
+        ] {
+            let error = attract_easing(Some(value)).unwrap_err();
+            assert!(error.contains("ease-in-out or linear"), "{value:?}");
+        }
     }
 
     #[test]
@@ -1570,6 +1659,7 @@ mod tests {
             slide_seconds: 25,
             transition: AttractTransition::Fade,
             transition_ms: Some(1200),
+            easing: AttractEasing::EaseInOut,
         };
         let configured = browser_router(
             inner.clone(),
@@ -1584,7 +1674,7 @@ mod tests {
         assert!(text.contains(
             "data-client-generation=\"5\" data-attract-idle-seconds=\"120\" \
              data-attract-slide-seconds=\"25\" data-attract-transition=\"fade\" \
-             data-attract-transition-ms=\"1200\""
+             data-attract-transition-ms=\"1200\" data-attract-easing=\"ease-in-out\""
         ));
 
         let disabled = AttractConfig {
@@ -1621,6 +1711,7 @@ mod tests {
         assert!(!v4.contains("data-attract-idle-seconds"));
         assert!(!v4.contains("data-attract-slide-seconds"));
         assert!(!v4.contains("data-attract-transition"));
+        assert!(!v4.contains("data-attract-easing"));
     }
 
     #[tokio::test]
@@ -1629,7 +1720,8 @@ mod tests {
         assert!(text.contains(&format!(
             "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\" \
              data-attract-slide-seconds=\"{DEFAULT_ATTRACT_SLIDE_SECONDS}\" \
-             data-attract-transition=\"rise\" data-attract-transition-ms=\"\""
+             data-attract-transition=\"rise\" data-attract-transition-ms=\"\" \
+             data-attract-easing=\"ease-out\""
         )));
     }
 
