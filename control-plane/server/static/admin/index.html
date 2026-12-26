@@ -64,13 +64,19 @@
                 <option value="ease">Ease: quick middle, gentle finish</option>
                 <option value="linear">Linear: steady speed</option>
               </select></label>
+              <label><span>Slide order</span><select id="attract-order">
+                <option value="">Server setting</option>
+                <option value="library">Library: library order, or the order chosen below</option>
+                <option value="alphabetical">Alphabetical: by sort title, or by name</option>
+                <option value="shuffle">Shuffle: a new random order each cycle</option>
+              </select></label>
             </div>
             <label class="attract-choose"><input id="attract-choose-games" type="checkbox" /><span>Show only chosen games, in this order</span></label>
             <div id="attract-game-picker" hidden>
               <ol id="attract-games" class="attract-games"></ol>
               <div class="attract-add"><label><span>Add a game</span><select id="attract-game-choice"></select></label><button id="attract-add-game" class="secondary" type="button">Add</button></div>
             </div>
-            <p class="muted">Games with a live session still show first. Otherwise every game in the library shows, in library order.</p>
+            <p class="muted">Games with a live session show first in every slide order. Without chosen games, every game in the library shows. The slide order is Library unless the env file changes it.</p>
             <div class="attract-actions"><button type="submit">Save attract settings</button><span id="attract-result" role="status" hidden></span></div>
           </form>
         </section>

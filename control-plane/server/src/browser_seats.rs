@@ -191,6 +191,50 @@ fn attract_easing(value: Option<&str>) -> Result<AttractEasing, String> {
     }
 }
 
+/// Environment variable for the order attract slides show in.
+pub const ATTRACT_ORDER_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_ORDER";
+
+/// The order attract slides show in. Games with a live session always come first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AttractOrder {
+    /// Library order, or the order Admin chose the games in.
+    #[default]
+    Library,
+    /// By sort title, or by name when a game has none.
+    Alphabetical,
+    /// A new random order each time attract mode starts and each cycle.
+    Shuffle,
+}
+
+impl AttractOrder {
+    pub(crate) const NAMES: &str = "library, alphabetical or shuffle";
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Library => "library",
+            Self::Alphabetical => "alphabetical",
+            Self::Shuffle => "shuffle",
+        }
+    }
+}
+
+/// Parses the slide order: unset keeps `library`; names are case-insensitive.
+fn attract_order(value: Option<&str>) -> Result<AttractOrder, String> {
+    let Some(value) = value else {
+        return Ok(AttractOrder::default());
+    };
+    match value.trim().to_ascii_lowercase().as_str() {
+        "library" => Ok(AttractOrder::Library),
+        "alphabetical" => Ok(AttractOrder::Alphabetical),
+        "shuffle" => Ok(AttractOrder::Shuffle),
+        _ => Err(format!(
+            "{ATTRACT_ORDER_ENVIRONMENT_VARIABLE} must be {}",
+            AttractOrder::NAMES
+        )),
+    }
+}
+
 /// Environment variable for how long a slide transition animates, in milliseconds.
 pub const ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_TRANSITION_MS";
 pub(crate) const MIN_ATTRACT_TRANSITION_MS: u32 = 100;
@@ -231,6 +275,7 @@ struct AttractConfig {
     /// `None` keeps the transition style's own length.
     transition_ms: Option<u32>,
     easing: AttractEasing,
+    order: AttractOrder,
 }
 
 impl Default for AttractConfig {
@@ -241,6 +286,7 @@ impl Default for AttractConfig {
             transition: AttractTransition::default(),
             transition_ms: None,
             easing: AttractEasing::default(),
+            order: AttractOrder::default(),
         }
     }
 }
@@ -262,6 +308,7 @@ impl AttractConfig {
                 lookup(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE).as_deref(),
             )?,
             easing: attract_easing(lookup(ATTRACT_EASING_ENVIRONMENT_VARIABLE).as_deref())?,
+            order: attract_order(lookup(ATTRACT_ORDER_ENVIRONMENT_VARIABLE).as_deref())?,
         })
     }
 
@@ -556,7 +603,7 @@ async fn floating_index(State(state): State<Seats>) -> Response {
         "data-client-skin=\"minimal\" data-client-generation=\"5\" \
          data-attract-idle-seconds=\"{}\" data-attract-slide-seconds=\"{}\" \
          data-attract-transition=\"{}\" data-attract-transition-ms=\"{}\" \
-         data-attract-easing=\"{}\"",
+         data-attract-easing=\"{}\" data-attract-order=\"{}\"",
         state.attract.idle_seconds,
         state.attract.slide_seconds,
         state.attract.transition.as_str(),
@@ -565,7 +612,8 @@ async fn floating_index(State(state): State<Seats>) -> Response {
             .attract
             .transition_ms
             .map_or_else(String::new, |milliseconds| milliseconds.to_string()),
-        state.attract.easing.as_str()
+        state.attract.easing.as_str(),
+        state.attract.order.as_str()
     );
     let html = minimal_html()
         .replace("data-client-skin=\"minimal\"", &generation)
@@ -1555,6 +1603,7 @@ mod tests {
                 (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "fade"),
                 (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "1500"),
                 (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "linear"),
+                (ATTRACT_ORDER_ENVIRONMENT_VARIABLE, "shuffle"),
             ]),
             Ok(AttractConfig {
                 idle_seconds: 0,
@@ -1562,6 +1611,7 @@ mod tests {
                 transition: AttractTransition::Fade,
                 transition_ms: Some(1500),
                 easing: AttractEasing::Linear,
+                order: AttractOrder::Shuffle,
             })
         );
         for (variable, bad) in [
@@ -1570,9 +1620,30 @@ mod tests {
             (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "wipe"),
             (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "50"),
             (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "bounce"),
+            (ATTRACT_ORDER_ENVIRONMENT_VARIABLE, "random"),
         ] {
             let error = attract_config(&[(variable, bad)]).unwrap_err();
             assert!(error.contains(variable), "{variable}");
+        }
+    }
+
+    #[test]
+    fn attract_order_accepts_known_names_in_any_case() {
+        assert_eq!(attract_order(None), Ok(AttractOrder::Library));
+        for (value, order) in [
+            ("library", AttractOrder::Library),
+            (" Alphabetical ", AttractOrder::Alphabetical),
+            ("SHUFFLE", AttractOrder::Shuffle),
+        ] {
+            assert_eq!(attract_order(Some(value)), Ok(order), "{value:?}");
+            assert_eq!(attract_order(Some(order.as_str())), Ok(order));
+        }
+        for value in ["", "random", "alpha", "chosen"] {
+            let error = attract_order(Some(value)).unwrap_err();
+            assert!(
+                error.contains("library, alphabetical or shuffle"),
+                "{value:?}"
+            );
         }
     }
 
@@ -1660,6 +1731,7 @@ mod tests {
             transition: AttractTransition::Fade,
             transition_ms: Some(1200),
             easing: AttractEasing::EaseInOut,
+            order: AttractOrder::Alphabetical,
         };
         let configured = browser_router(
             inner.clone(),
@@ -1674,7 +1746,8 @@ mod tests {
         assert!(text.contains(
             "data-client-generation=\"5\" data-attract-idle-seconds=\"120\" \
              data-attract-slide-seconds=\"25\" data-attract-transition=\"fade\" \
-             data-attract-transition-ms=\"1200\" data-attract-easing=\"ease-in-out\""
+             data-attract-transition-ms=\"1200\" data-attract-easing=\"ease-in-out\" \
+             data-attract-order=\"alphabetical\""
         ));
 
         let disabled = AttractConfig {
@@ -1712,6 +1785,7 @@ mod tests {
         assert!(!v4.contains("data-attract-slide-seconds"));
         assert!(!v4.contains("data-attract-transition"));
         assert!(!v4.contains("data-attract-easing"));
+        assert!(!v4.contains("data-attract-order"));
     }
 
     #[tokio::test]
@@ -1721,7 +1795,7 @@ mod tests {
             "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\" \
              data-attract-slide-seconds=\"{DEFAULT_ATTRACT_SLIDE_SECONDS}\" \
              data-attract-transition=\"rise\" data-attract-transition-ms=\"\" \
-             data-attract-easing=\"ease-out\""
+             data-attract-easing=\"ease-out\" data-attract-order=\"library\""
         )));
     }
 

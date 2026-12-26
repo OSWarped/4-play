@@ -104,11 +104,17 @@
   // Only these CSS keywords reach the stylesheet.
   const easingName = value => ["ease", "ease-in", "ease-out", "ease-in-out", "linear"].includes(value) ? value : null;
   const serverEasing = easingName(body.dataset.attractEasing) ?? "ease-out";
+  const orderName = value => ["library", "alphabetical", "shuffle"].includes(value) ? value : null;
+  const serverOrder = orderName(body.dataset.attractOrder) ?? "library";
   let idleMs = preview ? 1500 : serverIdle * 1000;
   let slideMs = serverSlide * 1000;
   let transition = serverTransition;
   let transitionMs = serverTransitionMs;
   let easing = serverEasing;
+  let order = serverOrder;
+  // Shuffle ranks last until attract mode is left or a cycle ends.
+  const shuffleRanks = new Map();
+  let lastSlideId = null;
   let gameOrder = null;
   // The stylesheet reads these: the transition style and length, and how long the progress bar fills.
   function styleAttract() {
@@ -126,22 +132,41 @@
       cards = cards.filter(card => gameOrder.has(card.dataset.gameId))
         .sort((a, b) => gameOrder.get(a.dataset.gameId) - gameOrder.get(b.dataset.gameId));
     }
-    return cards.map(card => {
+    const list = cards.map(card => {
       const game = games.get(card.dataset.gameId);
+      const name = card.querySelector(".cover-name")?.textContent?.trim() || "4-Play Arcade";
       return {
-        title: card.querySelector(".cover-name")?.textContent?.trim() || "4-Play Arcade",
+        id: card.dataset.gameId,
+        sortKey: game?.metadata?.sort_title?.trim() || name,
+        title: name,
         image: card.querySelector(".cover-art:not([hidden])")?.src || "",
         logo: card.querySelector(".v5-game-logo:not([hidden])")?.src || "",
         live: card.dataset.live === "true",
         description: game?.metadata?.description?.trim() || "",
       };
-    }).sort((a, b) => Number(b.live) - Number(a.live));
+    });
+    if (order === "alphabetical") {
+      list.sort((a, b) => a.sortKey.localeCompare(b.sortKey, undefined, { numeric: true, sensitivity: "base" }));
+    } else if (order === "shuffle") {
+      // Ranks are drawn in card order so a shuffle does not depend on how sort compares.
+      for (const value of list) if (!shuffleRanks.has(value.id)) shuffleRanks.set(value.id, Math.random());
+      list.sort((a, b) => shuffleRanks.get(a.id) - shuffleRanks.get(b.id));
+    }
+    // Live sessions come first in every order; sort is stable, so the rest keep theirs.
+    return list.sort((a, b) => Number(b.live) - Number(a.live));
   }
 
   function renderSlide() {
-    const available = slides();
+    let available = slides();
     if (!available.length) return exitAttract();
+    if (order === "shuffle" && slide > 0 && slide % available.length === 0) {
+      // A new cycle gets a new order, and never opens with the slide that just showed.
+      shuffleRanks.clear();
+      if (available.length > 1 && lastSlideId !== null) shuffleRanks.set(lastSlideId, 2);
+      available = slides();
+    }
     const value = available[slide++ % available.length];
+    lastSlideId = value.id;
     art.hidden = !value.image;
     if (value.image) art.src = value.image;
     title.textContent = value.title;
@@ -165,6 +190,7 @@
     renderSlide(); rotation = setInterval(renderSlide, slideMs);
   }
   function exitAttract() {
+    shuffleRanks.clear(); lastSlideId = null;
     if (visible) {
       visible = false; attract.hidden = true; body.classList.remove("v5-attracting"); clearInterval(rotation);
     }
@@ -183,6 +209,7 @@
     transition = transitionName(settings?.transition) ?? serverTransition;
     transitionMs = transitionLength(settings?.transition_ms) ?? serverTransitionMs;
     easing = easingName(settings?.easing) ?? serverEasing;
+    order = orderName(settings?.order) ?? serverOrder;
     styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }

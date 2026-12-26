@@ -6,6 +6,7 @@
   const TRANSITION_MS = { min: 100, max: 3000, unit: "milliseconds" };
   const TRANSITIONS = ["rise", "fade", "cut"];
   const EASINGS = ["ease", "ease-in", "ease-out", "ease-in-out", "linear"];
+  const ORDERS = ["library", "alphabetical", "shuffle"];
 
   function seconds(text, label, { min, max, unit = "seconds" }, allowOff) {
     const value = String(text ?? "").trim();
@@ -17,7 +18,7 @@
       : `${label} must be ${min} to ${max} ${unit}.`);
   }
 
-  function payload({ idle, slide, transition = "", transitionMs = "", easing = "", chooseGames, gameIds }) {
+  function payload({ idle, slide, transition = "", transitionMs = "", easing = "", order = "", chooseGames, gameIds }) {
     const game_ids = chooseGames ? [...gameIds] : null;
     if (game_ids && !game_ids.length) throw Error("Choose at least one game, or show every game.");
     return {
@@ -27,6 +28,7 @@
       transition: TRANSITIONS.includes(transition) ? transition : null,
       transition_ms: seconds(transitionMs, "Transition length", TRANSITION_MS, false),
       easing: EASINGS.includes(easing) ? easing : null,
+      order: ORDERS.includes(order) ? order : null,
       game_ids,
     };
   }
@@ -47,6 +49,7 @@
     const transition = form.querySelector("#attract-transition");
     const transitionMs = form.querySelector("#attract-transition-ms");
     const easing = form.querySelector("#attract-easing");
+    const order = form.querySelector("#attract-order");
     const choose = form.querySelector("#attract-choose-games");
     const picker = form.querySelector("#attract-game-picker");
     const list = form.querySelector("#attract-games");
@@ -97,6 +100,7 @@
       transition.value = TRANSITIONS.includes(settings.transition) ? settings.transition : "";
       transitionMs.value = settings.transition_ms ?? "";
       easing.value = EASINGS.includes(settings.easing) ? settings.easing : "";
+      order.value = ORDERS.includes(settings.order) ? settings.order : "";
       chosen = Array.isArray(settings.game_ids) ? [...settings.game_ids] : [];
       choose.checked = chosen.length > 0;
       dirty = false;
@@ -140,7 +144,7 @@
       let body;
       try {
         body = payload({
-          idle: idle.value, slide: slide.value, transition: transition.value, transitionMs: transitionMs.value, easing: easing.value,
+          idle: idle.value, slide: slide.value, transition: transition.value, transitionMs: transitionMs.value, easing: easing.value, order: order.value,
           chooseGames: choose.checked, gameIds: chosen,
         });
       } catch (error) {
