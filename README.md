@@ -112,8 +112,8 @@ http://<control-plane-host>:8080/client-v2 … /client-v5 browser seat variants
 The Admin console asks for the seat bearer token. Its Overview, Sessions,
 Library, Access, and System views cover health, runtime hosts, sessions and
 spectating, game metadata and artwork, ROM and metadata imports, and tester
-invitations. Client V4 is the stable browser client; V5 is a touch-first
-experiment awaiting validation on physical devices.
+invitations. Client V5 is the latest browser client, and the public site root
+opens it; V4 is still served. V5 still awaits validation on physical devices.
 
 The next milestone is Phase 3 closeout: final physical-table observations and a
 longer family/party run, plus Client V5 device validation.

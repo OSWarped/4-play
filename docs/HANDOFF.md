@@ -1,7 +1,7 @@
 # 4-Play engineering handoff
 
-Refreshed: 2026-12-24  
-Base: `main` at `1b9b99c` (Tune WebRTC sessions for constrained WAN links)
+Refreshed: 2026-12-26  
+Base: `main` at `4873a32` (Merge pull request #32 from OSWarped/agent-handoff-docs)
 
 This is the first document Claude should read. It describes the current
 working state, not just the last completed milestone. Verify it with
@@ -19,7 +19,8 @@ working state, not just the last completed milestone. Verify it with
   controllers, authenticated UDP input, previews, and cleanup;
 - shared-session player slots, reconnect leases, spectators, and session summaries;
 - browser-native WebRTC play, LAN/WAN browser enrollment, tester invitations,
-  several client UI generations, and experimental mobile Client V5 controls;
+  several client UI generations, and Client V5 with mobile controls and a
+  configurable attract mode;
 - native/terminal seat clients and Windows launchers;
 - an Admin/Producer UI for catalog metadata, artwork, imports, tester access,
   sessions, and system visibility;
@@ -30,24 +31,22 @@ Phase 1 (feasibility, isolation, orchestration) and Phase 2 (shared-session MVP)
 are accepted. Phase 3 reference-table closeout and Client V5 physical-device
 validation remain open.
 
-**All in-progress work is committed on five branches off `main`, pushed and
-awaiting pull requests** (no PR is open yet; the GitHub CLI was not available).
-The local checkout has no uncommitted code changes. Nothing here has been
-deployed or run on the Linux reference host.
+**All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
+requests #12 to #47; no pull request from that work is open. The GitHub CLI is
+installed on the Windows workstation. The Linux reference host (`blake-web`,
+`192.168.20.68`) runs the control plane built from `main` at `81753aa`, and the
+public site `https://arcade.blakemilam.com/` opens `/client-v5`. Several merged
+changes still need validation on the reference host or on physical devices;
+see below.
 
-## Open branches
+## Merged since 2026-12-24
 
-Each branch was tested alone on Windows. All five also merge cleanly together
-(verified in a throwaway merge; see [Validation](#validation)), so they can be
-merged in any order. Overlaps are in separate regions of the same files:
-`session-reconciliation` and `protected-wan-admin` both touch `main.rs`,
-`lib.rs`, and `4play.env.example`; `client-v5-touch-layout` and
-`protected-wan-admin` both touch the `browser_seats.rs` tests.
+Each item below is in `main`. "Remaining" is validation not yet done.
 
-### `session-reconciliation` (`46426d6`): needs Linux check
+### Session reconciliation (#28) and reconnect grace (#35)
 
 Sessions that nobody would stop (a vanished browser, a stuck launch, an
-unacknowledged stop) are now reconciled by the control plane itself. Policy and
+unacknowledged stop) are reconciled by the control plane itself. Policy and
 rationale: `docs/adr/ADR-0007-session-reconciliation-and-presence-leases.md`;
 lease table: `docs/design/PLAYER-SLOTS.md`.
 
@@ -55,7 +54,7 @@ lease table: `docs/design/PLAYER-SLOTS.md`.
   leave and periodic reconciliation. Unexpired reconnect grace counts as present.
 - Browser players get a 60-second presence lease, renewed on each WebRTC player
   offer and 20-second input-lease renewal (`renew_player_presence` in `lib.rs`).
-  A lapsed lease becomes `disconnected` with the 300-second grace. Native seats
+  A lapsed lease becomes `disconnected` with the reconnect grace. Native seats
   keep no lease.
 - Runs in-process every 30 s (`spawn_session_reconciler`). Stuck
   `requested/allocating/starting/ready` sessions stop after 120 s; unacknowledged
@@ -63,88 +62,113 @@ lease table: `docs/design/PLAYER-SLOTS.md`.
 - `PRAGMA user_version = 1` migration clears old, unenforced creator-slot leases.
 - Settings: `FOURPLAY_SESSION_RECONCILE_SECONDS`,
   `FOURPLAY_SESSION_TRANSITION_TIMEOUT_SECONDS` (keep above the host's
-  `FOURPLAY_STARTUP_MEDIA_TIMEOUT_SECONDS`), `FOURPLAY_SESSION_STOPPING_TIMEOUT_SECONDS`.
+  `FOURPLAY_STARTUP_MEDIA_TIMEOUT_SECONDS`), `FOURPLAY_SESSION_STOPPING_TIMEOUT_SECONDS`,
+  and `FOURPLAY_RECONNECT_GRACE_SECONDS` (1 to 3600 seconds, default 300, the
+  grant lifetime).
 
 Remaining: on the reference host, abandon a browser player mid-game and confirm
 the session reaches `stopped` and MAME/FFmpeg are reaped; soak a native seat.
 Follow-up: a native-seat control-plane presence heartbeat. Until then a native
 seat that vanishes without disconnecting keeps its game running.
 
-### `protected-wan-admin` (`154cd06`): security-sensitive, needs Linux and live edge
+### Protected WAN Admin (#23), V5 at the root (#34), testers to V5 (#36)
 
 Publishes the Admin console, and only the raw `/api/v1` routes it calls, at
 the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.md`.
 
 - `control-plane/server/src/remote_admin.rs`: edge-marked `/api/v1` requests
-  must present the new optional `FOURPLAY_ADMIN_API_TOKEN`; seat and
-  runtime-host tokens are refused there. Unset token means remote Admin is disabled.
+  must present the optional `FOURPLAY_ADMIN_API_TOKEN`; seat and runtime-host
+  tokens are refused there. Unset token means remote Admin is disabled.
 - `deploy/nginx/arcade-public.conf.example`: the `/admin` page keeps the
   server-level headers; the Admin API location repeats the full header set,
   because any `proxy_set_header` in a location discards inherited ones. It
-  allows 11m bodies and adds the TheGamesDB stage route.
-- `deploy/nginx/activate-protected-edge.py` accepts `main`'s current config,
-  the one before it, and the earlier unreleased Admin draft as upgrade sources.
-- `tools/test-wan-nginx.py` checks the header invariant and route allowlist
-  without nginx; the isolated nginx test (forged headers on every Admin route,
-  413 above 11m) needs Linux and **has not been run**.
+  allows 11m bodies, adds the TheGamesDB stage route, and redirects `/` to
+  `/client-v5`.
+- `deploy/nginx/activate-protected-edge.py` accepts earlier configs as upgrade
+  sources.
+- After an invitation is accepted, `client-v2/tester-access.js` opens
+  `/client-v5`; the WAN tester docs point at `/client-v5`.
+- `tools/test-wan-nginx.py`, including the isolated nginx test, passed on the
+  reference host on 2026-12-26; its throwaway nginx keeps request bodies in its
+  own temp folder so it runs without root.
 
-**Deploy order:** rebuild and restart the control plane first; then run
-`tools/test-wan-nginx.py`, `tools/check-local-wan-edge.py --run`, and
-`sudo python3 deploy/nginx/activate-protected-edge.py --apply`. The activation
-post-check rolls back if the running control plane still accepts the seat
-token through the edge. Then test remote Admin login, an artwork upload, and a
-game-import chunk over cellular.
+Live state, 2026-12-26: the live nginx site
+(`/etc/nginx/sites-available/4play-arcade-staging`) redirects `/` to
+`/client-v5`. That line was edited by hand to match the template; a copy of the
+file from before the edit is beside it as `4play-arcade-staging.pre-v5`. The
+public `/admin` page loads. Whether the rest of the live file matches the
+template, and whether `FOURPLAY_ADMIN_API_TOKEN` is set, were not checked.
 
-### `browser-back-navigation` (`4c748c2`): needs physical devices
+Remaining: `tools/check-local-wan-edge.py --run` on the reference host; remote
+Admin login, an artwork upload, and a game-import chunk over cellular.
+
+### Browser back navigation (#15)
 
 - `client/app.js`: browser back and mobile swipe-back leave the game (one
   history entry, consumed once); `pagehide` sends best-effort keepalive
   release/spectator-delete requests.
-- `tools/test-browser-media-lifecycle.cjs` no longer hangs: it now loads the
-  real history helpers, bounds a microtask-only wait loop that previously spun
-  forever, and covers the history behavior.
+- `tools/test-browser-media-lifecycle.cjs` loads the real history helpers and
+  covers the history behavior; it no longer hangs.
 
 Remaining: iOS Safari and Android Chrome back/swipe-back, background/foreground,
 rotation, input release, repeated enter/leave, and back/forward-cache restore
 (`pagehide` also fires there and may release the slot of a page that returns).
 
-### `client-v5-touch-layout` (`f04974d`): needs physical devices
+### Client V5 touch layout (#16)
 
 `client-v5/styles.css` fixes the joystick to an 8.5rem zone, puts system
 buttons in a three-column grid, and gives portrait controls their own row. The
 browser player's "Leave game" becomes "Back to games". `browser_seats.rs` asset
 tests pin the CSS. Remaining: phone sizes, safe areas, and both orientations.
-Keep Client V4 as the fallback until V5 is accepted.
+Client V4 stays served as the fallback.
 
-### `fix-admin-asset-upload-test` (`2bada44`): ready
+### Configurable attract mode (#17, #37 to #47)
 
-The test's fake form lacked `dataset`, which the upload code has written since
-`2a297f3`. Test-only change; it failed on `main`.
+Client V5's attract mode reads server settings from the page. Admin saves
+overrides through `/api/v1/attract` (the `attract_settings` table), and V5
+fetches them through the browser-seat proxy, `/client-v2/api/attract`, every
+60 s.
 
-### `agent-handoff-docs`
+- Settings: `FOURPLAY_ATTRACT_IDLE_SECONDS` (0 off, or 5 to 3600, default 45),
+  `FOURPLAY_ATTRACT_SLIDE_SECONDS`, `FOURPLAY_ATTRACT_TRANSITION`,
+  `FOURPLAY_ATTRACT_TRANSITION_MS`, `FOURPLAY_ATTRACT_EASING`, and
+  `FOURPLAY_ATTRACT_ORDER`.
+- Admin's Attract mode panel overrides those, chooses which games show, and
+  sets slide priorities: per game (game editor), per seat (named with
+  `?seat=<name>` in the seat URL), and in time windows with optional days and
+  dates, including dates that repeat every year. A seat's priority beats a time
+  window's, which beats the game's own.
 
-This file and `CLAUDE.md`.
+Remaining: the Admin Seat and Time priorities editors have only been exercised
+through the test fakes, not in a real browser.
+
+### Admin asset upload test (#20) and doc refreshes (#12 to #14, #18, #19, #21, #22, #24 to #27, #29 to #33)
+
+The asset upload test's fake form gained `dataset`; the test suite now passes in
+full. The doc refreshes brought the README, STATUS, ROADMAP, TODO, SECURITY,
+architecture, requirements, design, ADR, experiment, operations, and testing
+docs up to date.
 
 ## Validation
 
-Windows, 2026-12-24, on the combined merge of all five branches:
+Windows, 2026-12-26, on `main` at `4873a32`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p control-plane-server` | 113 + 2 pass, no warnings |
-| `node --test tools/test-*.cjs` | 89/89 pass, finishes in about a second |
-| `python tools/test-wan-nginx.py` | 3 static tests pass; isolated nginx test skipped (needs Linux nginx) |
-| `cargo fmt --all -- --check` | 5 pre-existing hunks remain in older code (`lib.rs` thumbnails, `store.rs` WAN streaming limit, `browser_seats.rs` asset test), plus drift in `runtime/host-agent` and `runtime/session-runtime`; left alone deliberately |
-
-On `main` alone: the Node suite hangs (`test-browser-media-lifecycle.cjs` with
-the then-uncommitted `app.js`) and `test-admin-asset-upload.cjs` fails; both are
-fixed on the branches above.
+| `cargo test -p control-plane-server` | 132 + 2 + 3 pass, no warnings |
+| `node --test tools/test-*.cjs` | 139/139 pass across 14 files, in about 4 seconds |
+| `python tools/test-wan-nginx.py` | static tests pass; isolated nginx test skipped (needs Linux nginx) |
+| `python tools/test-local-wan-edge.py` | pass; real disposable-nginx test skipped (needs Linux) |
+| `cargo fmt --all -- --check` | pre-existing hunks remain in older code (`lib.rs` thumbnails, `store.rs` WAN streaming limit, `browser_seats.rs` asset test), plus drift in `runtime/host-agent` and `runtime/session-runtime`; left alone deliberately |
 
 `cargo test --workspace` is expected to fail on Windows: `runtime/session-runtime`
 uses Unix-only APIs. Run the full workspace on Linux; do not weaken runtime
 behavior to make it compile on Windows.
 
-Not yet performed anywhere: Linux reference-host runs, isolated or live nginx,
+Done on the reference host, 2026-12-26: the control plane built from `main` and
+restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
+isolated nginx test passed. Not yet done there: `cargo test --workspace`,
+`tools/check-local-wan-edge.py --run`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
 
 Windows note: `git show <rev>:<path>` prints files with CRLF line endings on
@@ -194,8 +218,7 @@ longer assigned. Heartbeat loss moves sessions to `runtime_lost`.
   allocation, lifecycle, slots, grants, reconciliation, and metadata policy.
 - `control-plane/server/src/browser_seats.rs`: LAN/WAN browser enrollment,
   cookie identity, scoped proxy, and Client V2–V5 assets.
-- `control-plane/server/src/remote_admin.rs` (on `protected-wan-admin`): edge
-  Admin-token gate.
+- `control-plane/server/src/remote_admin.rs`: edge Admin-token gate.
 - `control-plane/server/src/{tester_access,wan_media,wan_testers,thegamesdb,game_imports}.rs`:
   bounded security-sensitive subsystems.
 - `control-plane/server/static/`: embedded Admin, browser clients, and WebRTC test UI.
@@ -226,31 +249,24 @@ When documentation conflicts, use this priority: current code and tests; dated
 accepted validation/operations record; accepted ADR; current TODO; architecture
 and requirements; status/README; early foundation documents.
 
-Known drift, not yet fixed:
-
-- `docs/architecture/ARCHITECTURE.md` still describes MPEG-TS over UDP as the
-  media path, calls allocation unimplemented, and lists the operator client as
-  not implemented.
-- `docs/TODO.md` (2026-10-31) says to add V5 to the WAN route once accepted, but
-  `/client-v5` is already served by the protected edge config.
-- `docs/STATUS.md` (2026-10-09) and the root README predate the browser, WAN,
-  and Admin work.
+Known drift, not yet fixed: none recorded as of 2026-12-26. The doc refreshes
+merged that day replaced the earlier list.
 
 ## Recommended continuation order
 
-1. Open the five pull requests and review them, `protected-wan-admin` most
-   carefully (security boundary).
-2. Merge `fix-admin-asset-upload-test`, then the others; rerun the
-   [Validation](#validation) commands on `main`.
-3. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
+1. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
    smoke tests, and the reconciliation abandonment check.
-4. Deploy the control plane with the remote-Admin gate, then the nginx
-   sequence above; set `FOURPLAY_ADMIN_API_TOKEN` only if remote Admin is wanted.
-5. Run the Client V5 and back-navigation checks on physical iOS and Android.
-6. Refresh `docs/STATUS.md`, `docs/architecture/ARCHITECTURE.md`, and
-   `docs/TODO.md`; keep Client V4 available until V5 is explicitly accepted.
-7. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
-8. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
+2. Bring the live nginx site back in line with
+   `deploy/nginx/arcade-public.conf.example` through
+   `deploy/nginx/activate-protected-edge.py`, after
+   `tools/check-local-wan-edge.py --run`; set `FOURPLAY_ADMIN_API_TOKEN` only if
+   remote Admin is wanted, then test remote Admin over cellular.
+3. Run the Client V5, attract mode and back-navigation checks on physical iOS
+   and Android, and try the Admin attract priorities editors in a real browser.
+4. Record V5 acceptance; keep Client V4 served until then.
+5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
+6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007), and add
+   `/client-v5` to `tools/check-local-wan-edge.py`.
 
 ## Known sharp edges
 

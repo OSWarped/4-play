@@ -30,13 +30,15 @@ removed, moved, or checked off as decisions are made.
 
 ### Client V5 rollout
 
-- [ ] Keep Client V4 available as the stable fallback during V5 testing.
+- [ ] Keep Client V4 available as the fallback during V5 testing.
 - [ ] Record V5 acceptance results and remaining usability issues.
-- [ ] Decide whether V5 should replace V4 as the preferred client.
-- [ ] Add the `/client-v5` routes to the edge acceptance checks
-  (`tools/test-wan-nginx.py`, `tools/check-local-wan-edge.py`). V5 was published
-  on the protected WAN route before acceptance (`8dd9ec5`), but no edge test
-  covers it yet.
+- [x] Decide whether V5 should replace V4 as the preferred client. On
+  2026-12-26 the public site root and the tester sign-in page were switched to
+  `/client-v5`; `/client-v4` is still served for older links.
+- [ ] Add the `/client-v5` routes to the edge acceptance checks.
+  `tools/test-wan-nginx.py` now checks that the root redirects to `/client-v5`
+  and that `/client-v5` is proxied; `tools/check-local-wan-edge.py` still
+  checks only `/client-v4`.
 
 ### Phase 3 closeout
 
