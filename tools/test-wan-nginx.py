@@ -94,6 +94,12 @@ class NginxTests(unittest.TestCase):
         for path in BLOCKED_API_PATHS:
             self.assertNotRegex(path, pattern)
 
+    def test_root_opens_the_latest_client(self):
+        config = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("location = / { return 302 /client-v5; }", config)
+        # The redirect target must itself be proxied, or the root would land on a 404.
+        self.assertIn("location = /client-v5 { proxy_pass http://127.0.0.1:8080; }", config)
+
     def test_live_isolated_tls_route_allowlist_and_edge_headers(self):
         nginx = shutil.which("nginx") or ("/usr/sbin/nginx" if Path("/usr/sbin/nginx").is_file() else None)
         openssl = shutil.which("openssl")
