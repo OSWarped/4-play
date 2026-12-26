@@ -140,6 +140,10 @@ pub struct GameMetadata {
     pub stream_height: Option<u32>,
     #[serde(default)]
     pub player_slots: Vec<GamePlayerSlotMetadata>,
+    /// Client V5 attract mode shows games with a priority first, lowest number
+    /// first (1..=999); games without one follow the configured slide order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attract_priority: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,6 +667,14 @@ mod tests {
     }
 
     #[test]
+    fn game_metadata_without_attract_priority_reads_and_writes_without_it() {
+        let metadata: GameMetadata = serde_json::from_str(r#"{"sort_title":"Aliens"}"#).unwrap();
+        assert_eq!(metadata.attract_priority, None);
+        let value = serde_json::to_value(&metadata).unwrap();
+        assert!(value.get("attract_priority").is_none());
+    }
+
+    #[test]
     fn game_metadata_update_payload_has_stable_field_names() {
         let request = UpdateGameMetadataRequest {
             metadata: GameMetadata {
@@ -686,11 +698,13 @@ mod tests {
                     character: Some("Donatello".to_owned()),
                     artwork_path: Some("media/tmnt/p2.svg".to_owned()),
                 }],
+                attract_priority: Some(2),
             },
         };
 
         let value = serde_json::to_value(request).unwrap();
         assert_eq!(value["metadata"]["player_count"], 4);
+        assert_eq!(value["metadata"]["attract_priority"], 2);
         assert_eq!(value["metadata"]["marquee_path"], "media/tmnt/marquee.png");
         assert_eq!(value["metadata"]["release_year"], 1989);
         assert_eq!(value["metadata"]["stream_width"], 320);

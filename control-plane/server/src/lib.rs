@@ -1145,6 +1145,8 @@ struct AttractSettings {
 }
 
 const MAX_ATTRACT_GAMES: usize = 200;
+/// Per-game attract priorities run 1 (shown first) to this.
+const MAX_ATTRACT_PRIORITY: u32 = 999;
 const MAX_ATTRACT_GAME_ID_BYTES: usize = 128;
 
 fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -> Value {
@@ -2053,6 +2055,15 @@ fn validate_game_metadata(metadata: &GameMetadata) -> Result<(), ApiError> {
         return Err(ApiError::bad_request(
             "invalid_player_count",
             "player count must be between 1 and 16",
+        ));
+    }
+    if metadata
+        .attract_priority
+        .is_some_and(|priority| !(1..=MAX_ATTRACT_PRIORITY).contains(&priority))
+    {
+        return Err(ApiError::bad_request(
+            "invalid_attract_priority",
+            &format!("attract priority must be between 1 and {MAX_ATTRACT_PRIORITY}"),
         ));
     }
     match (metadata.stream_width, metadata.stream_height) {
@@ -4133,6 +4144,46 @@ mod tests {
             created["player_slots"][1]["presentation"]["artwork_path"],
             "media/tmnt/p2.svg"
         );
+    }
+
+    #[tokio::test]
+    async fn game_metadata_carries_an_attract_priority_to_the_catalog() {
+        let service = app().await.unwrap();
+        register_host_and_catalog(&service).await;
+        let metadata_path = "/api/v1/games/tmnt/metadata";
+        let (status, updated) = request_json(
+            service.clone(),
+            Method::PUT,
+            metadata_path,
+            Some(json!({ "metadata": { "sort_title": "TMNT", "attract_priority": 2 } })),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(updated["metadata"]["attract_priority"], 2);
+        let (_, catalog) = request_json(service.clone(), Method::GET, "/api/v1/games", None).await;
+        assert_eq!(catalog["games"][0]["metadata"]["attract_priority"], 2);
+
+        for priority in [0, 1000] {
+            let (status, error) = request_json(
+                service.clone(),
+                Method::PUT,
+                metadata_path,
+                Some(json!({ "metadata": { "attract_priority": priority } })),
+            )
+            .await;
+            assert_eq!(status, 400, "{priority}");
+            assert_eq!(error["code"], "invalid_attract_priority");
+        }
+
+        // Saving without a priority clears it, like every other metadata field.
+        let (_, cleared) = request_json(
+            service,
+            Method::PUT,
+            metadata_path,
+            Some(json!({ "metadata": { "sort_title": "TMNT" } })),
+        )
+        .await;
+        assert!(cleared["metadata"].get("attract_priority").is_none());
     }
 
     #[tokio::test]

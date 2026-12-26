@@ -126,6 +126,12 @@
   }
   styleAttract();
 
+  // A game's Admin attract priority (1 shows first), or Infinity when it has none.
+  function attractPriority(game) {
+    const priority = game?.metadata?.attract_priority;
+    return Number.isInteger(priority) && priority >= 1 ? priority : Infinity;
+  }
+
   function slides() {
     let cards = [...document.querySelectorAll("#games .game-cover")];
     if (gameOrder) {
@@ -138,6 +144,7 @@
       return {
         id: card.dataset.gameId,
         sortKey: game?.metadata?.sort_title?.trim() || name,
+        priority: attractPriority(game),
         title: name,
         image: card.querySelector(".cover-art:not([hidden])")?.src || "",
         logo: card.querySelector(".v5-game-logo:not([hidden])")?.src || "",
@@ -152,7 +159,9 @@
       for (const value of list) if (!shuffleRanks.has(value.id)) shuffleRanks.set(value.id, Math.random());
       list.sort((a, b) => shuffleRanks.get(a.id) - shuffleRanks.get(b.id));
     }
-    // Live sessions come first in every order; sort is stable, so the rest keep theirs.
+    // Then games with an Admin attract priority, lowest first; then live sessions
+    // before everything. Each sort is stable, so earlier orders survive within ties.
+    list.sort((a, b) => a.priority === b.priority ? 0 : a.priority - b.priority);
     return list.sort((a, b) => Number(b.live) - Number(a.live));
   }
 

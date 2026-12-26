@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const Attract = require("../control-plane/server/static/admin/attract.js");
+const fs = require("node:fs");
+const vm = require("node:vm");
 
 test("blank times keep the server setting; ranges match the server", () => {
   assert.deepEqual(Attract.payload({ idle: "", slide: " ", chooseGames: false, gameIds: ["tmnt"] }),
@@ -144,4 +146,22 @@ test("the panel reports invalid input without saving, and shows server errors", 
   await fire(form, "submit");
   assert.equal(calls[1].method, "PUT");
   assert.match(parts["attract-result"].textContent, /unknown game IDs: removed/);
+});
+
+test("the game editor sends an attract priority, and leaves it out when blank", () => {
+  const source = fs.readFileSync(require.resolve("../control-plane/server/static/admin/app.js"), "utf8");
+  const start = source.indexOf("function metadataFromForm(");
+  const body = source.slice(start, source.indexOf("\nfunction ", start + 1));
+  const read = (fields) => {
+    const context = vm.createContext({
+      FormData: function FormData(form) { return { get: (name) => form[name] ?? null }; },
+      playerSlotsFromForm: () => [],
+      String, Number,
+    });
+    vm.runInContext(body, context);
+    return JSON.parse(JSON.stringify(context.metadataFromForm(fields)));
+  };
+  assert.equal(read({ sort_title: "TMNT", attract_priority: "2" }).attract_priority, 2);
+  assert.equal("attract_priority" in read({ sort_title: "TMNT", attract_priority: " " }), false);
+  assert.match(source, /metadataInput\("Attract priority", "attract_priority", metadata\.attract_priority, "number"/);
 });
