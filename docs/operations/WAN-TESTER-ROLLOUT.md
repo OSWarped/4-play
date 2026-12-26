@@ -1,8 +1,8 @@
 # Browser-only WAN tester rollout
 
-Target: `https://arcade.blakemilam.com/client-v4` (stable) and `/client-v5`
-(touch-first experiment). Testers use a normal browser, without installing a
-VPN or entering service API tokens.
+Target: `https://arcade.blakemilam.com/client-v5` (the site root opens it too).
+Testers use a normal browser, without installing a VPN or entering service API
+tokens.
 
 ## Status
 
@@ -25,8 +25,11 @@ No activation result is recorded after step 5. Later commits (2026-10-31 to
 2026-11-01) add Client V5 and cellular-friendly timeouts to the protected
 configuration and an in-place upgrade path from the previously activated
 protected configuration, which suggests the edge has been activated and tried
-from a cellular network. Record the activation, the router/firewall changes,
-and any internet media results in
+from a cellular network. On 2026-12-26 the public edge was confirmed live: the
+site root redirects to `/client-v5`, which loads over HTTPS; the invitation page
+served there sends testers on to `/client-v5`; and `/client-v4` still loads for
+older links. No tester sign-in or gameplay was run for that check. Record the
+activation, the router/firewall changes, and any internet media results in
 [browser access](../testing/WAN-BROWSER-ACCESS.md) before treating gates 2–7
 below as passed.
 
@@ -109,7 +112,7 @@ sudo certbot certonly --webroot -w /var/www/4play-acme \
   --deploy-hook 'nginx -t && systemctl reload nginx'
 sudo python3 deploy/nginx/prepare-public-edge.py --apply --tls
 curl -i --resolve arcade.blakemilam.com:443:127.0.0.1 \
-  https://arcade.blakemilam.com/client-v4
+  https://arcade.blakemilam.com/client-v5
 ```
 
 Run each command only after the previous one succeeds. Certbot may prompt for
@@ -120,7 +123,7 @@ nginx after successful renewals; check `systemctl list-timers --all | grep certb
 and validate renewal with `sudo certbot renew --cert-name arcade.blakemilam.com --dry-run`.
 
 Expected result: valid HTTPS, **503** with `4-Play external testing is not ready
-yet.` on `/client-v4`, `/admin`, and all application routes. This is intentional,
+yet.` on `/client-v5`, `/admin`, and all application routes. This is intentional,
 not a playable deployment. HTTP redirects to HTTPS after TLS setup; ACME challenge
 paths remain available. Do not invite testers yet. The commands require the owner's
 sudo password and do not require another router forward.

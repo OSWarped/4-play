@@ -43,7 +43,7 @@ other sites retain their configurations. Check those sites normally afterward.
 
 On a phone with **Wi-Fi disabled**, visit:
 
-`https://arcade.blakemilam.com/client-v4`
+`https://arcade.blakemilam.com/client-v5`
 
 An uninvited browser should be sent to the invitation form. It must not see the
 game catalog until it redeems a valid invitation. `/admin` and `/api/v1/games`
@@ -83,6 +83,7 @@ ports or disable unrelated sites as a workaround.
 No activation result for this step is recorded in the repository. The managed
 configuration has since gained Client V5 routes, longer artwork timeouts for
 cellular clients, and an in-place upgrade from the previous protected contents
-(`activate-protected-edge.py`). After running or rerunning activation, record
+(`activate-protected-edge.py`). On 2026-12-26 the edge was confirmed serving the
+public site, with the root redirecting to `/client-v5`. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).
