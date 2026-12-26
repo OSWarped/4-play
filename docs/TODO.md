@@ -35,10 +35,11 @@ removed, moved, or checked off as decisions are made.
 - [x] Decide whether V5 should replace V4 as the preferred client. On
   2026-12-26 the public site root and the tester sign-in page were switched to
   `/client-v5`; `/client-v4` is still served for older links.
-- [ ] Add the `/client-v5` routes to the edge acceptance checks.
-  `tools/test-wan-nginx.py` now checks that the root redirects to `/client-v5`
-  and that `/client-v5` is proxied; `tools/check-local-wan-edge.py` still
-  checks only `/client-v4`.
+- [x] Add the `/client-v5` routes to the edge acceptance checks.
+  `tools/test-wan-nginx.py` checks that the root redirects to `/client-v5` and
+  that `/client-v5` is proxied; `tools/check-local-wan-edge.py` also checks
+  that V5 and its assets load, that the root redirects there, and that an
+  unknown V5 path is a 404.
 
 ### Phase 3 closeout
 
