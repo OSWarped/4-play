@@ -141,7 +141,7 @@ class NginxTests(unittest.TestCase):
                 text = text.replace("/var/log/nginx/4play-wan-error.log", (root/"error.log").as_posix())
                 text = text.replace("http://127.0.0.1:8080", f"http://127.0.0.1:{backend.server_port}")
                 config = root / "nginx.conf"
-                config.write_text(f"daemon off;\nerror_log stderr;\npid {root.as_posix()}/nginx.pid;\nevents {{}}\nhttp {{\naccess_log off;\n{text}\n}}\n", encoding="utf-8")
+                config.write_text(f"daemon off;\nerror_log stderr;\npid {root.as_posix()}/nginx.pid;\nevents {{}}\nhttp {{\naccess_log off;\nclient_body_temp_path {root.as_posix()}/client-body;\n{text}\n}}\n", encoding="utf-8")
                 process = subprocess.Popen([nginx, "-e", "stderr", "-p", str(root), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 # Only this throwaway self-signed fixture disables certificate validation.
                 context = ssl._create_unverified_context()

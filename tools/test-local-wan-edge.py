@@ -45,22 +45,37 @@ class EdgeTests(unittest.TestCase):
         identifier = "2a90cae0-34ba-4944-8ea1-af8b68106ebd"
         def command(args):
             return SimpleNamespace(stdout=f"Invitation ID: {identifier}\nInvitation code (shown once): private-value\n")
+        tokens = b"FOURPLAY_SEAT_API_TOKEN=seat-fixture-token\nFOURPLAY_RUNTIME_HOST_API_TOKEN=host-fixture-token\n"
+        setup = SimpleNamespace(DATABASE=Path("private.sqlite"), SETTINGS=Path("settings"),
+                                delivery=SimpleNamespace(stage=SimpleNamespace(read_private=lambda _path: tokens)))
+        tried = []
         def request(_port, path, **kwargs):
+            authorization = (kwargs.get("extra") or {}).get("Authorization")
+            if authorization and "fixture-token" in authorization: tried.append((authorization, path))
             if path == "/client-v2/tester-access" and kwargs.get("method") == "POST":
                 raise RuntimeError("fixture interruption")
             if kwargs.get("direct"): return 403, {}, b'{"code":"tester_edge_denied"}'
-            if path in ("/admin", "/api/v1/games", "/api/v1/sessions", "/client", "/sessions/123/offer", "/client-v4/unknown"):
+            # The protected edge: Admin served, raw API token-gated, runtime routes absent.
+            if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
+                return 401, {}, b'{"code":"authentication_required"}'
+            if path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
                 return 404, {}, b""
             if path in ("/client-v2/bootstrap", "/client-v2/api/games", "/client-v2/webrtc-config"):
                 return 401, {}, b'{"code":"tester_access_required"}'
             return 200, {}, b""
         with patch.object(edge, "request", side_effect=request), patch.object(edge, "run", side_effect=command) as run, contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
-                edge.checks(18443, SimpleNamespace(DATABASE=Path("private.sqlite")))
+                edge.checks(18443, setup)
             self.assertEqual(len(run.call_args_list), 2)
             self.assertEqual(run.call_args_list[-1].args[0][-2:], ["--id", identifier])
             self.assertIn("revoke", run.call_args_list[-1].args[0])
             self.assertNotIn("private-value", output.getvalue())
+            for token in ("seat-fixture-token", "host-fixture-token"):
+                self.assertNotIn(token, output.getvalue())
+        # The check tried both service tokens on both Admin API paths.
+        self.assertEqual(sorted(tried), sorted((f"Bearer {token}", path)
+            for token in ("seat-fixture-token", "host-fixture-token")
+            for path in ("/api/v1/games", "/api/v1/admin/tester-invitations")))
 
     @unittest.skipUnless(sys.platform == "linux" and Path("/usr/sbin/nginx").is_file() and
                          (ROOT / "target/release/4play-tester-access").is_file() and
