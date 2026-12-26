@@ -22,6 +22,8 @@ pub mod tester_access;
 mod thegamesdb;
 pub use browser_seats::{with_browser_seats, with_wan_browser_seats};
 pub use thegamesdb::with_thegamesdb;
+mod remote_admin;
+pub use remote_admin::with_remote_admin;
 
 use std::{
     net::{IpAddr, SocketAddr},

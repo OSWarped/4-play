@@ -110,12 +110,26 @@ def fixture(parent="/run"):
                     os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
 
 
+def reject_service_tokens(port, setup):
+    """Through the edge, only FOURPLAY_ADMIN_API_TOKEN may use the raw API."""
+    text = setup.delivery.stage.read_private(setup.SETTINGS / "service-tokens.env").decode("utf-8")
+    tokens = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    for name in ("FOURPLAY_SEAT_API_TOKEN", "FOURPLAY_RUNTIME_HOST_API_TOKEN"):
+        for path in ("/api/v1/games", "/api/v1/admin/tester-invitations"):
+            require(request(port, path, extra={"Authorization": f"Bearer {tokens[name]}"}), 401, "authentication_required")
+    print("PASS: seat and runtime-host tokens cannot use the Admin API through the edge")
+
+
 def checks(port, setup):
     for path in ("/client-v4", "/client/app.js", "/client-v2/tester-access"):
         require(request(port, path), 200)
-    for path in ("/admin", "/api/v1/games", "/api/v1/sessions", "/client", "/sessions/123/offer", "/client-v4/unknown"):
+    require(request(port, "/admin"), 200)
+    for path in ("/api/v1/games", "/api/v1/sessions"):
+        require(request(port, path), 401, "authentication_required")
+    for path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
         require(request(port, path), 404)
-    print("PASS: actual candidate serves client/login assets and blocks admin/raw API routes")
+    print("PASS: actual candidate serves client/login and token-protected admin while blocking runtime APIs")
+    reject_service_tokens(port, setup)
     require(request(port, "/client-v2/bootstrap", method="POST", data={}), 401, "tester_access_required")
     require(request(port, "/client-v2/api/games"), 401, "tester_access_required")
     require(request(port, "/client-v2/webrtc-config"), 401, "tester_access_required")
@@ -169,15 +183,18 @@ def main():
     sys.path.insert(0, str(ROOT / "deploy/systemd"))
     spec = importlib.util.spec_from_file_location("local_edge_setup", ROOT / "deploy/systemd/configure-wan-enrollment.py")
     setup = importlib.util.module_from_spec(spec); spec.loader.exec_module(setup)
-    setup.verify_host()
+    setup.verify_host(allow_protected_edge=True)
     setup.delivery.stage.read_private(setup.SETTINGS / "service-tokens.env")
+    print("PASS: private enrollment token file metadata")
     for path, (data, mode) in setup.contents(*setup.material()).items():
         setup.delivery.stage.protected_ancestors(path.parent)
         setup.delivery.stage.check_metadata(path.lstat(), private=mode == 0o600)
         if path.read_bytes() != data: raise RuntimeError("Enrollment files differ from reviewed templates")
+    print("PASS: enrollment files match reviewed templates")
     with fixture() as port:
+        print("PASS: isolated loopback TLS nginx started")
         checks(port, setup)
-    setup.verify_host()
+    setup.verify_host(allow_protected_edge=True)
     print("PASS: private nginx stopped; public staging, live services and firewall unchanged; no game started")
 
 

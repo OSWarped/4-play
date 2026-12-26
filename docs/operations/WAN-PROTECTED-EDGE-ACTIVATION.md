@@ -4,8 +4,17 @@ Prerequisites confirmed by the operator: private TURN commissioning, application
 credential delivery, enrollment configuration/token rotation, application
 restarts, LAN gameplay, and all checks in `check-local-wan-edge.py --run` passed.
 That includes actual local nginx/Rust invitation redemption, secure cookies,
-origin/header restrictions, catalog/WAN ICE reads, admin/raw API denial and
-immediate rejection after revocation. This is **not** proof of internet media.
+origin/header restrictions, catalog/WAN ICE reads, runtime-host API denial,
+seat/host-token refusal on the Admin API and immediate rejection after
+revocation. This is **not** proof of internet media.
+
+The control plane must already run the remote-Admin gate
+([ADR-0008](../adr/ADR-0008-remote-admin-through-protected-edge.md)). Rebuild and
+restart it before activating; otherwise the post-check finds the seat token
+accepted through the edge and rolls back. To enable remote Admin, set a long random
+`FOURPLAY_ADMIN_API_TOKEN` in the control plane's private environment, distinct
+from the seat and runtime-host tokens, and restart it. Without it, remote Admin
+stays disabled (every raw API call through the edge returns 401).
 
 ## Activate only the arcade website
 
@@ -25,7 +34,9 @@ Do not run activation as a recurring monitor. No invitation or cookie is printed
 It accepts only the exact managed TLS staging or reviewed protected contents,
 with the original root-owned enabled symlink. It atomically replaces only the
 managed site's contents, checks `nginx -t`, reloads nginx, then verifies live HTTPS
-asset access, required admission, and denied admin/raw API routes. Validation,
+asset access, required admission, the Admin page, token-protected Admin API
+routes that refuse the seat and runtime-host tokens, and blocked runtime-host
+routes. Validation,
 reload or HTTP postcheck failure restores/reloads the previous known contents.
 Unknown/customized files or links are refused instead of overwritten.
 
@@ -46,8 +57,9 @@ On a phone with **Wi-Fi disabled**, visit:
 `https://arcade.blakemilam.com/client-v4`
 
 An uninvited browser should be sent to the invitation form. It must not see the
-game catalog until it redeems a valid invitation. `/admin` and `/api/v1/games`
-must return 404 through this hostname.
+game catalog until it redeems a valid invitation. `/admin` loads its sign-in page,
+and `/api/v1/games` returns 401 unless the Admin token is entered there.
+Runtime-host routes such as `/api/v1/runtime-hosts/<id>/heartbeat` return 404.
 
 For an owner-only login test, issue a fresh one-hour, one-browser invitation as
 `blake` (no sudo). Use the code only in the browser form, never a URL or chat:

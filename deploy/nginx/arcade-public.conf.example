@@ -82,5 +82,33 @@ server {
         proxy_pass http://127.0.0.1:8080;
     }
     location ^~ /client-v2/api/ { proxy_pass http://127.0.0.1:8080; }
+
+    # Administration console. Its page and static assets need no credential
+    # and keep the server-level headers above, which strip Authorization.
+    location ^~ /admin/ { proxy_pass http://127.0.0.1:8080; }
+    location = /admin { proxy_pass http://127.0.0.1:8080; }
+    location = /health { proxy_pass http://127.0.0.1:8080; }
+
+    # Admin API allowlist: exactly the raw routes the console calls; runtime-host
+    # routes stay unreachable. Defining any proxy_set_header here discards ALL
+    # server-level ones, so the full set is repeated; keep both lists in step.
+    # The edge headers mark the request as remote, and the control plane then
+    # accepts only FOURPLAY_ADMIN_API_TOKEN (never the seat or runtime-host token).
+    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
+        proxy_set_header Host arcade.blakemilam.com;
+        include /etc/nginx/snippets/4play-wan-edge-key.conf;
+        proxy_set_header X-4Play-Client-IP $remote_addr;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
+        proxy_set_header X-4Play-Browser-IP "";
+        proxy_set_header X-4Play-Media-Profile "";
+        proxy_set_header X-4Play-Admission-Hash "";
+        # Asset uploads (10 MiB) and game-import chunks (4 MiB).
+        client_max_body_size 11m;
+        proxy_read_timeout 5m;
+        send_timeout 5m;
+        proxy_pass http://127.0.0.1:8080;
+    }
     location / { return 404; }
 }
