@@ -54,7 +54,7 @@ other sites retain their configurations. Check those sites normally afterward.
 
 On a phone with **Wi-Fi disabled**, visit:
 
-`https://arcade.blakemilam.com/client-v4`
+`https://arcade.blakemilam.com/client-v5`
 
 An uninvited browser should be sent to the invitation form. It must not see the
 game catalog until it redeems a valid invitation. `/admin` loads its sign-in page,

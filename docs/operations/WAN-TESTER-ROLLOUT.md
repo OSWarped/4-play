@@ -1,7 +1,8 @@
 # Browser-only WAN tester rollout
 
-Target: `https://arcade.blakemilam.com/client-v4`. Testers use a normal browser,
-without installing a VPN or entering service API tokens.
+Target: `https://arcade.blakemilam.com/client-v5` (the site root opens it too).
+Testers use a normal browser, without installing a VPN or entering service API
+tokens.
 
 Status: DNS added by the owner and verified as `45.24.46.155`. HTTPS staging
 activated successfully by the owner; certificate issued with automatic renewal.
@@ -99,7 +100,7 @@ sudo certbot certonly --webroot -w /var/www/4play-acme \
   --deploy-hook 'nginx -t && systemctl reload nginx'
 sudo python3 deploy/nginx/prepare-public-edge.py --apply --tls
 curl -i --resolve arcade.blakemilam.com:443:127.0.0.1 \
-  https://arcade.blakemilam.com/client-v4
+  https://arcade.blakemilam.com/client-v5
 ```
 
 Run each command only after the previous one succeeds. Certbot may prompt for
@@ -110,7 +111,7 @@ nginx after successful renewals; check `systemctl list-timers --all | grep certb
 and validate renewal with `sudo certbot renew --cert-name arcade.blakemilam.com --dry-run`.
 
 Expected result: valid HTTPS, **503** with `4-Play external testing is not ready
-yet.` on `/client-v4`, `/admin`, and all application routes. This is intentional,
+yet.` on `/client-v5`, `/admin`, and all application routes. This is intentional,
 not a playable deployment. HTTP redirects to HTTPS after TLS setup; ACME challenge
 paths remain available. Do not invite testers yet. The commands require the owner's
 sudo password and do not require another router forward.
