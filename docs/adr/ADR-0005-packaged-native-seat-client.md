@@ -147,3 +147,12 @@ fullscreen. Keyboard capture still belongs to the browser UI, so a fullscreen
 media window can steal focus and break gameplay controls. The launcher therefore
 uses a scaled windowed FFplay receiver by default. Fullscreen/borderless playback
 becomes safe after native keyboard/gamepad capture moves into the Rust client.
+
+## Later notes (2026-12-24)
+
+The decision holds: the packaged native seat still launches FFplay and forwards
+input in process. The *Future enhancement* above was built separately, as
+browser clients rather than inside the native seat UI: `/client` and Clients
+V2–V5 receive WebRTC media and send input over the data channel, which the
+publisher relays into the existing authenticated UDP input. It is opt-in; see
+[ADR-0006](ADR-0006-browser-native-media.md).

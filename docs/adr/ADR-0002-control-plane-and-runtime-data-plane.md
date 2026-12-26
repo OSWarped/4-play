@@ -49,3 +49,27 @@ This ADR may move to Accepted after the Phase 1A feasibility work demonstrates t
 5. the approach does not prevent an efficient shared preview strategy
 
 If these conditions are not met, relaying, hybrid routing, or local execution alternatives shall be reconsidered.
+
+## Validation evidence (2026-12-24)
+
+Status is unchanged; accepting this ADR is the project owner's decision. The
+evidence against the conditions above:
+
+1. Met. Phase 1A streamed synchronized video and audio to a Windows seat and
+   accepted its input over the wired reference network
+   ([Phase 1A decision](../testing/PHASE-1A-DECISION.md)).
+2. Not measured objectively. Subjective play was accepted and objective timing
+   was explicitly deferred rather than blocking (see the
+   [roadmap](../ROADMAP.md#phase-1a--remote-play-feasibility)).
+3. Met. Runtime loss returns seats to browsing, and player slots have reconnect
+   leases ([Phase 1C](../testing/PHASE-1C-VALIDATION.md),
+   [Phase 2](../testing/PHASE-2-SHARED-SESSION-VALIDATION.md)).
+4. Met on the LAN. Each session's UDP input endpoint enforces a 128-bit,
+   time-limited grant token; UDP media is not encrypted.
+5. Met for the current scale: low-cost still previews and spectator media
+   fan-out work without relaying through the control plane.
+
+The browser path follows the same split: the control plane proxies only WebRTC
+signaling, and media flows directly from the runtime host's per-session
+publisher. For WAN testers, a TURN relay is the deliberate hybrid exception
+this ADR anticipated.
