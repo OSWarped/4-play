@@ -16,7 +16,7 @@ function card(id, live = false) {
 // Runs V5's attract timing code with a stub page. `steps` runs after the
 // initial idle timer is scheduled, with exitAttract, enterAttract,
 // applySettings and slides in scope; its value is returned as `result`.
-function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, order, metadata = {}, random, search = "", cards = [card("game")], steps = "enterAttract()" }) {
+function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, order, metadata = {}, random, now, search = "", cards = [card("game")], steps = "enterAttract()" }) {
   const timers = [];
   const intervals = [];
   const dataset = {};
@@ -40,6 +40,8 @@ function runAttract({ seconds, slideSeconds, transition, transitionMs, easing, o
     URLSearchParams,
     Number,
     Math: math,
+    // now: the seat clock as local "YYYY-MM-DDTHH:MM"; otherwise the real clock.
+    Date: now ? function FixedDate() { return new Date(now); } : Date,
     Map,
     Array,
     body: { dataset, classList },
@@ -208,9 +210,9 @@ test("unusable attract priorities are ignored", () => {
 });
 
 // Slide titles on a seat whose address is /client-v5?seat=<seat>, after Admin settings arrive.
-function seatTitles({ seat, settings, metadata, cards = library() }) {
+function seatTitles({ seat, settings, metadata, now, cards = library() }) {
   return JSON.parse(runAttract({
-    cards, metadata, search: seat === undefined ? "" : `?seat=${encodeURIComponent(seat)}`,
+    cards, metadata, now, search: seat === undefined ? "" : `?seat=${encodeURIComponent(seat)}`,
     steps: `applySettings(${JSON.stringify(settings)}); JSON.stringify(slides().map(slide => slide.title))`,
   }).result);
 }
@@ -253,6 +255,75 @@ test("seat priorities ignore inherited names and bad shapes", () => {
     steps: `applySettings({ seat_priorities: { lobby: { simpsons: 1 } } }); applySettings({});
       JSON.stringify(slides().map(slide => slide.title))`,
   }).result), ["aliens", "tmnt", "simpsons"]);
+});
+
+// 2026-12-18 is a Friday.
+const at = (time, date = "2026-12-18") => `${date}T${time}`;
+const windowed = (windows) => ({ time_priorities: windows });
+const timeTitles = (time, settings, extra = {}) => seatTitles({ settings, now: at(time, extra.date), ...extra });
+
+test("a time window's priorities apply from its start until its end", () => {
+  const settings = windowed([{ start: "17:00", end: "23:00", days: [], priorities: { simpsons: 1 } }]);
+  assert.deepEqual(timeTitles("16:59", settings), ["tmnt", "aliens", "simpsons"]);
+  assert.deepEqual(timeTitles("17:00", settings), ["simpsons", "tmnt", "aliens"]);
+  assert.deepEqual(timeTitles("22:59", settings), ["simpsons", "tmnt", "aliens"]);
+  assert.deepEqual(timeTitles("23:00", settings), ["tmnt", "aliens", "simpsons"]);
+});
+
+test("an overnight window runs past midnight and belongs to the day it starts", () => {
+  const settings = windowed([{ start: "22:00", end: "02:00", days: ["fri"], priorities: { aliens: 1 } }]);
+  const first = ["aliens", "tmnt", "simpsons"], none = ["tmnt", "aliens", "simpsons"];
+  assert.deepEqual(timeTitles("21:59", settings), none);
+  assert.deepEqual(timeTitles("22:00", settings), first);
+  assert.deepEqual(timeTitles("01:59", settings, { date: "2026-12-19" }), first);
+  assert.deepEqual(timeTitles("02:00", settings, { date: "2026-12-19" }), none);
+  // Friday 01:00 belongs to Thursday's window, which this one isn't.
+  assert.deepEqual(timeTitles("01:00", settings), none);
+  assert.deepEqual(timeTitles("22:00", settings, { date: "2026-12-19" }), none);
+});
+
+test("days limit a window; no days means every day", () => {
+  const weekend = windowed([{ start: "09:00", end: "12:00", days: ["sat", "sun"], priorities: { simpsons: 1 } }]);
+  assert.deepEqual(timeTitles("10:00", weekend), ["tmnt", "aliens", "simpsons"]);
+  assert.deepEqual(timeTitles("10:00", weekend, { date: "2026-12-19" }), ["simpsons", "tmnt", "aliens"]);
+  assert.deepEqual(timeTitles("10:00", weekend, { date: "2026-12-20" }), ["simpsons", "tmnt", "aliens"]);
+  const daily = windowed([{ start: "09:00", end: "12:00", priorities: { simpsons: 1 } }]);
+  for (const date of ["2026-12-14", "2026-12-16", "2026-12-20"]) {
+    assert.deepEqual(timeTitles("10:00", daily, { date }), ["simpsons", "tmnt", "aliens"], date);
+  }
+});
+
+test("the seat beats the time window, which beats the game, and the first open window wins", () => {
+  const metadata = { tmnt: { attract_priority: 2 } };
+  const settings = {
+    seat_priorities: { lobby: { aliens: 9 } },
+    time_priorities: [
+      { start: "18:00", end: "20:00", priorities: { aliens: 1, tmnt: 5 } },
+      { start: "17:00", end: "21:00", priorities: { simpsons: 3, tmnt: 2 } },
+    ],
+  };
+  // Window one's tmnt 5 wins over window two's 2; aliens 1, simpsons 3.
+  assert.deepEqual(timeTitles("19:00", settings, { metadata }), ["aliens", "simpsons", "tmnt"]);
+  // Only window two: tmnt 2, simpsons 3.
+  assert.deepEqual(timeTitles("17:30", settings, { metadata }), ["tmnt", "simpsons", "aliens"]);
+  // On the lobby seat its own aliens 9 beats window one's aliens 1.
+  assert.deepEqual(timeTitles("19:00", settings, { metadata, seat: "lobby" }), ["simpsons", "tmnt", "aliens"]);
+  // Outside every window, the games' own priorities.
+  assert.deepEqual(timeTitles("12:00", settings, { metadata }), ["tmnt", "aliens", "simpsons"]);
+});
+
+test("unusable time windows are ignored", () => {
+  for (const window of [
+    { start: "9:00", end: "23:00", priorities: { simpsons: 1 } },
+    { start: "09:00", end: "09:00", priorities: { simpsons: 1 } },
+    { start: "09:00", end: "24:00", priorities: { simpsons: 1 } },
+    { start: "09:00", end: "23:00", priorities: null },
+    { start: "09:00", end: "23:00", priorities: { simpsons: "1" } },
+    null,
+  ]) {
+    assert.deepEqual(timeTitles("12:00", windowed([window])), ["tmnt", "aliens", "simpsons"], JSON.stringify(window));
+  }
+  assert.deepEqual(timeTitles("12:00", { time_priorities: { start: "09:00" } }), ["tmnt", "aliens", "simpsons"]);
 });
 
 test("Admin can change the slide order", () => {

@@ -116,6 +116,28 @@
   const seatName = (name => /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(name) ? name : null)(
     (new URLSearchParams(location.search).get("seat") ?? "").trim().toLowerCase());
   let seatPriorities = null;
+  // Admin time windows, checked against this seat's own clock before each slide.
+  let timeWindows = [];
+  const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const clockMinutes = text => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(typeof text === "string" ? text : "");
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  };
+  // The priorities of the windows open at `now`, first listed first. A window
+  // includes its start but not its end; one that ends before it starts runs
+  // overnight, and its days are the days it starts on (none means every day).
+  function openTimePriorities(now) {
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const today = weekdays[now.getDay()], yesterday = weekdays[(now.getDay() + 6) % 7];
+    return timeWindows.filter(window => {
+      const start = clockMinutes(window?.start), end = clockMinutes(window?.end);
+      if (start === null || end === null || start === end) return false;
+      const days = Array.isArray(window.days) && window.days.length ? window.days : weekdays;
+      return start < end
+        ? days.includes(today) && minutes >= start && minutes < end
+        : (days.includes(today) && minutes >= start) || (days.includes(yesterday) && minutes < end);
+    }).map(window => window.priorities).filter(priorities => priorities && typeof priorities === "object");
+  }
   // Shuffle ranks last until attract mode is left or a cycle ends.
   const shuffleRanks = new Map();
   let lastSlideId = null;
@@ -130,11 +152,13 @@
   }
   styleAttract();
 
-  // A game's attract priority (1 shows first), or Infinity when it has none. This
-  // seat's priority for the game, if Admin set one, replaces the game's own.
-  function attractPriority(game, id) {
-    const priority = seatPriorities && Object.hasOwn(seatPriorities, id)
-      ? seatPriorities[id] : game?.metadata?.attract_priority;
+  // A game's attract priority (1 shows first), or Infinity when it has none. The
+  // most specific setting wins: this seat's, then the first open time window's,
+  // then the game's own.
+  function attractPriority(game, id, open) {
+    const timed = open.find(priorities => Object.hasOwn(priorities, id));
+    const priority = seatPriorities && Object.hasOwn(seatPriorities, id) ? seatPriorities[id]
+      : timed ? timed[id] : game?.metadata?.attract_priority;
     return Number.isInteger(priority) && priority >= 1 ? priority : Infinity;
   }
 
@@ -144,13 +168,14 @@
       cards = cards.filter(card => gameOrder.has(card.dataset.gameId))
         .sort((a, b) => gameOrder.get(a.dataset.gameId) - gameOrder.get(b.dataset.gameId));
     }
+    const open = openTimePriorities(new Date());
     const list = cards.map(card => {
       const game = games.get(card.dataset.gameId);
       const name = card.querySelector(".cover-name")?.textContent?.trim() || "4-Play Arcade";
       return {
         id: card.dataset.gameId,
         sortKey: game?.metadata?.sort_title?.trim() || name,
-        priority: attractPriority(game, card.dataset.gameId),
+        priority: attractPriority(game, card.dataset.gameId, open),
         title: name,
         image: card.querySelector(".cover-art:not([hidden])")?.src || "",
         logo: card.querySelector(".v5-game-logo:not([hidden])")?.src || "",
@@ -229,6 +254,7 @@
     const forSeat = seatName && seats && typeof seats === "object" && Object.hasOwn(seats, seatName)
       ? seats[seatName] : null;
     seatPriorities = forSeat && typeof forSeat === "object" && !Array.isArray(forSeat) ? forSeat : null;
+    timeWindows = Array.isArray(settings?.time_priorities) ? settings.time_priorities : [];
     styleAttract();
     if (visible && !slides().length) return exitAttract();
     if (visible && slideChanged) { clearInterval(rotation); rotation = setInterval(renderSlide, slideMs); }

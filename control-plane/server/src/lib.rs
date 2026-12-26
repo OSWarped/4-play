@@ -1147,6 +1147,36 @@ struct AttractSettings {
     /// game's own on that seat only.
     #[serde(default)]
     seat_priorities: Option<SeatPriorities>,
+    /// Attract priorities for times of day, on every seat. A seat's own priority
+    /// for a game beats these; these beat the game's own.
+    #[serde(default)]
+    time_priorities: Option<Vec<AttractTimeWindow>>,
+}
+
+/// A daily window, on each seat's own clock, during which `priorities` apply.
+/// It includes `start` but not `end`; a window that ends before it starts runs
+/// overnight, and `days` are the days it starts on (none means every day). Where
+/// windows overlap, the first listed wins for a game both name.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AttractTimeWindow {
+    start: String,
+    end: String,
+    #[serde(default)]
+    days: Vec<AttractDay>,
+    priorities: std::collections::BTreeMap<String, u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum AttractDay {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
 }
 
 /// Seat name to game ID to attract priority.
@@ -1156,6 +1186,7 @@ const MAX_ATTRACT_GAMES: usize = 200;
 /// Per-game attract priorities run 1 (shown first) to this.
 const MAX_ATTRACT_PRIORITY: u32 = 999;
 const MAX_ATTRACT_SEATS: usize = 50;
+const MAX_ATTRACT_TIME_WINDOWS: usize = 20;
 const MAX_ATTRACT_SEAT_NAME_BYTES: usize = 32;
 const MAX_ATTRACT_GAME_ID_BYTES: usize = 128;
 
@@ -1169,6 +1200,7 @@ fn attract_settings_response(settings: &AttractSettings, updated_unix_ms: u64) -
         "order": settings.order,
         "game_ids": settings.game_ids,
         "seat_priorities": settings.seat_priorities,
+        "time_priorities": settings.time_priorities,
         "updated_unix_ms": updated_unix_ms,
     })
 }
@@ -1224,6 +1256,13 @@ async fn update_attract_settings(
             .seat_priorities
             .iter()
             .flat_map(|seats| seats.values())
+            .chain(
+                settings
+                    .time_priorities
+                    .iter()
+                    .flatten()
+                    .map(|window| &window.priorities),
+            )
             .flat_map(|games| games.keys())
             .cloned(),
     );
@@ -1287,7 +1326,78 @@ fn validate_attract_settings(settings: &AttractSettings) -> Result<(), ApiError>
         ));
     }
     validate_attract_games(settings.game_ids.as_deref())?;
-    validate_attract_seat_priorities(settings.seat_priorities.as_ref())
+    validate_attract_seat_priorities(settings.seat_priorities.as_ref())?;
+    validate_attract_time_priorities(settings.time_priorities.as_deref())
+}
+
+/// Minutes after midnight for a 24-hour `HH:MM` time.
+fn attract_clock_minutes(time: &str) -> Option<u32> {
+    let (hours, minutes) = time.split_once(':')?;
+    let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
+    if !two_digits(hours) || !two_digits(minutes) {
+        return None;
+    }
+    let hours = hours.parse::<u32>().ok().filter(|hours| *hours < 24)?;
+    let minutes = minutes
+        .parse::<u32>()
+        .ok()
+        .filter(|minutes| *minutes < 60)?;
+    Some(hours * 60 + minutes)
+}
+
+fn validate_attract_time_priorities(windows: Option<&[AttractTimeWindow]>) -> Result<(), ApiError> {
+    let Some(windows) = windows else {
+        return Ok(());
+    };
+    let invalid = |message: &str| ApiError::bad_request("invalid_attract_time_priorities", message);
+    if windows.is_empty() {
+        return Err(invalid(
+            "time_priorities must list at least one window, or be null",
+        ));
+    }
+    if windows.len() > MAX_ATTRACT_TIME_WINDOWS {
+        return Err(invalid(&format!(
+            "time_priorities must not list more than {MAX_ATTRACT_TIME_WINDOWS} windows"
+        )));
+    }
+    for (index, window) in windows.iter().enumerate() {
+        let number = index + 1;
+        let (Some(start), Some(end)) = (
+            attract_clock_minutes(&window.start),
+            attract_clock_minutes(&window.end),
+        ) else {
+            return Err(invalid(&format!(
+                "window {number} start and end must be 24-hour HH:MM times"
+            )));
+        };
+        if start == end {
+            return Err(invalid(&format!(
+                "window {number} must not start and end at the same time"
+            )));
+        }
+        let mut days = window.days.clone();
+        days.sort();
+        days.dedup();
+        if days.len() != window.days.len() {
+            return Err(invalid(&format!("window {number} lists a day twice")));
+        }
+        if window.priorities.is_empty() || window.priorities.len() > MAX_ATTRACT_GAMES {
+            return Err(invalid(&format!(
+                "window {number} must give 1 to {MAX_ATTRACT_GAMES} games a priority"
+            )));
+        }
+        for (game_id, priority) in &window.priorities {
+            if !valid_attract_game_id(game_id) {
+                return Err(invalid("each game ID must be 1 to 128 bytes"));
+            }
+            if !(1..=MAX_ATTRACT_PRIORITY).contains(priority) {
+                return Err(invalid(&format!(
+                    "window {number} priority for {game_id} must be between 1 and {MAX_ATTRACT_PRIORITY}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_attract_game_id(game_id: &str) -> bool {
@@ -5187,6 +5297,7 @@ mod tests {
                 "order": null,
                 "game_ids": null,
                 "seat_priorities": null,
+                "time_priorities": null,
                 "updated_unix_ms": 0,
             })
         );
@@ -5201,6 +5312,10 @@ mod tests {
             "order": "shuffle",
             "game_ids": ["tmnt"],
             "seat_priorities": { "lobby": { "tmnt": 1 }, "bar-2": { "tmnt": 40 } },
+            "time_priorities": [
+                { "start": "17:00", "end": "23:30", "days": ["fri", "sat"], "priorities": { "tmnt": 1 } },
+                { "start": "22:00", "end": "02:00", "priorities": { "tmnt": 7 } },
+            ],
         });
         let (status, saved) =
             request_json(service, Method::PUT, "/api/v1/attract", Some(chosen)).await;
@@ -5215,6 +5330,10 @@ mod tests {
             saved["seat_priorities"],
             json!({ "bar-2": { "tmnt": 40 }, "lobby": { "tmnt": 1 } })
         );
+        assert_eq!(saved["time_priorities"][0]["days"], json!(["fri", "sat"]));
+        // A window saved without days lists none: every day.
+        assert_eq!(saved["time_priorities"][1]["days"], json!([]));
+        assert_eq!(saved["time_priorities"][1]["start"], "22:00");
         assert_eq!(saved["game_ids"], json!(["tmnt"]));
         assert!(saved["updated_unix_ms"].as_u64().unwrap() > 0);
 
@@ -5236,11 +5355,13 @@ mod tests {
         assert_eq!(cleared["easing"], Value::Null);
         assert_eq!(cleared["order"], Value::Null);
         assert_eq!(cleared["seat_priorities"], Value::Null);
+        assert_eq!(cleared["time_priorities"], Value::Null);
         assert_eq!(cleared["game_ids"], Value::Null);
     }
 
     #[tokio::test]
     async fn attract_settings_reject_invalid_values_without_saving() {
+        let window = |start: &str, end: &str, days: Value| json!({ "start": start, "end": end, "days": days, "priorities": { "tmnt": 1 } });
         let service = app().await.unwrap();
         register_host_and_catalog(&service).await;
         for (body, code) in [
@@ -5336,6 +5457,58 @@ mod tests {
                 "invalid_attract_settings",
             ),
             (
+                json!({ "time_priorities": [] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("9:00", "17:00", json!([]))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("24:00", "02:00", json!([]))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("09:60", "17:00", json!([]))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("09:00", "09:00", json!([]))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("09:00", "17:00", json!(["mon", "mon"]))] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [window("09:00", "17:00", json!(["monday"]))] }),
+                "invalid_attract_settings",
+            ),
+            (
+                json!({ "time_priorities": [{ "start": "09:00", "end": "17:00", "priorities": {} }] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [{ "start": "09:00", "end": "17:00", "priorities": { "tmnt": 0 } }] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
+                json!({ "time_priorities": [{ "start": "09:00", "end": "17:00", "priorities": { "missing": 1 } }] }),
+                "unknown_attract_game",
+            ),
+            (
+                json!({ "time_priorities": [{ "start": "09:00", "end": "17:00" }] }),
+                "invalid_attract_settings",
+            ),
+            (
+                json!({ "time_priorities": [{ "start": "09:00", "end": "17:00", "priorities": { "tmnt": 1 }, "seat": "lobby" }] }),
+                "invalid_attract_settings",
+            ),
+            (
+                json!({ "time_priorities": vec![window("09:00", "17:00", json!([])); 21] }),
+                "invalid_attract_time_priorities",
+            ),
+            (
                 json!({ "easing": "cubic-bezier(0, 0, 1, 1)" }),
                 "invalid_attract_settings",
             ),
@@ -5374,6 +5547,18 @@ mod tests {
             Some("text/javascript; charset=utf-8")
         );
         assert!(String::from_utf8(body).unwrap().contains("FourPlayAttract"));
+    }
+
+    #[test]
+    fn attract_clock_times_are_two_digit_24_hour() {
+        assert_eq!(super::attract_clock_minutes("00:00"), Some(0));
+        assert_eq!(super::attract_clock_minutes("09:05"), Some(545));
+        assert_eq!(super::attract_clock_minutes("23:59"), Some(1439));
+        for time in [
+            "24:00", "9:00", "09:5", "+9:00", "09:+5", "09:60", "0900", "09:00:00", "", "ab:cd",
+        ] {
+            assert_eq!(super::attract_clock_minutes(time), None, "{time:?}");
+        }
     }
 
     #[tokio::test]
