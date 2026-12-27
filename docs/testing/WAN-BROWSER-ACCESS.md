@@ -763,6 +763,8 @@ managed relay and retains any ingress/egress restrictions fail-closed. Do not
 remove tables or repeat startup blindly; send the output for review. Restrictions
 intentionally outlive a relay stop. No nft persistence or boot enablement is added:
 after reboot the relay remains disabled. Keep it disabled throughout commissioning.
+Once commissioning is finished, the separate [boot start](#start-turn-at-boot-adr-0010)
+reruns this tool at boot; the relay units themselves stay disabled.
 The bundle receipt is immutable creation-time provenance, not live service status.
 
 After success, TURN is running **host-only**, not available to LAN/WAN browsers.
@@ -817,6 +819,60 @@ failures or output discards. The relay remains host-only and disabled at boot.
 ```bash
 python3 tools/test-turn-egress-upgrade.py
 python3 tools/test-private-turn-bundle.py
+```
+
+After the upgrade, rerun `install-turn-boot-start.py --apply` if the boot start
+is installed, so its copy verifies the upgraded bundles.
+
+### Start TURN at boot (ADR-0010)
+
+Neither nft table is persistent and both relay units stay disabled, so without
+this the relay stays off after a reboot until someone runs
+`start-local-only-turn.py --apply`. The boot start reruns that same tool, with
+all of its checks, from a root-owned copy
+([ADR-0010](../adr/ADR-0010-turn-boot-start.md)):
+
+```bash
+sudo python3 deploy/systemd/install-turn-boot-start.py           # verify only
+sudo python3 deploy/systemd/install-turn-boot-start.py --apply
+systemctl is-enabled 4play-turn-boot.service                     # enabled
+```
+
+`--apply` copies the 17 files the start path loads into
+`/usr/local/lib/4play-turn-boot` with a hash receipt, so boot never runs files
+the login user can edit. It checks that the copy verifies the staged bundle and
+the installed units, then installs and enables `4play-turn-boot.service`. It
+starts nothing, works with TURN running, and leaves both relay units
+byte-identical and disabled. It refuses a differing unit file or an unknown
+directory at that path, and rolls back if anything fails.
+
+At boot the unit runs `start-local-only-turn.py --apply` up to 12 times,
+10 seconds apart, but retries only while no managed table is loaded and the
+relay is inactive, for example while the LAN address is not yet assigned. Once
+an attempt has loaded a table, a failure is final and the restrictions stay
+fail-closed, as after a failed manual start. If a managed table exists or the
+relay is already active at boot, it does nothing.
+
+**Rerun `--apply` after pulling changes to the TURN tools and after any bundle
+upgrade.** The copy is not updated by `git pull`; a stale copy fails its bundle
+check before changing anything, so TURN stays stopped after the next reboot.
+
+After a reboot:
+
+```bash
+systemctl status 4play-turn-boot.service --no-pager      # exited, status=0/SUCCESS
+journalctl -b -u 4play-turn-boot.service --no-pager      # every attempt's output
+systemctl is-active 4play-turn.service 4play-turn-egress.service
+sudo python3 tools/check-local-wan-edge.py --run
+```
+
+To go back to starting TURN by hand, run
+`sudo python3 deploy/systemd/install-turn-boot-start.py --remove`. It disables
+and deletes the boot unit and the copy, and never stops TURN or touches the
+tables.
+
+```bash
+python3 tools/test-turn-boot-start.py
 ```
 
 ### Application TURN credentials through systemd
@@ -921,6 +977,7 @@ python3 tools/test-webrtc-raw-publisher.py
 python3 tools/test-webrtc-multi-peer.py
 python3 tools/test-webrtc-turn-cleanup.py
 python3 tools/test-private-turn-bundle.py
+python3 tools/test-turn-boot-start.py
 python3 tools/test-private-turn-egress-results.py
 python3 tools/test-private-turn-stage.py
 python3 tools/test-private-turn-service-unit.py
