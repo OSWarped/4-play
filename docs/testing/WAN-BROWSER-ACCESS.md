@@ -47,6 +47,14 @@ header and fetch-site checks protect writes; form submissions require JSON.
   per seat. Same-session spectator reconnects renew/reuse the grant. These limits
   run inside allocation transactions, not in the UI. LAN allocation is unchanged.
 
+Edge acceptance, 2026-12-26: `sudo python3 tools/check-local-wan-edge.py --run`
+passed every check on the reference host through a disposable local nginx. It
+covered the Admin page, raw API refusal of seat and host tokens, Client V5 and
+its assets, the root redirect to `/client-v5`, 404s for unknown paths and
+denial of runtime-host routes, invitation sign-in, and rejection immediately
+after revocation. Live services and the firewall were not changed. This is not
+proof of internet media or of remote Admin over cellular.
+
 ## ICE configuration
 
 `GET /client-v2/webrtc-config` requires the scoped admission. LAN returns the

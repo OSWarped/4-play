@@ -95,6 +95,11 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   root redirects to `/client-v5`, and that an unknown V5 path is a 404.
   `tools/test-local-wan-edge.py`, including its real disposable-nginx test,
   passed on the reference host on 2026-12-26.
+- `sudo python3 tools/check-local-wan-edge.py --run` passed every check on the
+  reference host on 2026-12-26: Admin served, the raw API refusing seat and
+  host tokens, V5 and its assets, the root redirect, unknown-path and runtime
+  denial, invitation sign-in, and rejection straight after revocation. The live
+  services and firewall were left unchanged.
 
 Live state, 2026-12-26: the live nginx site
 (`/etc/nginx/sites-available/4play-arcade-staging`) redirects `/` to
@@ -103,8 +108,9 @@ file from before the edit is beside it as `4play-arcade-staging.pre-v5`. The
 public `/admin` page loads. Whether the rest of the live file matches the
 template, and whether `FOURPLAY_ADMIN_API_TOKEN` is set, were not checked.
 
-Remaining: `tools/check-local-wan-edge.py --run` on the reference host; remote
-Admin login, an artwork upload, and a game-import chunk over cellular.
+Remaining: remote Admin login, an artwork upload, and a game-import chunk over
+cellular (needs `FOURPLAY_ADMIN_API_TOKEN`); comparing the rest of the live
+nginx file with the template, or reapplying it.
 
 ### Browser back navigation (#15)
 
@@ -171,8 +177,8 @@ behavior to make it compile on Windows.
 
 Done on the reference host, 2026-12-26: the control plane built from `main` and
 restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
-isolated nginx test passed. Not yet done there: `cargo test --workspace`,
-`tools/check-local-wan-edge.py --run`, the reconciliation abandonment check,
+isolated nginx test and `tools/check-local-wan-edge.py --run` passed. Not yet
+done there: `cargo test --workspace`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
 
 Windows note: `git show <rev>:<path>` prints files with CRLF line endings on
@@ -262,8 +268,8 @@ merged that day replaced the earlier list.
    smoke tests, and the reconciliation abandonment check.
 2. Bring the live nginx site back in line with
    `deploy/nginx/arcade-public.conf.example` through
-   `deploy/nginx/activate-protected-edge.py`, after
-   `tools/check-local-wan-edge.py --run`; set `FOURPLAY_ADMIN_API_TOKEN` only if
+   `deploy/nginx/activate-protected-edge.py` (`tools/check-local-wan-edge.py
+   --run` passed on 2026-12-26); set `FOURPLAY_ADMIN_API_TOKEN` only if
    remote Admin is wanted, then test remote Admin over cellular.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
