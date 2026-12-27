@@ -167,8 +167,11 @@ before the 2026-12-26 hand edit is still beside it as
 `4play-arcade-staging.pre-v5`.
 
 Remaining: the phone browser check in `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; Admin
-login, an artwork upload and a game-import chunk over cellular; and adding
-`/api/v1/attract` to the edge's Admin allowlist (it returns 404 there).
+login, an artwork upload and a game-import chunk over cellular; and rerunning
+`sudo python3 deploy/nginx/activate-protected-edge.py --apply` so the live site
+picks up the template's new `/api/v1/attract` route (until then the Admin
+attract editor gets a 404 through the edge). The installed site is an accepted
+upgrade source, pinned by hash in `tools/test-protected-edge-activation.py`.
 
 ### Browser back navigation (#15)
 

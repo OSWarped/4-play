@@ -94,7 +94,7 @@ server {
     # server-level ones, so the full set is repeated; keep both lists in step.
     # The edge headers mark the request as remote, and the control plane then
     # accepts only FOURPLAY_ADMIN_API_TOKEN (never the seat or runtime-host token).
-    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
+    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|attract|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
         proxy_set_header Host arcade.blakemilam.com;
         include /etc/nginx/snippets/4play-wan-edge-key.conf;
         proxy_set_header X-4Play-Client-IP $remote_addr;

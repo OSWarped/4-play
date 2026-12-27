@@ -85,6 +85,30 @@ class ActivationTests(unittest.TestCase):
                 self.assertEqual(site.read_bytes(), before); run.assert_not_called()
 
 
+class UpgradeHistoryTests(unittest.TestCase):
+    # sha256 of the protected site installed on the reference host on 2026-12-27
+    # (before /api/v1/attract was allowed). It must stay an accepted upgrade source.
+    INSTALLED_2026_12_27 = "3e49419a4a0ab36aac3196cdbd04f8d7ee6b8e61171c8c51d7a1e06ecc6179f4"
+
+    def setUp(self):
+        # Compare the stored LF bytes, as on the Linux host; a Windows checkout may
+        # convert the template to CRLF.
+        lf = activation.candidate().replace(b"\r\n", b"\n")
+        patcher = patch.object(activation, "candidate", lambda: lf)
+        patcher.start(); self.addCleanup(patcher.stop)
+
+    def test_the_installed_site_is_an_accepted_upgrade_source(self):
+        import hashlib
+        digests = [hashlib.sha256(config).hexdigest() for config in activation.previous_candidates()]
+        self.assertIn(self.INSTALLED_2026_12_27, digests)
+        self.assertNotEqual(hashlib.sha256(activation.candidate()).hexdigest(), self.INSTALLED_2026_12_27)
+
+    def test_admin_block_matches_the_template_and_allows_attract(self):
+        self.assertEqual(activation.candidate().count(activation.ADMIN_BLOCK), 1)
+        self.assertIn(b"|attract|", activation.ADMIN_BLOCK)
+        self.assertNotIn(b"attract", activation.PRE_ATTRACT_ADMIN_BLOCK)
+
+
 class PlanTests(unittest.TestCase):
     def test_plan_is_unprivileged_and_does_not_run_checks(self):
         with patch.object(sys, "argv", ["activate"]), patch.object(activation, "run") as run, patch.object(activation, "preflight") as preflight, contextlib.redirect_stdout(io.StringIO()):

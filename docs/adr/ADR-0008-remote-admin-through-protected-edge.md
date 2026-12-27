@@ -47,7 +47,10 @@ TheGamesDB stage route the console calls.
 5. **Tests enforce the nginx invariants without nginx.** `tools/test-wan-nginx.py`
    checks that the only header-overriding location is the Admin API one and
    that it repeats every server-level header. It also matches the console's
-   paths, and the routes that must stay blocked, against the allowlist regex.
+   paths, and the routes that must stay blocked, against the allowlist regex,
+   and reads every `/api/v1/...` path out of `static/admin/*.js` so a route
+   added to Admin cannot be silently blocked by the edge. (`/api/v1/attract`,
+   added for the attract-mode editor, was missed until 2026-12-27.)
    The live checks confirm the seat and runtime-host tokens are refused through
    the edge.
 

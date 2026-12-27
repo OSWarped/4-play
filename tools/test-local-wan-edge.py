@@ -72,7 +72,7 @@ class EdgeTests(unittest.TestCase):
                 raise RuntimeError("fixture interruption")
             if kwargs.get("direct"): return 403, {}, b'{"code":"tester_edge_denied"}'
             # The protected edge: Admin served, raw API token-gated, runtime routes absent.
-            if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
+            if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract", "/api/v1/admin/tester-invitations"):
                 return 401, {}, b'{"code":"authentication_required"}'
             if path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
                         "/api/v1/runtime-hosts/reference-linux/heartbeat"):
@@ -92,7 +92,7 @@ class EdgeTests(unittest.TestCase):
                 self.assertNotIn(token, output.getvalue())
         # V5, its assets, the root redirect and an unknown V5 path were all checked.
         for path in ["/client-v5", "/client-v5/", "/client-v5/experience.js", "/client-v5/styles.css",
-                     "/client-v5/app-logo.png", "/", "/client-v5/unknown"]:
+                     "/client-v5/app-logo.png", "/", "/client-v5/unknown", "/api/v1/attract"]:
             self.assertIn(path, requested)
         # The check tried both service tokens on both Admin API paths.
         self.assertEqual(sorted(tried), sorted((f"Bearer {token}", path)
