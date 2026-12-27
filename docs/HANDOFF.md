@@ -127,9 +127,18 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   table deleted the same morning; closed-socket transfers then completed and
   Admin refreshed. The ingress guard table `inet fourplay_turn_local_only` is
   still loaded and is harmless. The fixed policy matches the relay user
-  positively; the host's two staged bundles need
-  `deploy/systemd/upgrade-turn-egress-policy.py --apply` before TURN is started
-  again, and `start-local-only-turn.py` refuses while the ingress table exists.
+  positively (#54).
+- Later on 2026-12-27, `upgrade-turn-egress-policy.py --apply` moved both
+  staged bundles to the fixed policy, the ingress table was removed, and
+  `start-local-only-turn.py --apply` started TURN again (10:07:14) with the new
+  egress table loaded. With TURN running, closed-socket loopback transfers
+  completed 10/10 (9 of 10 had stalled under the first policy) with no
+  retransmit failures or output discards. `tools/check-local-wan-edge.py --run`
+  was then rerun: the operator reported every check passing. No output was kept;
+  the invitation database shows two test invitations created at 10:07:25 and
+  10:08:26, each used once and then revoked, so both runs reached the
+  sign-in and revocation steps that follow the TURN and host checks. The
+  `/var/lib/nginx` temp folders were left untouched (#53).
 
 Live state, 2026-12-27: the live nginx site
 (`/etc/nginx/sites-available/4play-arcade-staging`) is byte-for-byte
@@ -157,9 +166,7 @@ refreshed once the egress table was gone. The file from
 before the 2026-12-26 hand edit is still beside it as
 `4play-arcade-staging.pre-v5`.
 
-Remaining: upgrade the staged TURN egress policy, remove the ingress table,
-start TURN again and rerun `tools/check-local-wan-edge.py --run`; the phone
-browser check in `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; Admin
+Remaining: the phone browser check in `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; Admin
 login, an artwork upload and a game-import chunk over cellular; and adding
 `/api/v1/attract` to the edge's Admin allowlist (it returns 404 there).
 
@@ -231,7 +238,8 @@ restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
 isolated nginx test passed. On 2026-12-27 the live nginx site was brought in
 line with the template and its live post-checks passed, the guarded TURN relay
 was started host-only, and `tools/check-local-wan-edge.py --run` passed in
-full; TURN was then stopped again because of the egress defect (ADR-0009).
+full; TURN was then stopped because of the egress defect (ADR-0009), its
+policy upgraded, and TURN restarted, after which the edge check was rerun.
 Not yet done there:
 `cargo test --workspace`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
@@ -322,8 +330,8 @@ merged that day replaced the earlier list.
 1. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
    smoke tests, and the reconciliation abandonment check.
 2. The live nginx site matches the template, and the full local edge check
-   passed (2026-12-27). Upgrade the staged TURN egress policy (ADR-0009), then
-   start TURN again and rerun the edge check. Run the phone browser check in
+   passed again with the upgraded TURN egress policy (2026-12-27). Run the
+   phone browser check in
    `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md` and test remote Admin
    over cellular. After a reboot, start the guarded relay again before
    rerunning the edge check.

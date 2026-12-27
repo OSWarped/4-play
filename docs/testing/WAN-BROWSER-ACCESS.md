@@ -68,6 +68,15 @@ of internet media or of remote Admin over cellular. Afterwards TURN was stopped
 again because its egress table stalled host-wide TCP; see the egress policy
 upgrade (ADR-0009) below.
 
+Edge acceptance, 2026-12-27, after the egress policy upgrade: with TURN running
+under the fixed policy, `sudo python3 tools/check-local-wan-edge.py --run` was
+rerun and the operator reported every check passing. No output was kept;
+the invitation database shows two test invitations created at 10:07:25 and
+10:08:26, each used once and then revoked, so both runs reached the
+sign-in and revocation steps that follow the TURN and host checks. The
+`/var/lib/nginx` temp folders were left untouched (#53). This is not proof of
+internet media or of remote Admin over cellular.
+
 Live edge, 2026-12-27: the live arcade site was replaced with
 `deploy/nginx/arcade-public.conf.example`. It had been running an earlier draft
 Admin block that dropped the edge headers on Admin API requests, so the control
@@ -799,7 +808,11 @@ bundles unchanged.
 
 Status, 2026-12-27: the defect was found on the reference host after TURN had
 been started for the edge check. TURN was stopped and `inet fourplay_turn`
-deleted; the ingress table is still loaded. The upgrade has not been run yet.
+deleted. Later that day the operator ran the upgrade above, removed the ingress
+table and started TURN again (10:07:14) with the new egress table loaded. With
+TURN running, a sender closing right after writing delivered 10/10 loopback
+transfers (9 of 10 had stalled under the first policy), with no retransmit
+failures or output discards. The relay remains host-only and disabled at boot.
 
 ```bash
 python3 tools/test-turn-egress-upgrade.py
