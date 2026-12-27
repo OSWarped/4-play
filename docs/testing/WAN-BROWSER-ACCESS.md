@@ -51,8 +51,20 @@ Edge acceptance, correction: a 2026-12-26 run of
 `sudo python3 tools/check-local-wan-edge.py --run` was recorded as a full pass,
 but it cannot have been one. The check stops at its host verification unless
 the guarded TURN services are active, and they had not run since 2026-12-05.
-The full local check, including invitation sign-in and revocation through the
-disposable nginx, is still outstanding.
+
+Edge acceptance, 2026-12-27: after
+`sudo python3 deploy/systemd/start-local-only-turn.py --apply` started the
+guarded relay host-only (all of its commissioning checks passed),
+`sudo python3 tools/check-local-wan-edge.py --run` passed in full on the
+reference host through a disposable loopback nginx. Every line of output was a
+`PASS:`. It covered the application setup, active application/TURN services and
+guard tables, the invitation database and enrollment files; the V5 root
+redirect and assets, Admin, and blocked runtime routes; refusal of the seat and
+runtime-host tokens and of forged trust headers; and a real invitation sign-in,
+secure cookie, scoped catalog and WAN ICE, then rejection immediately after
+revocation. Live nginx, the control plane and the firewall were unchanged
+afterwards. The relay remains host-only and disabled at boot. This is not proof
+of internet media or of remote Admin over cellular.
 
 Live edge, 2026-12-27: the live arcade site was replaced with
 `deploy/nginx/arcade-public.conf.example`. It had been running an earlier draft

@@ -95,13 +95,27 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   root redirects to `/client-v5`, and that an unknown V5 path is a 404.
   `tools/test-local-wan-edge.py`, including its real disposable-nginx test,
   passed on the reference host on 2026-12-26.
-- `sudo python3 tools/check-local-wan-edge.py --run` has **not** passed on the
-  reference host. A 2026-12-26 run was reported as passing, but no output was
-  kept, and the check's first step (`verify_host`) stops unless
-  `4play-turn.service` and `4play-turn-egress.service` are active. Neither has
-  run since the host booted on 2026-12-05 (`4play-turn` is disabled). The same
-  check is the gate inside `activate-protected-edge.py --apply`, which failed
-  for this reason on 2026-12-27.
+- A 2026-12-26 run of `sudo python3 tools/check-local-wan-edge.py --run` was
+  reported as passing, but no output was kept, and it cannot have passed: the
+  check's first step (`verify_host`) stops unless `4play-turn.service` and
+  `4play-turn-egress.service` are active, and neither had run since the host
+  booted on 2026-12-05. The same check is the gate inside
+  `activate-protected-edge.py --apply`, which failed for this reason on
+  2026-12-27.
+- On 2026-12-27, `sudo python3 deploy/systemd/start-local-only-turn.py --apply`
+  started the guarded relay host-only (09:08 local). Its namespace ingress test,
+  local UDP and TCP payload and allocation-release checks, and the non-root,
+  no-capability confinement check all passed. Both TURN units stay disabled at
+  boot and Debian coturn stays masked, so **the relay must be started again
+  after every reboot** before the edge check can run.
+- `sudo python3 tools/check-local-wan-edge.py --run` then passed in full on
+  2026-12-27, with every line of output a `PASS:`. It covered the
+  application setup, active application/TURN services and guard tables, the
+  invitation database and enrollment files; the V5 root redirect and assets,
+  Admin, and blocked runtime routes; refusal of the seat and runtime-host
+  tokens and of forged trust headers; a real invitation sign-in, then rejection
+  straight after revocation. Live nginx, the control plane and the firewall
+  were unchanged afterwards.
 
 Live state, 2026-12-27: the live nginx site
 (`/etc/nginx/sites-available/4play-arcade-staging`) is byte-for-byte
@@ -126,8 +140,7 @@ and the client API required tester access. Afterwards `/` redirected to
 before the 2026-12-26 hand edit is still beside it as
 `4play-arcade-staging.pre-v5`.
 
-Remaining: start the guarded TURN services and pass
-`tools/check-local-wan-edge.py --run` in full; the phone browser check in
+Remaining: the phone browser check in
 `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; and, if remote Admin is
 wanted, set `FOURPLAY_ADMIN_API_TOKEN`, then test Admin login, an artwork
 upload and a game-import chunk over cellular.
@@ -198,9 +211,10 @@ behavior to make it compile on Windows.
 Done on the reference host, 2026-12-26: the control plane built from `main` and
 restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
 isolated nginx test passed. On 2026-12-27 the live nginx site was brought in
-line with the template and its live post-checks passed. Not yet done there:
-`cargo test --workspace`, `tools/check-local-wan-edge.py --run` (needs the TURN
-services active), the reconciliation abandonment check,
+line with the template and its live post-checks passed, the guarded TURN relay
+was started host-only, and `tools/check-local-wan-edge.py --run` passed in
+full. Not yet done there:
+`cargo test --workspace`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
 
 Windows note: `git show <rev>:<path>` prints files with CRLF line endings on
@@ -288,10 +302,12 @@ merged that day replaced the earlier list.
 
 1. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
    smoke tests, and the reconciliation abandonment check.
-2. The live nginx site matches the template (2026-12-27). Start the guarded
-   TURN services and pass `tools/check-local-wan-edge.py --run` in full; set
+2. The live nginx site matches the template, and the full local edge check
+   passed (2026-12-27). Run the phone browser check in
+   `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; set
    `FOURPLAY_ADMIN_API_TOKEN` only if remote Admin is wanted, then test remote
-   Admin over cellular.
+   Admin over cellular. After a reboot, start the guarded relay again before
+   rerunning the edge check.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
 4. Record V5 acceptance; keep Client V4 served until then.
