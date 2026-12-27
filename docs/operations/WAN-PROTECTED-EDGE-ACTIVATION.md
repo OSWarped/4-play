@@ -81,7 +81,10 @@ were denied, and your existing sites/LAN still work. Never send the invitation.
 The gate needs the application services, `4play-turn.service` and
 `4play-turn-egress.service` to be active, plus the TURN nftables guard tables.
 If they are not, `--apply` fails before changing anything, with only the
-suppressed-details message.
+suppressed-details message. The relay is disabled at boot during
+commissioning, so after a reboot start it again first with
+`sudo python3 deploy/systemd/start-local-only-turn.py --apply` (see
+[browser access](../testing/WAN-BROWSER-ACCESS.md)).
 
 ## Immediate rollback
 
@@ -107,7 +110,8 @@ public site, with the root redirecting to `/client-v5`. On 2026-12-27 the live
 site, which held the earlier draft Admin block, was replaced with the template.
 `--apply` failed at the gate because the TURN services were inactive, so the
 template was installed with the script's `switch(candidate(), verify_public)`,
-and every live post-check passed. The full gate and the phone browser check
-above are still outstanding. After running or rerunning activation, record
+and every live post-check passed. The same day the guarded relay was started
+host-only and `tools/check-local-wan-edge.py --run` passed in full. The phone
+browser check above is still outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).
