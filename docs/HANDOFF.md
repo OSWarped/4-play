@@ -167,11 +167,14 @@ before the 2026-12-26 hand edit is still beside it as
 `4play-arcade-staging.pre-v5`.
 
 Remaining: the phone browser check in `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; Admin
-login, an artwork upload and a game-import chunk over cellular; and rerunning
-`sudo python3 deploy/nginx/activate-protected-edge.py --apply` so the live site
-picks up the template's new `/api/v1/attract` route (until then the Admin
-attract editor gets a 404 through the edge). The installed site is an accepted
-upgrade source, pinned by hash in `tools/test-protected-edge-activation.py`.
+login, an artwork upload and a game-import chunk over cellular.
+
+The template's Admin allowlist gained `/api/v1/attract` (#56). On 2026-12-27 at
+10:17:49 `sudo python3 deploy/nginx/activate-protected-edge.py --apply` upgraded
+the live site to it, with TURN running: its gate ran the edge check (its test
+invitation was used and revoked), and afterwards the live file equalled the
+template (`bf40e9f6…`), `/api/v1/attract` returned the remote gate's 401, and
+`/`, `/client-v5`, `/admin` and the runtime-route block behaved as before.
 
 ### Browser back navigation (#15)
 
