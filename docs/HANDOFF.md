@@ -107,7 +107,8 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   local UDP and TCP payload and allocation-release checks, and the non-root,
   no-capability confinement check all passed. Both TURN units stay disabled at
   boot and Debian coturn stays masked, so **the relay must be started again
-  after every reboot** before the edge check can run.
+  after every reboot** before the edge check can run, until the boot start
+  below is installed.
 - `sudo python3 tools/check-local-wan-edge.py --run` then passed in full on
   2026-12-27, with every line of output a `PASS:`. It covered the
   application setup, active application/TURN services and guard tables, the
@@ -175,6 +176,15 @@ the live site to it, with TURN running: its gate ran the edge check (its test
 invitation was used and revoked), and afterwards the live file equalled the
 template (`bf40e9f6…`), `/api/v1/attract` returned the remote gate's 401, and
 `/`, `/client-v5`, `/admin` and the runtime-route block behaved as before.
+
+TURN boot start (ADR-0010): `deploy/systemd/install-turn-boot-start.py --apply`
+copies the 17 files the guarded start loads into a root-owned
+`/usr/local/lib/4play-turn-boot` and enables `4play-turn-boot.service`, which
+runs `start-local-only-turn.py --apply` at boot with all its checks, retrying
+only while nothing has been changed on the host. The relay units stay disabled.
+`tools/test-turn-boot-start.py` and `systemd-analyze verify` of the unit pass on
+the reference host; it is **not yet installed there**, and needs its preflight,
+`--apply` and a reboot check.
 
 ### Browser back navigation (#15)
 
@@ -339,8 +349,11 @@ merged that day replaced the earlier list.
    passed again with the upgraded TURN egress policy (2026-12-27). Run the
    phone browser check in
    `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md` and test remote Admin
-   over cellular. After a reboot, start the guarded relay again before
-   rerunning the edge check.
+   over cellular. Install the TURN boot start
+   (`sudo python3 deploy/systemd/install-turn-boot-start.py --apply`, ADR-0010)
+   and confirm after a reboot that `4play-turn-boot.service` succeeded and the
+   edge check passes. Until it is installed, start the guarded relay by hand
+   after a reboot.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
 4. Record V5 acceptance; keep Client V4 served until then.
@@ -362,6 +375,10 @@ merged that day replaced the earlier list.
 - MAME catalog/runtime metadata is host-discovered and allowlisted; presentation
   metadata must not become an arbitrary launch channel.
 - Preview failure must never block start/join/play.
+- The TURN boot start runs a root-owned copy of the TURN tools, not the
+  checkout. After pulling TURN tool changes or upgrading the bundle, rerun
+  `install-turn-boot-start.py --apply`, or TURN stays stopped after the next
+  reboot (ADR-0010).
 - Explicit leave, temporary disconnect, presence-lease expiry, spectator
   presence, host loss, and stuck lifecycle transitions have different shutdown
   semantics (ADR-0007).

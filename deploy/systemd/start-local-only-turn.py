@@ -170,7 +170,7 @@ def main():
         finally:
             print("Commissioning failed; any installed restrictions are retained fail-closed. Do not remove tables or retry blindly; review the output.", file=sys.stderr)
         raise
-    print("PASS: verified candidate running host-only, non-root and without capabilities; relay remains disabled at boot")
+    print("PASS: verified candidate running host-only, non-root and without capabilities; 4play-turn.service itself stays disabled (an installed 4play-turn-boot.service reruns these checks at boot)")
     print("Dedicated ingress/egress restrictions are active. No public access, UFW/router, nginx or app configuration was enabled.")
 
 

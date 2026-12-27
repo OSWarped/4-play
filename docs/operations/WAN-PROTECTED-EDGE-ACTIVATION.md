@@ -81,8 +81,12 @@ were denied, and your existing sites/LAN still work. Never send the invitation.
 The gate needs the application services, `4play-turn.service` and
 `4play-turn-egress.service` to be active, plus the TURN nftables guard tables.
 If they are not, `--apply` fails before changing anything, with only the
-suppressed-details message. The relay is disabled at boot during
-commissioning, so after a reboot start it again first with
+suppressed-details message. The relay units stay disabled at boot. With
+`deploy/systemd/install-turn-boot-start.py --apply` installed
+([ADR-0010](../adr/ADR-0010-turn-boot-start.md)), `4play-turn-boot.service`
+starts the relay through its guarded checks after a reboot; check
+`journalctl -b -u 4play-turn-boot.service` if it is not running. Without it,
+start it first with
 `sudo python3 deploy/systemd/start-local-only-turn.py --apply` (see
 [browser access](../testing/WAN-BROWSER-ACCESS.md)). A host staged with the first
 TURN egress policy must run its one-time egress policy upgrade
