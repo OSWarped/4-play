@@ -78,6 +78,11 @@ website enrollment only. Public WAN signaling/media/firewall acceptance follows.
 Report whether the invitation page appeared, login/catalog worked, private routes
 were denied, and your existing sites/LAN still work. Never send the invitation.
 
+The gate needs the application services, `4play-turn.service` and
+`4play-turn-egress.service` to be active, plus the TURN nftables guard tables.
+If they are not, `--apply` fails before changing anything, with only the
+suppressed-details message.
+
 ## Immediate rollback
 
 ```bash
@@ -86,6 +91,8 @@ sudo python3 deploy/nginx/activate-protected-edge.py --apply --restore-staging
 
 This restores the known 503 page using the same validation/reload transaction;
 it does not require the application or invitation database to be healthy.
+It takes the public site down. A failed `--apply` without a `ROLLBACK:` line
+changed nothing, so do not run this to recover from one.
 Keys, invitations, application configuration and media restrictions are retained.
 If a rollback fails, stop and report the token-safe output; do not open media
 ports or disable unrelated sites as a workaround.
@@ -96,6 +103,11 @@ No activation result for this step is recorded in the repository. The managed
 configuration has since gained Client V5 routes, longer artwork timeouts for
 cellular clients, and an in-place upgrade from the previous protected contents
 (`activate-protected-edge.py`). On 2026-12-26 the edge was confirmed serving the
-public site, with the root redirecting to `/client-v5`. After running or rerunning activation, record
+public site, with the root redirecting to `/client-v5`. On 2026-12-27 the live
+site, which held the earlier draft Admin block, was replaced with the template.
+`--apply` failed at the gate because the TURN services were inactive, so the
+template was installed with the script's `switch(candidate(), verify_public)`,
+and every live post-check passed. The full gate and the phone browser check
+above are still outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).
