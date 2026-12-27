@@ -30,6 +30,11 @@ ORIGIN = "https://" + DOMAIN
 SOURCE_IP = "192.168.20.68"
 BACKEND_PORT = 8080
 SOURCE = ROOT / "deploy/nginx/arcade-public.conf.example"
+# nginx's temp folders. Debian builds them in as absolute /var/lib/nginx paths,
+# which -p does not move. A root-started nginx hands its temp folders to its
+# worker user (nobody here), which would lock the live www-data workers out of
+# them, so the fixture keeps all of them in its own directory.
+TEMP_PATHS = ("client_body", "proxy", "fastcgi", "uwsgi", "scgi")
 
 
 def run(args):
@@ -45,8 +50,9 @@ def render(root, http_port, tls_port):
     text = text.replace("/var/log/nginx/4play-wan-error.log", (root / "error.log").as_posix())
     if "listen 80;" in text or "listen 443 ssl;" in text:
         raise RuntimeError("Failed to isolate fixture listeners")
+    temp = "".join(f"{name}_temp_path {(root / (name + '-temp')).as_posix()};\n" for name in TEMP_PATHS)
     return (f"daemon off;\npid {root.as_posix()}/nginx.pid;\nerror_log {root.as_posix()}/master.log crit;\n"
-            "events {}\nhttp {\naccess_log off;\nproxy_buffering off;\nproxy_request_buffering off;\n" + text + "\n}\n")
+            "events {}\nhttp {\naccess_log off;\nproxy_buffering off;\nproxy_request_buffering off;\n" + temp + text + "\n}\n")
 
 
 def request(port, path, *, method="GET", data=None, cookie=None, extra=None, direct=False):

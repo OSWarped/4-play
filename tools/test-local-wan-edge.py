@@ -32,6 +32,13 @@ class EdgeTests(unittest.TestCase):
         self.assertIn("include /etc/nginx/snippets/4play-wan-edge-key.conf;", text)
         self.assertNotIn("/var/log/nginx/", text)
 
+    def test_render_keeps_every_temp_folder_out_of_the_live_nginx(self):
+        # A root-started fixture would otherwise take /var/lib/nginx from www-data.
+        text = edge.render(Path("/run/fixture"), 18080, 18443)
+        for name in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"):
+            self.assertIn(f"{name}_temp_path /run/fixture/{name}-temp;", text)
+        self.assertNotIn("/var/lib/nginx", text)
+
     def test_plan_never_opens_credentials_or_starts_services(self):
         with patch.object(sys, "argv", ["edge"]), patch.object(edge, "run") as run, patch.object(edge, "fixture") as fixture, contextlib.redirect_stdout(io.StringIO()):
             edge.main(); run.assert_not_called(); fixture.assert_not_called()

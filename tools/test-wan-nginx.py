@@ -147,7 +147,11 @@ class NginxTests(unittest.TestCase):
                 text = text.replace("/var/log/nginx/4play-wan-error.log", (root/"error.log").as_posix())
                 text = text.replace("http://127.0.0.1:8080", f"http://127.0.0.1:{backend.server_port}")
                 config = root / "nginx.conf"
-                config.write_text(f"daemon off;\nerror_log stderr;\npid {root.as_posix()}/nginx.pid;\nevents {{}}\nhttp {{\naccess_log off;\nclient_body_temp_path {root.as_posix()}/client-body;\n{text}\n}}\n", encoding="utf-8")
+                # Keep every temp folder private: the defaults are the live nginx's
+                # /var/lib/nginx folders, which a sudo run would take from www-data.
+                temp = "".join(f"{name}_temp_path {root.as_posix()}/{name}-temp;\n"
+                               for name in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"))
+                config.write_text(f"daemon off;\nerror_log stderr;\npid {root.as_posix()}/nginx.pid;\nevents {{}}\nhttp {{\naccess_log off;\n{temp}{text}\n}}\n", encoding="utf-8")
                 process = subprocess.Popen([nginx, "-e", "stderr", "-p", str(root), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 # Only this throwaway self-signed fixture disables certificate validation.
                 context = ssl._create_unverified_context()
