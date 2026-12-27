@@ -84,7 +84,9 @@ If they are not, `--apply` fails before changing anything, with only the
 suppressed-details message. The relay is disabled at boot during
 commissioning, so after a reboot start it again first with
 `sudo python3 deploy/systemd/start-local-only-turn.py --apply` (see
-[browser access](../testing/WAN-BROWSER-ACCESS.md)).
+[browser access](../testing/WAN-BROWSER-ACCESS.md)). A host staged with the first
+TURN egress policy must run its one-time egress policy upgrade
+([ADR-0009](../adr/ADR-0009-turn-egress-owner-match.md)) before starting TURN.
 
 ## Immediate rollback
 

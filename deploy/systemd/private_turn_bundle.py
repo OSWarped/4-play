@@ -13,17 +13,7 @@ def addresses(local, public):
     return str(local), str(public)
 
 
-def egress_rules(uid, local, public):
-    local, public = addresses(local, public)
-    if type(uid) is not int or not 1 <= uid < 2**31:
-        raise ValueError("A non-root dedicated service UID is required")
-    # This table never flushes or alters UFW/global rules. A second installation
-    # must explicitly review/remove this exact table while TURN is stopped.
-    return f"""table inet fourplay_turn {{
-  chain output {{
-    type filter hook output priority -10; policy accept;
-    meta skuid != {uid} return
-    meta nfproto ipv6 counter drop
+RESTRICTIONS = """    meta nfproto ipv6 counter drop
     udp sport 3478 ct state established counter accept
     tcp sport 3478 ct state established counter accept
     ip daddr {{ {local}, {public} }} udp dport 50000-50999 counter accept
@@ -32,7 +22,45 @@ def egress_rules(uid, local, public):
     ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }} counter drop
     udp sport 52000-52199 counter accept
     counter drop
+"""
+
+
+def checked(uid, local, public):
+    local, public = addresses(local, public)
+    if type(uid) is not int or not 1 <= uid < 2**31:
+        raise ValueError("A non-root dedicated service UID is required")
+    return local, public
+
+
+def egress_rules(uid, local, public):
+    local, public = checked(uid, local, public)
+    # This table never flushes or alters UFW/global rules. A second installation
+    # must explicitly review/remove this exact table while TURN is stopped.
+    # Match the relay UID positively. nftables cannot read the owner of a packet
+    # sent after its socket was closed (orphaned TCP data, FINs, RSTs); with a
+    # "skuid != uid return" guard such packets from EVERY process fell through to
+    # the drops below and stalled host-wide TCP. Unknown owners are now accepted:
+    # the relay has no TCP relay (no-tcp-relay), so its orphaned packets can only
+    # belong to connections this policy already allowed.
+    return f"""table inet fourplay_turn {{
+  chain output {{
+    type filter hook output priority -10; policy accept;
+    meta skuid {uid} jump relay
   }}
+  chain relay {{
+{RESTRICTIONS.format(local=local, public=public)}  }}
+}}
+"""
+
+
+def legacy_egress_rules(uid, local, public):
+    """The first installed policy, kept only so upgrade tools can recognise it."""
+    local, public = checked(uid, local, public)
+    return f"""table inet fourplay_turn {{
+  chain output {{
+    type filter hook output priority -10; policy accept;
+    meta skuid != {uid} return
+{RESTRICTIONS.format(local=local, public=public)}  }}
 }}
 """
 

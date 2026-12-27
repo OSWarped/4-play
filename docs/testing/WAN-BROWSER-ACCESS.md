@@ -64,7 +64,9 @@ runtime-host tokens and of forged trust headers; and a real invitation sign-in,
 secure cookie, scoped catalog and WAN ICE, then rejection immediately after
 revocation. Live nginx, the control plane and the firewall were unchanged
 afterwards. The relay remains host-only and disabled at boot. This is not proof
-of internet media or of remote Admin over cellular.
+of internet media or of remote Admin over cellular. Afterwards TURN was stopped
+again because its egress table stalled host-wide TCP; see the egress policy
+upgrade (ADR-0009) below.
 
 Live edge, 2026-12-27: the live arcade site was replaced with
 `deploy/nginx/arcade-public.conf.example`. It had been running an earlier draft
@@ -763,6 +765,45 @@ guard and genuine remote browser acceptance are still subsequent reviewed steps.
 python3 tools/test-local-turn-commission.py
 # Additional unprivileged kernel packet validation on the reference host:
 unshare --user --map-root-user python3 tools/test-turn-local-guard.py
+```
+
+### Egress policy upgrade (ADR-0009)
+
+The first egress policy began with `meta skuid != <relay uid> return`. Packets a
+process sends after closing its socket have no readable owner, so they fell
+through to the relay drops and stalled TCP for **every** service while the table
+was loaded (see
+[ADR-0009](../adr/ADR-0009-turn-egress-owner-match.md)). The policy now matches
+the relay user positively (`meta skuid <uid> jump relay`); the nine restrictions
+are unchanged. Hosts staged with the first policy must upgrade both bundles
+before TURN is started again; every bundle verifier refuses them until then.
+
+```bash
+sudo systemctl stop 4play-turn.service
+sudo systemctl stop 4play-turn-egress.service
+sudo nft delete table inet fourplay_turn          # only if it is loaded
+sudo python3 deploy/systemd/upgrade-turn-egress-policy.py          # verify only
+sudo python3 deploy/systemd/upgrade-turn-egress-policy.py --apply
+sudo nft delete table inet fourplay_turn_local_only   # the start tool re-adds it
+sudo python3 deploy/systemd/start-local-only-turn.py --apply
+```
+
+The upgrade refuses while a TURN unit is active or the egress table is loaded,
+and unless both `/etc/4play-turn` and `/etc/4play-turn-policy1` match the first
+policy exactly. It reruns `tools/test-private-turn-egress.py`, which now also
+checks that a non-relay TCP sender closing with 400 KB queued is delivered in
+full, then atomically replaces only `egress.nft` and the two receipts, restoring
+them if anything fails. The secret, service units and installed unit files are
+unchanged, and it starts nothing and loads no rules. A second run reports the
+bundles unchanged.
+
+Status, 2026-12-27: the defect was found on the reference host after TURN had
+been started for the edge check. TURN was stopped and `inet fourplay_turn`
+deleted; the ingress table is still loaded. The upgrade has not been run yet.
+
+```bash
+python3 tools/test-turn-egress-upgrade.py
+python3 tools/test-private-turn-bundle.py
 ```
 
 ### Application TURN credentials through systemd
