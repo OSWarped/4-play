@@ -116,6 +116,20 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   tokens and of forged trust headers; a real invitation sign-in, then rejection
   straight after revocation. Live nginx, the control plane and the firewall
   were unchanged afterwards.
+- That check's throwaway nginx, started as root, handed `/var/lib/nginx`'s
+  temp folders to `nobody` (09:09:43), so the live `www-data` workers failed
+  on large responses and uploads until `chown -R www-data` restored them
+  (09:29). The fixture now keeps its temp folders private (#53).
+- **TURN egress defect (ADR-0009).** The relay's `inet fourplay_turn` egress
+  table, loaded with TURN, dropped packets that any process sent after closing
+  its socket, stalling TCP host-wide; Admin's 200 KB `/api/v1/sessions`
+  response stopped at about 114 KB through the edge. TURN was stopped and that
+  table deleted the same morning; closed-socket transfers then completed and
+  Admin refreshed. The ingress guard table `inet fourplay_turn_local_only` is
+  still loaded and is harmless. The fixed policy matches the relay user
+  positively; the host's two staged bundles need
+  `deploy/systemd/upgrade-turn-egress-policy.py --apply` before TURN is started
+  again, and `start-local-only-turn.py` refuses while the ingress table exists.
 
 Live state, 2026-12-27: the live nginx site
 (`/etc/nginx/sites-available/4play-arcade-staging`) is byte-for-byte
@@ -136,14 +150,18 @@ Admin API returned 401 and refused the seat and runtime-host tokens; bootstrap
 and the client API required tester access. Afterwards `/` redirected to
 `/client-v5`, V5 and its assets loaded, `/client-v5/unknown` returned 404, and
 `/api/v1/games` answered "remote administration requires the Admin API token".
-`FOURPLAY_ADMIN_API_TOKEN` is not set, so remote Admin is off. The file from
+`FOURPLAY_ADMIN_API_TOKEN` was then set in `/etc/4play/4play.env` (and replaced
+once after it was exposed), and the control plane restarted; an Admin sign-in
+through the public hostname from the home network worked and the catalog
+refreshed once the egress table was gone. The file from
 before the 2026-12-26 hand edit is still beside it as
 `4play-arcade-staging.pre-v5`.
 
-Remaining: the phone browser check in
-`docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; and, if remote Admin is
-wanted, set `FOURPLAY_ADMIN_API_TOKEN`, then test Admin login, an artwork
-upload and a game-import chunk over cellular.
+Remaining: upgrade the staged TURN egress policy, remove the ingress table,
+start TURN again and rerun `tools/check-local-wan-edge.py --run`; the phone
+browser check in `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; Admin
+login, an artwork upload and a game-import chunk over cellular; and adding
+`/api/v1/attract` to the edge's Admin allowlist (it returns 404 there).
 
 ### Browser back navigation (#15)
 
@@ -213,7 +231,8 @@ restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
 isolated nginx test passed. On 2026-12-27 the live nginx site was brought in
 line with the template and its live post-checks passed, the guarded TURN relay
 was started host-only, and `tools/check-local-wan-edge.py --run` passed in
-full. Not yet done there:
+full; TURN was then stopped again because of the egress defect (ADR-0009).
+Not yet done there:
 `cargo test --workspace`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
 
@@ -303,10 +322,10 @@ merged that day replaced the earlier list.
 1. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
    smoke tests, and the reconciliation abandonment check.
 2. The live nginx site matches the template, and the full local edge check
-   passed (2026-12-27). Run the phone browser check in
-   `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; set
-   `FOURPLAY_ADMIN_API_TOKEN` only if remote Admin is wanted, then test remote
-   Admin over cellular. After a reboot, start the guarded relay again before
+   passed (2026-12-27). Upgrade the staged TURN egress policy (ADR-0009), then
+   start TURN again and rerun the edge check. Run the phone browser check in
+   `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md` and test remote Admin
+   over cellular. After a reboot, start the guarded relay again before
    rerunning the edge check.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.

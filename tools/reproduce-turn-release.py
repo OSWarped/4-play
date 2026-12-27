@@ -52,7 +52,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="4play-release-repro-") as directory:
         root = Path(directory)
         rules = egress_rules(1, "192.168.20.68", "45.24.46.155")
-        rules = rules.replace("meta skuid != 1 return", "meta mark 1 return\n    meta skuid != 0 return")
+        # Restrict root's fixture relay, but never the marked fixture client.
+        rules = rules.replace("meta skuid 1 jump relay", "meta mark != 1 meta skuid 0 jump relay")
         rule_file = root / "fixture.nft"
         rule_file.write_text(rules)
         subprocess.run(["/usr/sbin/nft", "-f", str(rule_file)], check=True)

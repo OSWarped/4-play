@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 spec = importlib.util.spec_from_file_location("turn_bundle", Path(__file__).resolve().parents[1] / "deploy/systemd/private_turn_bundle.py")
 bundle = importlib.util.module_from_spec(spec)
@@ -44,6 +45,43 @@ def validate_udp_result(returncode, data, allowed):
             raise AssertionError("Allowed UDP packet was blocked or did not arrive")
     elif data is not None:
         raise AssertionError("Forbidden UDP packet reached the receiver")
+
+
+ORPHAN_SENDER = """import socket,sys
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+s.bind(('127.0.0.1',int(sys.argv[1]))); s.listen(1)
+print('ready',flush=True)
+c,_=s.accept(); c.sendall(b'x'*int(sys.argv[2])); c.close()
+"""
+
+
+def orphaned_tcp_completes(size=400000, port=47123, uid=0):
+    """A non-relay process that closes right after writing must still deliver.
+
+    The kernel sends the unsent tail after close(), when nftables can no longer
+    read the socket owner. The first policy dropped exactly those packets.
+    """
+    process = subprocess.Popen([sys.executable, "-c", ORPHAN_SENDER, str(port), str(size)],
+                               user=uid, cwd="/", stdout=subprocess.PIPE)
+    try:
+        assert process.stdout.readline() == b"ready\n"
+        received = 0
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as receiver:
+            # Read late, so the sender has closed with data still queued.
+            time.sleep(.3)
+            while True:
+                data = receiver.recv(65536)
+                if not data: break
+                received += len(data)
+        if received != size:
+            raise AssertionError(f"Orphaned TCP data was dropped: {received} of {size} bytes")
+        assert process.wait(timeout=3) == 0
+    except socket.timeout:
+        raise AssertionError("Orphaned TCP data stalled") from None
+    finally:
+        if process.poll() is None:
+            process.kill(); process.wait(timeout=3)
+        process.stdout.close()
 
 
 def main():
@@ -105,6 +143,8 @@ def main():
         print("PASS: unrelated LAN/loopback services, IPv6 and non-relay public egress blocked")
         udp("192.168.20.68", 8080, 52010, True, uid=0)
         print("PASS: other UIDs are unaffected")
+        orphaned_tcp_completes()
+        print("PASS: other UIDs' TCP data sent after close() is delivered, not dropped")
         # Listener responses must still work. Only existing conntrack replies,
         # not arbitrary packets bound to source 3478, receive this exception.
         reply_worker = """import socket
