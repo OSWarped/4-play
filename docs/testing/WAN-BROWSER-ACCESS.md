@@ -47,12 +47,20 @@ header and fetch-site checks protect writes; form submissions require JSON.
   per seat. Same-session spectator reconnects renew/reuse the grant. These limits
   run inside allocation transactions, not in the UI. LAN allocation is unchanged.
 
-Edge acceptance, 2026-12-26: `sudo python3 tools/check-local-wan-edge.py --run`
-passed every check on the reference host through a disposable local nginx. It
-covered the Admin page, raw API refusal of seat and host tokens, Client V5 and
-its assets, the root redirect to `/client-v5`, 404s for unknown paths and
-denial of runtime-host routes, invitation sign-in, and rejection immediately
-after revocation. Live services and the firewall were not changed. This is not
+Edge acceptance, correction: a 2026-12-26 run of
+`sudo python3 tools/check-local-wan-edge.py --run` was recorded as a full pass,
+but it cannot have been one. The check stops at its host verification unless
+the guarded TURN services are active, and they had not run since 2026-12-05.
+The full local check, including invitation sign-in and revocation through the
+disposable nginx, is still outstanding.
+
+Live edge, 2026-12-27: the live arcade site was replaced with
+`deploy/nginx/arcade-public.conf.example`. It had been running an earlier draft
+Admin block that dropped the edge headers on Admin API requests, so the control
+plane treated them as LAN requests. The activation script's live post-checks
+all passed: client and Admin pages served, runtime routes 404, Admin API 401
+with the seat and runtime-host tokens refused, and tester access required for
+bootstrap and the client API. The root redirects to `/client-v5`. This is not
 proof of internet media or of remote Admin over cellular.
 
 ## ICE configuration

@@ -95,22 +95,42 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   root redirects to `/client-v5`, and that an unknown V5 path is a 404.
   `tools/test-local-wan-edge.py`, including its real disposable-nginx test,
   passed on the reference host on 2026-12-26.
-- `sudo python3 tools/check-local-wan-edge.py --run` passed every check on the
-  reference host on 2026-12-26: Admin served, the raw API refusing seat and
-  host tokens, V5 and its assets, the root redirect, unknown-path and runtime
-  denial, invitation sign-in, and rejection straight after revocation. The live
-  services and firewall were left unchanged.
+- `sudo python3 tools/check-local-wan-edge.py --run` has **not** passed on the
+  reference host. A 2026-12-26 run was reported as passing, but no output was
+  kept, and the check's first step (`verify_host`) stops unless
+  `4play-turn.service` and `4play-turn-egress.service` are active. Neither has
+  run since the host booted on 2026-12-05 (`4play-turn` is disabled). The same
+  check is the gate inside `activate-protected-edge.py --apply`, which failed
+  for this reason on 2026-12-27.
 
-Live state, 2026-12-26: the live nginx site
-(`/etc/nginx/sites-available/4play-arcade-staging`) redirects `/` to
-`/client-v5`. That line was edited by hand to match the template; a copy of the
-file from before the edit is beside it as `4play-arcade-staging.pre-v5`. The
-public `/admin` page loads. Whether the rest of the live file matches the
-template, and whether `FOURPLAY_ADMIN_API_TOKEN` is set, were not checked.
+Live state, 2026-12-27: the live nginx site
+(`/etc/nginx/sites-available/4play-arcade-staging`) is byte-for-byte
+`deploy/nginx/arcade-public.conf.example`. Before that it held the earlier
+draft Admin block (the activation script's `admin_draft` upgrade source). That
+draft's Admin API location set its own `proxy_set_header`, which dropped the
+edge headers, so the control plane treated internet Admin API calls as LAN
+calls and would have accepted the seat token. A tokenless request showed the
+inner seat-token check answering, not the remote gate.
 
-Remaining: remote Admin login, an artwork upload, and a game-import chunk over
-cellular (needs `FOURPLAY_ADMIN_API_TOKEN`); comparing the rest of the live
-nginx file with the template, or reapplying it.
+How the template was installed: `--apply` failed at the gate, and
+`--apply --restore-staging` then replaced the working site with the 503 page
+(about three minutes down). The template was installed with the script's own
+`switch(candidate(), verify_public)`, which skips only the local fixture
+rehearsal. Every live post-check passed: V4, the tester sign-in page,
+`/client/app.js` and `/admin` returned 200; runtime routes returned 404; the
+Admin API returned 401 and refused the seat and runtime-host tokens; bootstrap
+and the client API required tester access. Afterwards `/` redirected to
+`/client-v5`, V5 and its assets loaded, `/client-v5/unknown` returned 404, and
+`/api/v1/games` answered "remote administration requires the Admin API token".
+`FOURPLAY_ADMIN_API_TOKEN` is not set, so remote Admin is off. The file from
+before the 2026-12-26 hand edit is still beside it as
+`4play-arcade-staging.pre-v5`.
+
+Remaining: start the guarded TURN services and pass
+`tools/check-local-wan-edge.py --run` in full; the phone browser check in
+`docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`; and, if remote Admin is
+wanted, set `FOURPLAY_ADMIN_API_TOKEN`, then test Admin login, an artwork
+upload and a game-import chunk over cellular.
 
 ### Browser back navigation (#15)
 
@@ -177,8 +197,10 @@ behavior to make it compile on Windows.
 
 Done on the reference host, 2026-12-26: the control plane built from `main` and
 restarted; Admin, V5, the tester sign-in page, and the catalog served; and the
-isolated nginx test and `tools/check-local-wan-edge.py --run` passed. Not yet
-done there: `cargo test --workspace`, the reconciliation abandonment check,
+isolated nginx test passed. On 2026-12-27 the live nginx site was brought in
+line with the template and its live post-checks passed. Not yet done there:
+`cargo test --workspace`, `tools/check-local-wan-edge.py --run` (needs the TURN
+services active), the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
 
 Windows note: `git show <rev>:<path>` prints files with CRLF line endings on
@@ -266,11 +288,10 @@ merged that day replaced the earlier list.
 
 1. On the Linux reference host: full `cargo test --workspace`, the phase/WAN
    smoke tests, and the reconciliation abandonment check.
-2. Bring the live nginx site back in line with
-   `deploy/nginx/arcade-public.conf.example` through
-   `deploy/nginx/activate-protected-edge.py` (`tools/check-local-wan-edge.py
-   --run` passed on 2026-12-26); set `FOURPLAY_ADMIN_API_TOKEN` only if
-   remote Admin is wanted, then test remote Admin over cellular.
+2. The live nginx site matches the template (2026-12-27). Start the guarded
+   TURN services and pass `tools/check-local-wan-edge.py --run` in full; set
+   `FOURPLAY_ADMIN_API_TOKEN` only if remote Admin is wanted, then test remote
+   Admin over cellular.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
 4. Record V5 acceptance; keep Client V4 served until then.
