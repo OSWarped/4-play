@@ -26,8 +26,8 @@ ATTEMPTS = 12
 DELAY = 10
 
 
-def run(args, **kwargs):
-    return subprocess.run(args, timeout=60, **kwargs)
+def run(args, timeout=60, **kwargs):
+    return subprocess.run(args, timeout=timeout, **kwargs)
 
 
 def managed_tables():
