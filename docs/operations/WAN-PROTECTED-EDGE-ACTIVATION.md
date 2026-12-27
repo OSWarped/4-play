@@ -113,7 +113,10 @@ site, which held the earlier draft Admin block, was replaced with the template.
 `--apply` failed at the gate because the TURN services were inactive, so the
 template was installed with the script's `switch(candidate(), verify_public)`,
 and every live post-check passed. The same day the guarded relay was started
-host-only and `tools/check-local-wan-edge.py --run` passed in full. The phone
-browser check above is still outstanding. After running or rerunning activation, record
+host-only and `tools/check-local-wan-edge.py --run` passed in full. The template
+has since added `/api/v1/attract` to the Admin API allowlist; the site installed
+on 2026-12-27 is an accepted upgrade source, so rerun `--apply` (with the TURN
+services running) to install it. The phone browser check above is still
+outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).

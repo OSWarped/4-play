@@ -49,7 +49,7 @@ ADMIN_BLOCK = b'''
     # server-level ones, so the full set is repeated; keep both lists in step.
     # The edge headers mark the request as remote, and the control plane then
     # accepts only FOURPLAY_ADMIN_API_TOKEN (never the seat or runtime-host token).
-    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
+    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|attract|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
         proxy_set_header Host arcade.blakemilam.com;
         include /etc/nginx/snippets/4play-wan-edge-key.conf;
         proxy_set_header X-4Play-Client-IP $remote_addr;
@@ -66,6 +66,12 @@ ADMIN_BLOCK = b'''
         proxy_pass http://127.0.0.1:8080;
     }
 '''
+
+# The Admin block installed on the reference host on 2026-12-27, before the
+# allowlist gained /api/v1/attract (the attract-mode editor). Upgrade source only.
+PRE_ATTRACT_ADMIN_BLOCK = ADMIN_BLOCK.replace(b"|active-sessions|attract|", b"|active-sessions|")
+if PRE_ATTRACT_ADMIN_BLOCK == ADMIN_BLOCK:
+    raise RuntimeError("ADMIN_BLOCK no longer contains the attract route")
 
 # An earlier unreleased draft of the Admin block. Its API location dropped the
 # server-level edge headers; accept it only so an edge running it can upgrade.
@@ -119,7 +125,8 @@ def previous_candidates():
     before_admin = replaced(current, ADMIN_BLOCK, b"")
     before_artwork = replaced(replaced(before_admin, LONG_LOGO, SHORT_LOGO), ARTWORK_ASSETS, b"")
     admin_draft = replaced(current, ADMIN_BLOCK, DRAFT_ADMIN_BLOCK)
-    return (before_admin, before_artwork, admin_draft)
+    before_attract = replaced(current, ADMIN_BLOCK, PRE_ATTRACT_ADMIN_BLOCK)
+    return (before_admin, before_artwork, admin_draft, before_attract)
 
 
 def preflight():
@@ -148,7 +155,7 @@ def verify_public():
         print(f"PASS: blocked route {path} returned 404")
     edge.require(edge.request(443, "/admin"), 200)
     print("PASS: live admin returned 200")
-    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
+    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract", "/api/v1/admin/tester-invitations"):
         edge.require(edge.request(443, path), 401, "authentication_required")
         print(f"PASS: protected admin API {path} returned 401")
     edge.reject_service_tokens(443, setup)

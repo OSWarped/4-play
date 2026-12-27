@@ -18,7 +18,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "deploy/nginx/arcade-public.conf.
 # Raw API paths the Admin console calls (static/admin/*.js); all must pass the edge.
 ADMIN_API_PATHS = [
     "/api/v1/games", "/api/v1/games/aliens/metadata", "/api/v1/games/aliens/metadata/thegamesdb/stage",
-    "/api/v1/runtime-hosts", "/api/v1/sessions", "/api/v1/active-sessions", "/api/v1/sessions/cleanup-stale",
+    "/api/v1/runtime-hosts", "/api/v1/sessions", "/api/v1/active-sessions", "/api/v1/attract",
+    "/api/v1/sessions/cleanup-stale",
     "/api/v1/experimental/webrtc/status", "/api/v1/sessions/s1", "/api/v1/sessions/s1/notes",
     "/api/v1/sessions/s1/stop", "/api/v1/sessions/s1/spectators", "/api/v1/sessions/s1/spectators/g1",
     "/api/v1/admin/tester-invitations", "/api/v1/admin/tester-invitations/i1", "/api/v1/admin/game-imports",
@@ -93,6 +94,22 @@ class NginxTests(unittest.TestCase):
             self.assertRegex(path, pattern)
         for path in BLOCKED_API_PATHS:
             self.assertNotRegex(path, pattern)
+
+    def test_every_api_path_in_the_admin_console_passes_the_edge(self):
+        # A route added to Admin without the allowlist would 404 only through the
+        # edge (as /api/v1/attract did), so read the paths from the console itself.
+        config = SOURCE.read_text(encoding="utf-8")
+        pattern = re.compile(next(match for match, _ in locations(config) if match.startswith("~ ^/api/v1/"))[2:])
+        admin = Path(__file__).resolve().parents[1] / "control-plane/server/static/admin"
+        found = set()
+        for script in admin.glob("*.js"):
+            for literal in re.findall(r"[\"'`](/api/v1/[^\"'` ?]*)", script.read_text(encoding="utf-8")):
+                path = re.sub(r"\$\{[^}]*\}", "x", literal)
+                found.add(path + "x" if path.endswith("/") else path)
+        self.assertIn("/api/v1/attract", found)
+        self.assertGreater(len(found), 20)
+        for path in sorted(found):
+            self.assertRegex(path, pattern, f"Admin calls {path}, which the edge would block")
 
     def test_root_opens_the_latest_client(self):
         config = SOURCE.read_text(encoding="utf-8")

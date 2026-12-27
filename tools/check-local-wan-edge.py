@@ -145,7 +145,7 @@ def checks(port, setup):
     require_root_redirect(request(port, "/"))
     print("PASS: the site root opens Client V5, which is served with its assets; Client V4 is still served")
     require(request(port, "/admin"), 200)
-    for path in ("/api/v1/games", "/api/v1/sessions"):
+    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract"):
         require(request(port, path), 401, "authentication_required")
     for path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
                  "/api/v1/runtime-hosts/reference-linux/heartbeat"):
