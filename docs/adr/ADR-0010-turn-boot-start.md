@@ -112,6 +112,10 @@ is active before the first attempt, it does nothing.
     failed enable or a failed snapshot check; and its refusals of a conflicting
     unit, an unknown directory and a boot start that is still running. It never
     starts or stops a service.
+- The retry and attempt tests patch `subprocess.run`, not the wrapper's own
+  `run()`. The first reboot on the reference host (2026-12-27 12:16) failed
+  before any attempt because `run()` and `attempt()` both passed `timeout`; a
+  test that stubbed `run()` could not see it.
 - On the reference host: `systemd-analyze verify` of the boot unit; the
   installer's preflight and `--apply`; then a reboot, after which
   `4play-turn-boot.service` reports success, both TURN units are active, and

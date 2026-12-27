@@ -93,10 +93,34 @@ class BootTests(unittest.TestCase):
                 self.assertIs(boot.relay_inactive(), expected, state)
 
     def test_attempt_runs_the_unchanged_start_tool_with_apply(self):
+        # Patch subprocess itself so the real run() wrapper and its keywords are exercised.
         calls = []
-        with patch.object(boot, "run", lambda args, **k: calls.append(args) or SimpleNamespace(returncode=0)):
+
+        def fake(args, **kwargs):
+            calls.append((args, kwargs))
+            return SimpleNamespace(returncode=0)
+        with patch.object(boot.subprocess, "run", fake):
             self.assertTrue(boot.attempt())
-        self.assertEqual(calls, [[sys.executable, "-E", "-s", str(DIRECTORY / "start-local-only-turn.py"), "--apply"]])
+        self.assertEqual(calls, [([sys.executable, "-E", "-s", str(DIRECTORY / "start-local-only-turn.py"), "--apply"],
+                                  {"check": False, "timeout": 300})])
+
+    def test_helpers_reach_subprocess_through_the_real_run(self):
+        """No helper may pass a keyword that clashes with run()'s own: that was a TypeError at boot."""
+        seen = []
+
+        def fake(args, **kwargs):
+            seen.append(kwargs["timeout"])
+            if args[0] == "/usr/sbin/nft":
+                return SimpleNamespace(returncode=0, stdout='{"nftables": []}')
+            return SimpleNamespace(returncode=3, stdout="inactive\n")
+        with patch.object(boot.subprocess, "run", fake):
+            self.assertTrue(boot.untouched())
+            boot.attempt()
+        self.assertEqual(seen, [60, 60, 300])
+
+    def test_run_executes_a_real_process(self):
+        self.assertEqual(boot.run([sys.executable, "-c", "pass"], check=False).returncode, 0)
+        self.assertEqual(boot.run([sys.executable, "-c", "pass"], check=False, timeout=30).returncode, 0)
 
 
 def referenced(path):

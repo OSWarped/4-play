@@ -183,8 +183,15 @@ copies the 17 files the guarded start loads into a root-owned
 runs `start-local-only-turn.py --apply` at boot with all its checks, retrying
 only while nothing has been changed on the host. The relay units stay disabled.
 `tools/test-turn-boot-start.py` and `systemd-analyze verify` of the unit pass on
-the reference host; it is **not yet installed there**, and needs its preflight,
-`--apply` and a reboot check.
+the reference host. It was installed there at 12:09 on 2026-12-27 (17 files,
+each matching its receipt and `7151bf2`). On the reboot at 12:16 the unit failed
+within a second: the wrapper's `run()` always passed `timeout=60` and the
+attempt passed `timeout=300`, a `TypeError` raised before the first attempt
+(confirmed in the unit's journal), so no table was loaded and TURN stayed off.
+The test had replaced `run()` with a stub; the fix (#59) lets callers set the
+timeout and tests through `subprocess.run`. TURN was then started by hand (12:21:15) with
+`start-local-only-turn.py --apply`, every check passing. **Still to do:** after
+#59 merges, rerun `install-turn-boot-start.py --apply` and reboot.
 
 ### Browser back navigation (#15)
 
