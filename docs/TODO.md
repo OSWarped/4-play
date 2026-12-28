@@ -41,6 +41,14 @@ removed, moved, or checked off as decisions are made.
   that V5 and its assets load, that the root redirects there, and that an
   unknown V5 path is a 404.
 
+### Client V6 proposal
+
+- [ ] Review [CLIENT-V6.md](design/CLIENT-V6.md): one standalone page for
+  phones over WAN and for venue seats or TVs with a gamepad, with live
+  sessions first, player and live chips on cards, controller navigation and a
+  player-facing play screen. Decide its open questions and whether to make the
+  optional V5 quick fixes first.
+
 ### Phase 3 closeout
 
 - [ ] Complete the physical-table observations in

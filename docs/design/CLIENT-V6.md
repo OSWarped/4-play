@@ -1,0 +1,188 @@
+# Client V6: one player page for phones and venue screens
+
+- Status: Proposal, for the project owner's review
+- Date: 2026-12-27
+- Replaces, once accepted: Client V5 (`/client-v5`) as the page the site root opens
+
+## Why
+
+Client V5 has a good art-first game grid and a two-tap path to play, but it
+serves its users poorly in four ways. This proposal comes from a review of the
+code and of the live LAN page rendered at 1440×900 and at 390×844 with mobile
+emulation (2026-12-27).
+
+1. **Live play is nearly invisible.** Joining or watching a game in progress is
+   the product's social hook, yet a live game is marked only by a thin red card
+   outline. V5 hides the "LIVE" label and the player count that V4 showed.
+2. **No browsing structure.** The 66-game library is one flat grid with no
+   grouping or sort; genre sits behind a Filters menu.
+3. **The play screen is a test page.** Its toolbar still says "Experimental /
+   Browser-native media", offers "Reconnect media" and "Play / resume", and
+   shows receiver diagnostics. V5 hides these only on phones held sideways.
+4. **No controller navigation.** Gamepads work in game and for spectator
+   actions, but nothing lets a controller move through the library, so a venue
+   seat or TV needs a keyboard or touch. Controller-first library navigation is
+   still listed as not built in [CLIENT-UI-WORKFLOW](CLIENT-UI-WORKFLOW.md).
+
+Smaller defects: the details panel reads "1 players"; the search placeholder is
+cut off on a phone; the Filters toggle shows a ▶ arrow that looks like a play
+button; a faint empty box sits beside Start; a placeholder logo
+("Donkey Kong (US set 1) 4-Play placeholder LOGO") reaches a card.
+
+V5 is also hard to change. It is not its own page: the server takes the
+original seat-client markup and adds the V2, V3, V4 and V5 layers in order
+(`control-plane/server/src/browser_seats.rs`), and each layer moves, hides or
+re-wraps the previous layer's elements and wraps `FourPlayV2.updateCovers`
+again. V4, for example, moves the original header, including its seat-token
+field, into a hidden container. A redesign done as another layer would fight
+all four.
+
+## Who it is for
+
+Both of these, from one page:
+
+- **Phone over WAN.** Invited friends at home. They browse upright, play
+  sideways with touch controls, and mostly want to start or join quickly.
+- **Venue seat or TV.** A screen with a gamepad, left idle between players. It
+  needs to be readable from a few metres away and usable with a controller
+  alone, and it shows attract mode when idle.
+
+Desktop browsers are served by the same layout as the TV, driven by mouse and
+keyboard.
+
+## Principles
+
+- **Adapt to input, not device.** Touch or pointer input gets tap targets and
+  scrolling rows. The first gamepad press, a `?seat=` address or `?mode=tv`
+  switches to *focus mode*: a visible focus ring, D-pad movement and larger
+  type. Any touch or mouse input switches back. No user-agent sniffing.
+- **Live first.** Games people are playing right now, and the seats open in
+  them, come before the catalog.
+- **Every card answers "can I play this now, with whom?"** Players (1P–4P),
+  live state and open seats are visible without opening anything.
+- **The play screen is for playing.** Leave and Fullscreen only; problems
+  appear when they happen; diagnostics only with `?debug=1`.
+- **Same security and data boundaries.** V6 uses the V2 cookie session, the
+  `/client-v2/api` proxy and the existing WebRTC, input and spectator paths. It
+  adds no new API and never handles tokens.
+
+## Layout
+
+### Home
+
+Rows, top to bottom; a row with nothing to show is left out:
+
+1. **Playing now.** One card per active session: the game's art, who holds
+   which slot, open seats, and *Join* (if a seat is open) and *Watch*.
+2. **Best with friends.** Games with 2+ players, live ones first.
+3. **One row per genre**, ordered by size, then name.
+4. **All games.** The full grid, with search, a genre filter and a sort
+   (library order, A–Z, year).
+
+On a phone the rows scroll sideways and *All games* is a two-column grid.
+Search stays at the top. In focus mode the D-pad moves within and between
+rows, the focused row scrolls into view, and **A** opens, **B** goes back,
+**Start** starts the focused game, and **Y** opens search. Search is a short
+on-screen letter picker, since a TV has no keyboard.
+
+### Game card
+
+Art with the game's logo over it (as in V5). The corner chips are:
+
+- players, from `metadata.player_count` or the runtime profile's `max_players`
+  (for example "2P");
+- **LIVE · 1 open seat** when a session is active;
+- a touch hint ("Touch OK") on phones, when the runtime profile's
+  `buttons_per_player` is 6 or fewer (the touch layout's limit).
+
+A missing or placeholder logo falls back to the title in type, never to an
+image of placeholder text.
+
+### Details
+
+Phone: a bottom sheet. Desktop: a side panel. Focus mode: full screen.
+
+Shown: art, logo, then year · maker · players · genre, the description, the
+controls (`metadata.control_notes`), and any live sessions with their slots.
+The primary action is *Start*, or *Join* when a session has an open seat;
+*Watch* is secondary. A game with nothing beyond its art says so plainly
+rather than leaving space.
+
+### Play
+
+The video fills the screen. A slim bar, shown on tap or any controller
+input and hidden after a few seconds, holds *Leave* and *Fullscreen*.
+Connection trouble shows a banner with *Reconnect* only when it happens.
+Receiver diagnostics move behind `?debug=1`. On a phone held upright, a prompt
+suggests turning sideways. The touch layout uses the same 0–6 button controls
+as V5.
+
+### Attract
+
+V5's attract logic is kept unchanged: the timing, transitions, order, Admin
+priorities, seat priorities and time windows. In focus mode the slide adds
+"Press any button". Attract mode is not shown on phones.
+
+## How it is built
+
+A standalone page, `control-plane/server/static/client-v6/index.html`, with its
+own stylesheet and modules. No DOM layering. It reuses:
+
+- the V2 adapter's functions (`apiUrl`, `bootstrap`, `mediaConfiguration`,
+  `waitForSession`, `artworkEnvironment`), moved into a shared module that V5
+  keeps using;
+- `client/media.js`, `client/input.js` (including the touch controls) and
+  `client/spectator.js`;
+- `FourPlayCarousel.ArtworkLoader` from `client/carousel.js`;
+- V5's attract logic, moved out of `client-v5/experience.js` into a module both
+  pages load.
+
+New pieces: the home rows, the card and details rendering, focus-mode
+navigation, the play overlay and the search letter picker.
+
+**The edge must allow the new path.** `/client-v6` and its assets need adding
+to `deploy/nginx/arcade-public.conf.example`; `activate-protected-edge.py`
+needs the current template as an upgrade source; and `tools/test-wan-nginx.py`
+and `tools/check-local-wan-edge.py` must check the new routes. Follow the
+pattern of #56.
+
+## Data gaps
+
+- **Curated rows** ("Tonight's picks") would need an Admin-managed list. This
+  is left out of the first version: genre and player rows need no new data.
+- **"Jump back in"** would need per-seat play history, which the control plane
+  does not keep. Left out.
+- **Touch suitability** is approximated from the button count. A game that is
+  awkward on touch for other reasons would need an Admin flag later.
+- Several games lack a description, year or controls text. That shows as a
+  shorter details view, not as an error; Admin can fill them in.
+
+## Plan
+
+0. **Optional quick fixes to V5,** useful while V6 is built:
+   - correct "1 players";
+   - show the player count and "LIVE" chips again;
+   - hide the play screen's diagnostics on every layout;
+   - shorten the search placeholder;
+   - replace the Filters arrow.
+1. **V6 browse:** home rows, cards, details and search for touch and pointer,
+   at `/client-v6`, with the edge changes. The root still opens V5.
+2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV
+   type sizes.
+3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and
+   the portrait prompt.
+4. **Acceptance:** physical checks on iOS and Android phones, and on a TV or
+   seat with a standard gamepad. Then point the site root at `/client-v6` and
+   keep V5 served for a release as the fallback.
+
+Each step lands with Node tests in `tools/test-*.cjs`, as the earlier clients
+do. Steps 1 to 3 also get a real-browser check with synthetic fixtures.
+
+## Open questions for the project owner
+
+- Should focus mode also be the default on desktop browsers, or only after a
+  gamepad press?
+- Is a per-game Admin flag for touch suitability wanted now, or is the button
+  count enough to start?
+- Keep the "V6" name in the address, or move to a stable path such as
+  `/play` that later versions keep?
