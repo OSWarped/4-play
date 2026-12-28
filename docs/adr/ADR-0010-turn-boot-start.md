@@ -1,6 +1,6 @@
 # ADR-0010: Start the guarded TURN relay at boot through its commissioning checks
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 
 ## Context
