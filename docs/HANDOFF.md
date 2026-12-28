@@ -107,8 +107,8 @@ the TLS edge. Decision: `docs/adr/ADR-0008-remote-admin-through-protected-edge.m
   local UDP and TCP payload and allocation-release checks, and the non-root,
   no-capability confinement check all passed. Both TURN units stay disabled at
   boot and Debian coturn stays masked, so **the relay must be started again
-  after every reboot** before the edge check can run, until the boot start
-  below is installed.
+  after every reboot** before the edge check can run. The boot start below
+  now does this (confirmed by a reboot on 2026-12-27).
 - `sudo python3 tools/check-local-wan-edge.py --run` then passed in full on
   2026-12-27, with every line of output a `PASS:`. It covered the
   application setup, active application/TURN services and guard tables, the
@@ -190,8 +190,18 @@ attempt passed `timeout=300`, a `TypeError` raised before the first attempt
 (confirmed in the unit's journal), so no table was loaded and TURN stayed off.
 The test had replaced `run()` with a stub; the fix (#59) lets callers set the
 timeout and tests through `subprocess.run`. TURN was then started by hand (12:21:15) with
-`start-local-only-turn.py --apply`, every check passing. **Still to do:** after
-#59 merges, rerun `install-turn-boot-start.py --apply` and reboot.
+`start-local-only-turn.py --apply`, every check passing.
+
+After #59 the copy was reinstalled (21:32:54; 17 files matching their receipt
+and `8a57a56`) and the host rebooted (up at 21:33:36). The unit's journal shows
+attempts 1 and 2 (21:33:41, 21:33:51) failing at the listener check with
+`Cannot assign requested address` (the LAN address was not up yet, and nothing
+had been loaded), then attempt 3 (21:34:01) passing every commissioning check.
+TURN and its egress unit were active at 21:34:04 and the unit exited 0 at
+21:34:05; `4play-turn.service` is still disabled. `sudo python3
+tools/check-local-wan-edge.py --run` then passed in full, and the
+`/var/lib/nginx` temp folders stayed owned by `www-data`. **TURN now starts by
+itself after a reboot.**
 
 ### Browser back navigation (#15)
 
@@ -263,6 +273,8 @@ line with the template and its live post-checks passed, the guarded TURN relay
 was started host-only, and `tools/check-local-wan-edge.py --run` passed in
 full; TURN was then stopped because of the egress defect (ADR-0009), its
 policy upgraded, and TURN restarted, after which the edge check was rerun.
+The TURN boot start was installed, and after a reboot it started TURN by itself
+on its third attempt; the edge check then passed in full.
 Not yet done there:
 `cargo test --workspace`, the reconciliation abandonment check,
 real-browser or mobile-device checks, and the physical table.
@@ -356,11 +368,10 @@ merged that day replaced the earlier list.
    passed again with the upgraded TURN egress policy (2026-12-27). Run the
    phone browser check in
    `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md` and test remote Admin
-   over cellular. Install the TURN boot start
-   (`sudo python3 deploy/systemd/install-turn-boot-start.py --apply`, ADR-0010)
-   and confirm after a reboot that `4play-turn-boot.service` succeeded and the
-   edge check passes. Until it is installed, start the guarded relay by hand
-   after a reboot.
+   over cellular. TURN starts by itself after a reboot (ADR-0010); if the edge
+   check reports it inactive, read `sudo journalctl -b -u
+   4play-turn-boot.service`. After pulling TURN tool changes, rerun
+   `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
 4. Record V5 acceptance; keep Client V4 served until then.
