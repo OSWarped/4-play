@@ -30,6 +30,11 @@ removed, moved, or checked off as decisions are made.
 
 ### Client V5 rollout
 
+- [x] V5 quick fixes from [CLIENT-V6.md](design/CLIENT-V6.md) (2026-12-27):
+  "1 player" wording, player count and LIVE chips on cards, a shorter search
+  placeholder, a caret for Filters, no shadow box beside Start, and the play
+  screen's heading and receiver statistics only with `?debug=1`.
+- [ ] Replace the placeholder Donkey Kong (US set 1) logo in Admin.
 - [ ] Keep Client V4 available as the fallback during V5 testing.
 - [ ] Record V5 acceptance results and remaining usability issues.
 - [x] Decide whether V5 should replace V4 as the preferred client. On

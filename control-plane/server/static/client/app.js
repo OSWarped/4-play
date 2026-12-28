@@ -386,6 +386,11 @@ function moveFeaturedGame(delta, focus = false) {
   updateFeaturedGame(focus);
 }
 
+// "1 player", "2 players"; "? players" when the count is unknown.
+function playerCountText(count) {
+  return `${count || "?"} ${count === 1 ? "player" : "players"}`;
+}
+
 function updateFeaturedGame(focus = false) {
   const game = librarySelection.selected;
   const metadata = game?.metadata || {};
@@ -394,7 +399,7 @@ function updateFeaturedGame(focus = false) {
   setText("#featured-title", game ? FourPlayCarousel.displayTitle(game) : "No games to show");
   setText("#featured-genre", metadata.genre || "ARCADE LIBRARY");
   setText("#featured-meta", game ? [metadata.release_year, metadata.manufacturer,
-    `${metadata.player_count || game.availability?.[0]?.profile?.max_players || "?"} players`].filter(Boolean).join(" · ") : "");
+    playerCountText(metadata.player_count || game.availability?.[0]?.profile?.max_players)].filter(Boolean).join(" · ") : "");
   setText("#featured-description", game ? metadata.description || "An arcade classic. Open details for controls and session options." : "Clear the filter or refresh your library.");
   const running = state.sessions.filter((session) => session.game_id === game?.id).length;
   setText("#featured-running", running ? `${running} running session${running === 1 ? "" : "s"} · Open details to join or spectate` : "Start a new session, or see what others are playing alongside the library.");

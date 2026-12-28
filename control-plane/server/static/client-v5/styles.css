@@ -15,6 +15,14 @@ body[data-client-generation="5"] .v4-toolbar > button,
 body[data-client-generation="5"] .v4-filters summary { background: transparent; border-color: #ffffff18; }
 body[data-client-generation="5"] .v4-toolbar > button[aria-pressed="true"] { background: var(--v5-primary); color: #fff; }
 body[data-client-generation="5"] .v4-toolbar > button[aria-pressed="true"]:hover { background: var(--v5-primary-hover); }
+/* The browser's ▶ disclosure marker looked like a play button; a caret follows the label instead. */
+body[data-client-generation="5"] .v4-filters summary { list-style: none; }
+body[data-client-generation="5"] .v4-filters summary::-webkit-details-marker { display: none; }
+body[data-client-generation="5"] .v4-filters summary::after { content: "\25BE"; margin-left: .4rem; font-size: .8em; opacity: .75; }
+body[data-client-generation="5"] .v4-filters[open] summary::after { content: "\25B4"; }
+/* The play screen's developer heading and receiver statistics, only with ?debug=1. */
+body[data-client-generation="5"]:not(.v5-debug) .player-toolbar > div:first-child,
+body[data-client-generation="5"]:not(.v5-debug) #browser-receiver-stats { display: none; }
 body[data-client-generation="5"] main { padding-top: 1.5rem; }
 body[data-client-generation="5"] .game-rail { gap: clamp(.8rem,1.6vw,1.35rem); }
 body[data-client-generation="5"] .game-cover {
@@ -32,7 +40,19 @@ body[data-client-generation="5"] .game-cover .cover-name {
   min-height: 0; padding: 0; color: var(--v5-text); font-size: .92rem; font-weight: 720; text-align: left; text-shadow: 0 2px 8px #000;
 }
 body[data-client-generation="5"] .game-cover.has-game-logo .cover-name { display: none; }
-body[data-client-generation="5"] .game-cover .cover-footer { display: none; }
+/* Player count and LIVE chips, top right. The release year is not shown. */
+body[data-client-generation="5"] .game-cover .cover-footer {
+  display: flex; gap: .3rem; position: absolute; top: .5rem; right: .5rem; z-index: 3;
+  margin: 0; font-size: 0; pointer-events: none;
+}
+body[data-client-generation="5"] .game-cover .cover-footer span {
+  padding: .2rem .45rem; border-radius: .3rem; background: #080b12d9; color: var(--v5-text);
+  font-size: .72rem; font-weight: 750; letter-spacing: .02em;
+}
+body[data-client-generation="5"] .game-cover[data-live="true"] .cover-footer::before {
+  content: "LIVE"; padding: .2rem .45rem; border-radius: .3rem; background: var(--v5-live); color: #fff;
+  font-size: .68rem; font-weight: 800; letter-spacing: .06em;
+}
 body[data-client-generation="5"] .game-cover > .v5-game-logo {
   position: absolute; left: .7rem; right: auto; top: auto; bottom: .6rem; z-index: 3; width: auto; height: auto;
   max-width: min(68%,10rem); max-height: 35%; object-fit: contain; object-position: left bottom;
@@ -42,6 +62,8 @@ body[data-client-generation="5"] .game-cover:hover,
 body[data-client-generation="5"] .game-cover:focus-visible { transform: translateY(-4px); }
 body[data-client-generation="5"] .game-cover[data-live="true"]::before { box-shadow: 0 0 0 2px var(--v5-live), 0 .8rem 2rem #0008; }
 body[data-client-generation="5"] .v4-game-panel { background: #10161b; border-color: #ffffff12; }
+/* V4 removed this row's card background and border but kept its shadow, a faint box beside Start. */
+body[data-client-generation="5"] .v4-game-panel #details > .item { box-shadow: none; }
 body[data-client-generation="5"] .v4-game-panel #start-game,
 body[data-client-generation="5"] .v4-game-panel [data-inline-join],
 body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin] { background: var(--v5-primary); color: #fff; }
@@ -229,5 +251,5 @@ body[data-client-generation="5"] .v4-game-panel [data-inline-rejoin]:hover { bac
   body[data-client-generation="5"].browser-playing .touch-system button { width: 100%; min-width: 0; min-height: 46px; padding: .45rem .35rem; }
   body[data-client-generation="5"].browser-playing #browser-input-state,
   body[data-client-generation="5"].browser-playing #browser-media-state,
-  body[data-client-generation="5"].browser-playing #browser-receiver-stats { display: none; }
+  body[data-client-generation="5"].browser-playing:not(.v5-debug) #browser-receiver-stats { display: none; }
 }
