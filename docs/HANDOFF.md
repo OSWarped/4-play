@@ -34,7 +34,7 @@ validation remain open.
 **All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
 requests #12 to #47; no pull request from that work is open. The GitHub CLI is
 installed on the Windows workstation. The Linux reference host (`blake-web`,
-`192.168.20.68`) runs the control plane built from `main` at `81753aa`, and the
+`192.168.20.68`) runs the control plane built from `main` at `05e8cf3` (since 2026-12-27), and the
 public site `https://arcade.blakemilam.com/` opens `/client-v5`. Several merged
 changes still need validation on the reference host or on physical devices;
 see below.
@@ -232,8 +232,14 @@ Client V4 stays served as the fallback.
   placeholder is "Search"; Filters shows a caret; the shadow box beside Start
   is gone; the play screen's heading and receiver statistics show only with
   `?debug=1`. `tools/test-client-v5-quick-fixes.cjs` covers them; they were
-  also checked in headless Chrome against the live LAN page. The control plane
-  on the reference host must be rebuilt and restarted to serve them.
+  also checked in headless Chrome against the live LAN page.
+- Deployed 2026-12-27: the previous binary (built from `81753aa`) was saved as
+  `~/4play-backups/control-plane-server-main-81753aa`; a release build from
+  `05e8cf3` passed a loopback test-start on port 8091 against a copy of the
+  database with throwaway tokens, and `4play-control-plane.service` was
+  restarted at 22:15:18. On port 8080 and through the public edge the V5
+  stylesheet, script and `client/app.js` carry the fixes, and the live page
+  rendered them at phone and desktop sizes.
 
 ### Configurable attract mode (#17, #37 to #47)
 
