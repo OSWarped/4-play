@@ -223,6 +223,18 @@ browser player's "Leave game" becomes "Back to games". `browser_seats.rs` asset
 tests pin the CSS. Remaining: phone sizes, safe areas, and both orientations.
 Client V4 stays served as the fallback.
 
+### Client V6 proposal (#63) and V5 quick fixes
+
+- `docs/design/CLIENT-V6.md` proposes one standalone player page for phones
+  and venue screens; its open questions await the owner.
+- V5 quick fixes: cards show player count and LIVE chips again; the details
+  line says "1 player" (shared `client/app.js`, so every client); the search
+  placeholder is "Search"; Filters shows a caret; the shadow box beside Start
+  is gone; the play screen's heading and receiver statistics show only with
+  `?debug=1`. `tools/test-client-v5-quick-fixes.cjs` covers them; they were
+  also checked in headless Chrome against the live LAN page. The control plane
+  on the reference host must be rebuilt and restarted to serve them.
+
 ### Configurable attract mode (#17, #37 to #47)
 
 Client V5's attract mode reads server settings from the page. Admin saves

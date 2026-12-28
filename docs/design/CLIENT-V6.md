@@ -165,6 +165,13 @@ pattern of #56.
    - hide the play screen's diagnostics on every layout;
    - shorten the search placeholder;
    - replace the Filters arrow.
+
+   Done on 2026-12-27, together with removing the faint shadow box beside
+   Start; `?debug=1` brings the heading and receiver statistics back.
+   Remaining for V6: on touch devices held sideways, V5 also hides the media
+   status line, so error messages do not show there; and any device with a
+   coarse pointer, such as a touch-screen laptop, gets that sideways layout.
+   The placeholder Donkey Kong logo is catalog data, fixed in Admin.
 1. **V6 browse:** home rows, cards, details and search for touch and pointer,
    at `/client-v6`, with the edge changes. The root still opens V5.
 2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV

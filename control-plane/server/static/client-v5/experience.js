@@ -63,6 +63,12 @@
     };
   }
 
+  // A short placeholder fits beside the logo, Live and Filters on a phone.
+  const search = document.querySelector("#game-filter");
+  if (search) search.placeholder = "Search";
+  // Receiver statistics and the play screen's heading only with ?debug=1.
+  if (new URLSearchParams(location.search).get("debug") === "1") body.classList.add("v5-debug");
+
   const toolbar = document.querySelector(".v4-toolbar");
   const brand = document.createElement("div");
   brand.className = "v5-brand";
