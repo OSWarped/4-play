@@ -861,10 +861,22 @@ After a reboot:
 
 ```bash
 systemctl status 4play-turn-boot.service --no-pager      # exited, status=0/SUCCESS
-journalctl -b -u 4play-turn-boot.service --no-pager      # every attempt's output
+sudo journalctl -b -u 4play-turn-boot.service --no-pager # every attempt's output
 systemctl is-active 4play-turn.service 4play-turn-egress.service
 sudo python3 tools/check-local-wan-edge.py --run
 ```
+
+`journalctl` needs `sudo` unless your account is in the `adm` or
+`systemd-journal` group; without it the unit's output is hidden and it shows
+"No entries".
+
+Status, 2026-12-27: installed on the reference host. The first reboot (12:16)
+failed before any attempt because of a `timeout` keyword clash in the wrapper,
+with no table loaded and TURN left off (fixed in #59). After the copy was
+reinstalled, the reboot at 21:33 succeeded: attempts 1 and 2 failed at the
+listener check with `Cannot assign requested address` while the LAN address
+came up, attempt 3 passed every commissioning check, and TURN was running 29
+seconds after boot. `tools/check-local-wan-edge.py --run` then passed in full.
 
 To go back to starting TURN by hand, run
 `sudo python3 deploy/systemd/install-turn-boot-start.py --remove`. It disables

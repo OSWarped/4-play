@@ -120,3 +120,7 @@ is active before the first attempt, it does nothing.
   installer's preflight and `--apply`; then a reboot, after which
   `4play-turn-boot.service` reports success, both TURN units are active, and
   `tools/check-local-wan-edge.py --run` passes.
+
+  Done 2026-12-27: after the fix, the reboot at 21:33 needed three attempts
+  (the first two found the LAN address not yet assigned and changed nothing),
+  TURN was running 29 seconds after boot, and the edge check passed.
