@@ -1,6 +1,6 @@
 # ADR-0009: Match the TURN relay user positively in its egress policy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 
 ## Context
