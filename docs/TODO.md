@@ -62,8 +62,10 @@ removed, moved, or checked off as decisions are made.
 - [x] Owner feedback on the floor and spotlight (2026-12-30): spotlight
   preferred; keep the genre aisles; the floor wastes space. Added
   `/play/lab/arcade`, combining them with a wall view.
-- [ ] Try the arcade mockup on a phone and a TV, settle the design, rebuild
-  the `/play` home to match, and remove the mockups.
+- [x] Rebuild the `/play` home as the arcade and remove the mockups
+  (2026-12-30), after the owner tried it on a phone and a desktop.
+- [ ] Deploy the arcade home and check it through the public edge on a phone
+  and a TV.
 - [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
   Admin, so games stand in the right aisle.
 - [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV

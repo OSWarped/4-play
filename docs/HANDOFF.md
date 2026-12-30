@@ -293,8 +293,13 @@ Client V4 stays served as the fallback.
   with no code change after `16c3931`, so the running binary matches `main`;
   `~/src/4-play` is at `843b5e4` and the build worktree was removed. The lab
   pages still return 404 through the public edge.
-- Next: the owner tries it, then the `/play` home is rebuilt to match and the
-  mockups removed.
+- The owner tried it on an iPhone and a desktop and asked for the `/play` home
+  to be rebuilt to match. Done on the `play-arcade-home` branch: `/play` is now
+  the arcade (see "Home rebuilt as the arcade" in `docs/design/CLIENT-V6.md`),
+  and `/play/lab/` and its tests are gone. The edge already allows `/play` and
+  its two assets, so deploying the control plane makes the arcade public.
+- Next: deploy it, then check `/play` through the public edge on a phone and
+  a TV.
 
 ### Client V6 browse at `/play`
 
