@@ -57,6 +57,12 @@ removed, moved, or checked off as decisions are made.
   search and the edge routes; actions hand off to V5.
 - [x] Deploy V6 browse and activate its edge routes (2026-12-29).
 - [ ] Check `/play` on a phone over cellular, including the hand-off to V5.
+- [x] Home mockups for comparison (2026-12-30): `/play/lab/floor` and
+  `/play/lab/spotlight`, LAN-only.
+- [ ] Try both mockups on a phone and a TV, pick a direction, rebuild the
+  `/play` home to match, and remove the mockups.
+- [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
+  Admin, so games stand in the right aisle.
 - [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV
   type sizes.
 - [ ] Step 3, play screen in `/play`; then remove the V5 hand-off.

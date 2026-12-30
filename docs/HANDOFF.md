@@ -241,6 +241,18 @@ Client V4 stays served as the fallback.
   stylesheet, script and `client/app.js` carry the fixes, and the live page
   rendered them at phone and desktop sizes.
 
+### Client V6 home mockups (`/play/lab/`)
+
+- After trying `/play`, the owner asked for something richer and less
+  overwhelming. Two LAN-only mockups compare the result of that brainstorm:
+  `/play/lab/floor` (an arcade floor of cabinets as home) and
+  `/play/lab/spotlight` (one big game as home, with the floor one tap away).
+  See "Home mockups" in `docs/design/CLIENT-V6.md`. `?demo=live` shows two
+  labelled pretend sessions.
+- Needs a control-plane deploy to try on a phone or TV on the LAN; the edge is
+  unchanged. Next: the owner picks a direction, then the home screen is
+  rebuilt and the mockups removed.
+
 ### Client V6 browse at `/play`
 
 - Step 1 of `docs/design/CLIENT-V6.md`: a standalone page at `/play` with home
