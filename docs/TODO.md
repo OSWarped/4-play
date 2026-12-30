@@ -59,8 +59,11 @@ removed, moved, or checked off as decisions are made.
 - [ ] Check `/play` on a phone over cellular, including the hand-off to V5.
 - [x] Home mockups for comparison (2026-12-30): `/play/lab/floor` and
   `/play/lab/spotlight`, LAN-only.
-- [ ] Try both mockups on a phone and a TV, pick a direction, rebuild the
-  `/play` home to match, and remove the mockups.
+- [x] Owner feedback on the floor and spotlight (2026-12-30): spotlight
+  preferred; keep the genre aisles; the floor wastes space. Added
+  `/play/lab/arcade`, combining them with a wall view.
+- [ ] Try the arcade mockup on a phone and a TV, settle the design, rebuild
+  the `/play` home to match, and remove the mockups.
 - [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
   Admin, so games stand in the right aisle.
 - [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV

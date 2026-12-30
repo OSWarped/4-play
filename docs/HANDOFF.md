@@ -249,9 +249,15 @@ Client V4 stays served as the fallback.
   `/play/lab/spotlight` (one big game as home, with the floor one tap away).
   See "Home mockups" in `docs/design/CLIENT-V6.md`. `?demo=live` shows two
   labelled pretend sessions.
-- Needs a control-plane deploy to try on a phone or TV on the LAN; the edge is
-  unchanged. Next: the owner picks a direction, then the home screen is
-  rebuilt and the mockups removed.
+- Deployed on 2026-12-30: the previous binary (built from `e82996e`) was saved
+  as `~/4play-backups/control-plane-server-main-e82996e`, a release build from
+  `1a60c16` passed a loopback test-start on port 8091, and the service was
+  restarted at 10:31:47. The edge is unchanged, so the mockups are LAN-only.
+- The owner preferred the spotlight, liked the floor's genre aisles, and found
+  the floor's space wasted. A third mockup, `/play/lab/arcade`, combines them:
+  spotlight art on top, genre filters, a row of cabinets, and a wall view.
+  Next: the owner tries it, then the `/play` home is rebuilt to match and the
+  mockups removed.
 
 ### Client V6 browse at `/play`
 

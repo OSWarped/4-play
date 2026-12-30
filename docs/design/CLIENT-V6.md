@@ -224,6 +224,20 @@ The pages are served by the control plane but not proxied by the public edge
 Kombat and Metal Slug); 20 have a marquee, the rest get one made from the logo
 or title; and the Donkey Kong marquees are placeholders.
 
+After trying both on a phone and TV, the owner preferred the spotlight. The
+floor had potential, but too much wasted space; they liked its genre aisles
+and the spotlight's backgrounds. A third mockup combines those:
+
+- **C. Arcade** (`/play/lab/arcade`): the spotlight's full-screen art, logo,
+  facts and Play on top. Below it, the aisles become genre filters ("Playing
+  now" glows first while anyone plays, then *All games* and the aisles), and
+  the thumbnail strip becomes a row of small cabinets standing side by side:
+  all full size, the chosen one stepping forward. A **Wall view** toggle
+  turns the row into a full-screen grid of every cabinet in the filter,
+  several rows deep, over the same background. Up and down change filter in
+  the row and move between rows on the wall; `[` and `]` or a gamepad's
+  shoulder buttons change filter, and `W` or the gamepad's X switches views.
+
 Code: `control-plane/server/static/play/lab/`, tested by
 `tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
 

@@ -108,7 +108,8 @@ body::after { /* a dim floor glow, so the room is never flat black */
   background: linear-gradient(90deg, #1b1426, #2b2140 18%, #2b2140 82%, #1b1426);
 }
 .marquee {
-  position: relative; aspect-ratio: 4 / 1.15; border-radius: 14px 14px 0 0; padding: 6px 8px 4px; overflow: hidden;
+  position: relative; aspect-ratio: 4 / 1.15; border-radius: calc(var(--cab) * .045) calc(var(--cab) * .045) 0 0; overflow: hidden;
+  padding: calc(var(--cab) * .02) calc(var(--cab) * .027) calc(var(--cab) * .013);
 }
 .marquee-art, .marquee-made { width: 100%; height: 100%; border-radius: 6px; }
 .marquee-art { object-fit: cover; display: none; }
@@ -130,7 +131,7 @@ body::after { /* a dim floor glow, so the room is never flat black */
 .marquee-logo.ready + .marquee-title { visibility: hidden; }
 .cabinet.focus .marquee-made, .cabinet.focus .marquee-art { box-shadow: 0 0 22px rgb(255 190 90 / .55), inset 0 0 12px rgb(0 0 0 / .3); }
 
-.bezel { padding: 10px 14px 12px; }
+.bezel { padding: calc(var(--cab) * .034) calc(var(--cab) * .046) calc(var(--cab) * .04); }
 .screen {
   position: relative; aspect-ratio: 4 / 3; border-radius: 10px / 14px; overflow: hidden; background: #000;
   box-shadow: inset 0 0 0 3px #0b0910, 0 0 0 4px #0b0910;
@@ -161,8 +162,8 @@ body::after { /* a dim floor glow, so the room is never flat black */
 .button.b4 { background: #ff8a3d; } .button.b5 { background: #f4f1e8; }
 
 .plate { display: grid; gap: .15rem; padding: .65rem .3rem 0; opacity: .55; transition: opacity .3s; }
-.plate-title { font-weight: 800; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plate-meta { font-size: .82rem; color: var(--muted); }
+.plate-title { font-weight: 800; font-size: clamp(.74rem, calc(var(--cab) * .062), 1.02rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plate-meta { font-size: clamp(.66rem, calc(var(--cab) * .05), .82rem); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cabinet.focus .plate { opacity: 1; }
 
 /* A cabinet someone is playing glows. */
@@ -190,7 +191,7 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
     linear-gradient(0deg, rgb(7 6 12 / .96) 0%, rgb(7 6 12 / .35) 42%, transparent 62%),
     linear-gradient(180deg, rgb(7 6 12 / .7), transparent 18%);
 }
-.spotlight { position: relative; z-index: 1; height: calc(100% - 60px - env(safe-area-inset-top)); display: flex; flex-direction: column; padding: 0 max(1rem, env(safe-area-inset-left)); }
+.spotlight, .arcade { position: relative; z-index: 1; height: calc(100% - 60px - env(safe-area-inset-top)); display: flex; flex-direction: column; padding: 0 max(1rem, env(safe-area-inset-left)); }
 .ribbon { display: flex; align-items: center; gap: .5rem; overflow-x: auto; scrollbar-width: none; transition: opacity .6s; }
 .ribbon-label { font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--live); white-space: nowrap; }
 .pill {
@@ -222,6 +223,44 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .thumb.live img { box-shadow: 0 0 0 2px var(--live); }
 .thumb.current { opacity: 1; transform: scale(1.06); }
 .thumb.current img { box-shadow: 0 0 0 3px var(--coin), 0 8px 24px rgb(0 0 0 / .6); }
+
+/* ---- The arcade: spotlight, genre filters, a row of cabinets and a wall ---- */
+.arcade .info { margin-top: auto; min-height: 0; overflow: hidden; flex-shrink: 1; }
+.filters { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; transition: opacity .6s; }
+.filters .signs { flex: 1; min-width: 0; padding: 0; }
+.wall-toggle { flex: 0 0 auto; }
+.sign.live { color: var(--live); border-color: rgb(61 255 162 / .55); }
+.sign.live[aria-selected="true"] {
+  color: #eafff4; border-color: var(--live); background: rgb(61 255 162 / .16);
+  text-shadow: none; box-shadow: 0 0 16px rgb(61 255 162 / .35), inset 0 0 12px rgb(61 255 162 / .15);
+}
+/* A row of cabinets standing side by side: all full size, the chosen one steps forward. */
+.row {
+  --cab: clamp(92px, calc((100vw - 2rem) / 8.5), 230px);
+  display: flex; align-items: flex-end; gap: calc(var(--cab) * .09); overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  margin: 0 calc(-1 * max(1rem, env(safe-area-inset-left))); padding: calc(var(--cab) * .14) max(1rem, env(safe-area-inset-left)) .1rem;
+  scroll-padding-inline: 2rem; flex-shrink: 0;
+}
+.row::-webkit-scrollbar { display: none; }
+@media (max-width: 700px) { .row { --cab: calc((100vw - 2rem) / 3.4); } }
+.row .cabinet { scroll-snap-align: none; transform: none; opacity: .8; transition: transform .25s ease, opacity .25s; }
+.row .cabinet.focus { transform: translateY(calc(var(--cab) * -.1)) scale(1.05); opacity: 1; z-index: 2; }
+.row .cabinet.focus > .marquee, .row .cabinet.focus > .bezel { box-shadow: 0 0 0 2px var(--coin); }
+.row .cabinet.focus.live > .marquee, .row .cabinet.focus.live > .bezel { box-shadow: 0 0 0 2px var(--live); }
+.row .plate { padding-top: calc(var(--cab) * .04); opacity: .7; }
+.row .cabinet.focus .plate { opacity: 1; }
+.arcade .hint { margin-top: .1rem; }
+
+/* The wall: every cabinet in the filter, several rows deep, over the same room. */
+body.wall .arcade .info { display: none; }
+body.wall .filters { margin-top: .3rem; }
+body.wall .row {
+  --cab: clamp(110px, calc((100vw - 3rem) / 7.5), 215px);
+  flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cab), 1fr)); align-content: start; align-items: end;
+  overflow-x: hidden; overflow-y: auto; row-gap: calc(var(--cab) * .18); padding-bottom: 1.2rem; min-height: 0;
+}
+@media (max-width: 700px) { body.wall .row { --cab: calc((100vw - 3rem) / 3); } }
+body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .7), rgb(7 6 12 / .82)); }
 
 /* ---- Step up: the instruction card ---- */
 dialog { color: var(--ink); }
@@ -271,7 +310,16 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
   .bar { padding-top: calc(.25rem + env(safe-area-inset-top)); padding-bottom: .25rem; }
   .brand img { height: 30px; }
   .icon-button { width: 38px; height: 38px; }
-  .floor, .spotlight { height: calc(100% - 46px - env(safe-area-inset-top)); }
+  .floor, .spotlight, .arcade { height: calc(100% - 46px - env(safe-area-inset-top)); }
+  .arcade .spot-logo { max-height: 18vh; }
+  .arcade .info .facts { margin-top: .3rem; }
+  .arcade .actions { margin-top: .5rem; }
+  .arcade .coin, .arcade .ghost { min-height: 36px; }
+  .arcade .info .facts, .arcade .hint { display: none; }
+  .arcade .spot-logo { max-height: 15vh; }
+  .filters { margin-top: .4rem; }
+  .row { --cab: min(calc((100vw - 2rem) / 7), 24vh); }
+  body.wall .row { --cab: min(calc((100vw - 3rem) / 6), 34vh); }
   .hint { margin-bottom: .3rem; }
   .spot-logo { max-height: 26vh; }
   .spot-description { display: none; }
