@@ -1953,7 +1953,8 @@ mod tests {
             // No layering over the earlier clients' markup or scripts.
             assert!(!text.contains("/client/app.js"));
             assert!(!text.contains("client-v5/experience.js"));
-            // The arcade: filters, sort, the wall and the flyer viewer.
+            // The arcade: filters, sort, the wall, the flyer viewer and focus
+            // mode's letter picker.
             for id in [
                 "signs",
                 "sort",
@@ -1962,6 +1963,7 @@ mod tests {
                 "info",
                 "card",
                 "flyer",
+                "picker",
             ] {
                 assert!(text.contains(&format!("id=\"{id}\"")), "{id}");
             }

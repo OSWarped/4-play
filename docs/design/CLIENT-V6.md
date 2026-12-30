@@ -341,6 +341,52 @@ the arcade is public once the control plane is rebuilt; nginx is unchanged.
   and `play_page_is_standalone_and_loads_only_reviewed_scripts`, which also
   checks that the `/play/lab/` paths are gone.
 
+### Step 2 as built: focus mode (2026-12-30)
+
+The arcade already moved with the D-pad, the stick and the arrow keys (see
+mockup C). Step 2 makes a controller enough on its own and sizes the page for
+a TV.
+
+- **When it is on.** `?mode=tv`, a `?seat=<name>` address, or the first press
+  of any gamepad button. Any tap, click or mouse wheel switches back. A seat
+  name is 1 to 64 letters, digits, spaces, dots, dashes or underscores;
+  anything else is ignored, and the page neither enters focus mode for it nor
+  passes it on. The keyboard alone does not switch modes: arrows, Enter, `/`,
+  `[`, `]`, `W` and `S` work in both.
+- **What changes.** The root type size grows with the screen (about 20 px
+  instead of 16 on a 1920-wide TV), the wall's panel widens, and the chosen
+  cabinet gets a thick coin-coloured (green when live) ring. Every focused
+  control gets the same ring. A legend of the gamepad buttons replaces the
+  position hint. The game card fills the screen. Attract mode says "Press any
+  button".
+- **Gamepad (standard mapping).** On the page: D-pad or left stick moves,
+  **A** opens the card, **Start** plays the chosen game, **Y** opens search,
+  **X** switches row and wall, **LB**/**RB** change filter, **Select** cycles
+  the sort. Every button counts as input that ends attract mode. In a dialog
+  the D-pad moves focus to the nearest control in that direction, **A**
+  presses it, **B** closes the dialog (the flyer first, then the card), and
+  **Start** in the card is Play. With nothing further down, Down scrolls a
+  tall card instead. Filters, sort and views do not change behind an open
+  dialog.
+- **Search letter picker.** In focus mode search shows A–Z, 0–9, Space, Delete
+  and Clear above the results, and opens with focus on **A**, so a TV does
+  not raise its own keyboard. Space is not doubled, and a query stops at 32
+  characters. A keyboard still types: keys pressed while a picker key has
+  focus go into the search box, and arrows move between the box, the picker
+  and the results.
+- **Seats.** With `?seat=<name>`, Play, Join and Watch carry the seat on to V5
+  (`/client-v5?game=<id>&seat=<name>`), so V5 keeps that seat's Admin attract
+  priorities.
+- Tests: `tools/test-client-v6-browse.cjs` (launch options, the picker,
+  spatial navigation, the button map and the page wiring) and the Rust page
+  test, which also checks for the picker. Checked in headless Chrome with a
+  scripted standard gamepad at 1920×1080: the card, flyer, search, row view,
+  attract, Start's hand-off, a seat address, an unsafe seat name and leaving
+  focus mode with a click. Phones are unchanged.
+- Still to do: try it with a real gamepad on a TV. The open question below
+  (focus mode by default on desktop) is unchanged: today a desktop gets it
+  only from a gamepad or `?mode=tv`.
+
 ## Plan
 
 0. **Optional quick fixes to V5,** useful while V6 is built:
@@ -362,7 +408,8 @@ the arcade is public once the control plane is rebuilt; nginx is unchanged.
    2026-12-29. The home was rebuilt as the arcade on 2026-12-30. A phone
    check over cellular is still to do.
 2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV
-   type sizes.
+   type sizes. Built on 2026-12-30 (see "Step 2 as built"); a check with a
+   real gamepad on a TV is still to do.
 3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and
    the portrait prompt.
 4. **Acceptance:** physical checks on iOS and Android phones, and on a TV or

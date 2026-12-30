@@ -204,9 +204,57 @@
     const path = text(metadata.artwork_path);
     return path && path !== metadata.screenshot_path ? path : null;
   }
-  function playLink(id) {
-    return `/client-v5?game=${encodeURIComponent(id)}`;
+  // Play hands off to V5. A venue seat's name rides along, so V5 keeps its seat priorities.
+  function playLink(id, seat = null) {
+    return `/client-v5?game=${encodeURIComponent(id)}${seat ? `&seat=${encodeURIComponent(seat)}` : ""}`;
   }
+
+  // Focus mode: a visible focus ring, D-pad movement and TV type sizes. It starts with
+  // ?mode=tv or a ?seat=<name> address (a venue seat) and otherwise with the first
+  // gamepad press; any touch or click switches back. No user-agent sniffing.
+  const SEAT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
+  function launchOptions(search) {
+    const params = new URLSearchParams(search || "");
+    const seat = (params.get("seat") ?? "").trim();
+    const named = SEAT_NAME.test(seat) ? seat : null;
+    return { tv: params.get("mode") === "tv" || Boolean(named), seat: named };
+  }
+
+  // The on-screen letter picker for search, since a TV has no keyboard.
+  const PICKER_KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "space", "delete", "clear"];
+  const PICKER_LABELS = { space: "Space", delete: "Delete", clear: "Clear" };
+  const MAX_SEARCH = 32;
+  function pickerApply(value, key) {
+    const current = String(value || "");
+    if (key === "clear") return "";
+    if (key === "delete") return current.slice(0, -1);
+    const next = key === "space" ? (current && !current.endsWith(" ") ? " " : "") : String(key).toLowerCase();
+    return (current + next).slice(0, MAX_SEARCH);
+  }
+
+  // Spatial navigation: from one box, the nearest box in a direction. Any box that shares
+  // the row (or column) wins over every box off to the side. Returns an index, or -1.
+  function nearest(from, boxes, direction) {
+    const across = direction === "left" || direction === "right";
+    const sign = direction === "right" || direction === "down" ? 1 : -1;
+    const middle = box => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    const [fx, fy] = middle(from);
+    let best = -1, bestScore = Infinity;
+    boxes.forEach((box, at) => {
+      const [x, y] = middle(box);
+      if ((across ? x - fx : y - fy) * sign <= 1) return;
+      const gap = across ? Math.max(0, sign > 0 ? box.left - from.right : from.left - box.right)
+        : Math.max(0, sign > 0 ? box.top - from.bottom : from.top - box.bottom);
+      const off = across ? Math.max(0, box.top - from.bottom, from.top - box.bottom)
+        : Math.max(0, box.left - from.right, from.left - box.right);
+      const score = (off > 0 ? 1e6 : 0) + gap + off * 3 + Math.abs(across ? y - fy : x - fx) / 100;
+      if (score < bestScore) { bestScore = score; best = at; }
+    });
+    return best;
+  }
+
+  // Standard-mapping gamepad buttons, by what they do here.
+  const PAD = { select: 0, back: 1, toggle: 2, search: 3, prevFilter: 4, nextFilter: 5, sort: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
   // On a touch screen the on-screen controls show at most six buttons (client/input.js).
   function touchText(game) {
@@ -225,7 +273,7 @@
   const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, MAX_PANEL_BUTTONS, aisleOf, aisles, shortTitle, playerCount, buttonCount,
     liveSessions, openSeats, takenSeats, joinable, liveText, facts, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
     filterGames, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
-    characters, flyerPath, touchText, seatList };
+    characters, flyerPath, touchText, seatList, launchOptions, PICKER_KEYS, pickerApply, MAX_SEARCH, nearest, PAD };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- The page ----------------------------------------------------------------------
@@ -236,6 +284,8 @@
   const coarse = Boolean(root.matchMedia?.("(pointer: coarse)").matches);
   const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0 };
   const $ = selector => document.querySelector(selector);
+  const launch = launchOptions(root.location?.search);
+  const playHref = id => playLink(id, launch.seat);
 
 
   function el(tag, properties = {}, children = []) {
@@ -352,8 +402,8 @@
           metadata.description?.trim() ? el("p", { className: "muted", textContent: metadata.description.trim() }) : null,
         ]),
         el("div", { className: "actions" }, [
-          el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
-          live.length ? el("a", { className: "ghost", href: playLink(game.id), textContent: "Watch" }) : null,
+          el("a", { className: "coin", href: playHref(game.id), textContent: canJoin ? "Join game" : "Play" }),
+          live.length ? el("a", { className: "ghost", href: playHref(game.id), textContent: "Watch" }) : null,
           flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
           el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
         ]),
@@ -371,11 +421,17 @@
   // ---- Search -------------------------------------------------------------------------
 
   const search = $("#search"), searchInput = $("#search-input"), results = $("#search-results");
+  const picker = $("#picker");
+  picker?.replaceChildren(...PICKER_KEYS.map(key => el("button", {
+    type: "button", className: `key${PICKER_LABELS[key] ? " wide" : ""}`, textContent: PICKER_LABELS[key] || key,
+    onclick: () => { searchInput.value = pickerApply(searchInput.value, key); renderResults(); },
+  })));
   function openSearch() {
     searchInput.value = "";
     renderResults();
     search.showModal();
-    searchInput.focus();
+    // In focus mode the picker takes focus, so a TV does not raise its own keyboard.
+    if (focusMode && picker) picker.querySelector(".key").focus(); else searchInput.focus();
   }
   function renderResults() {
     const needle = searchInput.value.trim().toLowerCase();
@@ -422,15 +478,65 @@
   }
   flyer?.addEventListener("click", () => flyer.close());
   function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open); }
+  // The dialog on top: the flyer opens over the card.
+  function topDialog() { return flyer?.open ? flyer : search.open ? search : card.open ? card : null; }
   function noteInput() {
     state.lastInput = Date.now();
     document.body.classList.remove("attract");
   }
   for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) root.addEventListener(type, noteInput, { passive: true });
 
+  let focusMode = false;
+  const attractNote = $(".attract-note");
+  function setFocusMode(on) {
+    if (on === focusMode) return;
+    focusMode = on;
+    document.documentElement.classList.toggle("focus-mode", on);
+    if (attractNote) attractNote.textContent = on ? "Press any button" : "Attract mode · touch to browse";
+    // Cabinet sizes depend on the type size, so the chosen one is brought back into view.
+    root.requestAnimationFrame(() => handlers.refocus?.());
+  }
+  setFocusMode(launch.tv);
+  root.addEventListener("pointerdown", () => setFocusMode(false), { passive: true });
+  root.addEventListener("wheel", () => setFocusMode(false), { passive: true });
+
+  // Moves focus inside a dialog to the nearest control in a direction. With nothing
+  // there, a tall dialog scrolls instead, so long notes can still be read.
+  function moveIn(dialog, direction) {
+    const controls = [...dialog.querySelectorAll('a[href], button:not([disabled]), input, select, [tabindex="0"]')]
+      .filter(node => node.getClientRects().length > 0);
+    const active = dialog.contains(document.activeElement) && controls.includes(document.activeElement) ? document.activeElement : null;
+    if (!active) { controls[0]?.focus(); return; }
+    const at = nearest(active.getBoundingClientRect(), controls.map(node => node.getBoundingClientRect()), direction);
+    if (at >= 0) controls[at].focus();
+    else if (direction === "up" || direction === "down") dialog.scrollBy({ top: (direction === "down" ? 1 : -1) * dialog.clientHeight * 0.4 });
+  }
+  // A on a dialog presses the focused control, or the card's main button.
+  function pressIn(dialog) {
+    const active = document.activeElement;
+    if (dialog.contains(active) && active !== dialog && active.matches("a[href], button")) active.click();
+    else if (dialog === card) card.querySelector(".coin")?.click();
+  }
+
   let handlers = {};
+  const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
   root.addEventListener("keydown", event => {
-    if (search.open) return;
+    if (search.open) {
+      const inInput = event.target === searchInput;
+      // Typing on a picker key still types: the text goes to the search box. Space and
+      // Enter are left alone, so they press the focused key or result.
+      const typed = event.key.length === 1 && event.key !== " ";
+      if (!inInput && !event.ctrlKey && !event.metaKey && !event.altKey && (typed || event.key === "Backspace")) {
+        event.preventDefault();
+        searchInput.value = pickerApply(searchInput.value, event.key === "Backspace" ? "delete" : event.key);
+        renderResults();
+        return;
+      }
+      const direction = ARROWS[event.key];
+      if (direction && (!inInput || direction === "down" || direction === "up")) { event.preventDefault(); moveIn(search, direction); }
+      return;
+    }
+    if (card.open && !flyer?.open && ARROWS[event.key]) { event.preventDefault(); moveIn(card, ARROWS[event.key]); return; }
     const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "select", " ": "select",
       "[": "prevFilter", "]": "nextFilter", w: "toggle", W: "toggle", s: "sort", S: "sort" }[event.key];
     if (event.key === "/" && !anyDialogOpen()) { event.preventDefault(); openSearch(); return; }
@@ -439,29 +545,40 @@
     event.preventDefault();
     handlers[name]?.();
   });
+  // One gamepad action. Dialogs come first: the D-pad moves between their controls,
+  // A presses, B closes. Start plays the chosen game from anywhere but search.
+  function padAction(name) {
+    const dialog = topDialog();
+    if (name === "back") { dialog?.close(); return; }
+    if (dialog === flyer) { if (name === "select" || name === "start") flyer.close(); return; }
+    if (dialog) {
+      if (["up", "down", "left", "right"].includes(name)) moveIn(dialog, name);
+      else if (name === "select") pressIn(dialog);
+      else if (name === "start" && dialog === card) card.querySelector(".coin")?.click();
+      return;
+    }
+    if (name === "search") openSearch();
+    else if (name === "start") { if (state.current) root.location.assign(playHref(state.current.id)); }
+    else handlers[name]?.();
+  }
   // Standard-mapping gamepads: d-pad or left stick moves, A selects, B backs out.
   const padState = new Map();
   function pollPads() {
     for (const pad of root.navigator.getGamepads?.() || []) {
       if (!pad) continue;
-      const pressed = {
-        up: pad.buttons[12]?.pressed || pad.axes[1] < -0.6, down: pad.buttons[13]?.pressed || pad.axes[1] > 0.6,
-        left: pad.buttons[14]?.pressed || pad.axes[0] < -0.6, right: pad.buttons[15]?.pressed || pad.axes[0] > 0.6,
-        select: pad.buttons[0]?.pressed, back: pad.buttons[1]?.pressed, search: pad.buttons[3]?.pressed,
-        toggle: pad.buttons[2]?.pressed, prevFilter: pad.buttons[4]?.pressed, nextFilter: pad.buttons[5]?.pressed,
-        sort: pad.buttons[8]?.pressed,
-      };
+      const button = name => Boolean(pad.buttons[PAD[name]]?.pressed);
+      const pressed = Object.fromEntries(Object.keys(PAD).map(name => [name, button(name)]));
+      pressed.up ||= pad.axes[1] < -0.6; pressed.down ||= pad.axes[1] > 0.6;
+      pressed.left ||= pad.axes[0] < -0.6; pressed.right ||= pad.axes[0] > 0.6;
+      // Any button at all wakes the page and switches to focus mode.
+      if (pad.buttons.some(item => item.pressed) || Object.values(pressed).some(Boolean)) { noteInput(); setFocusMode(true); }
       for (const [name, down] of Object.entries(pressed)) {
         const key = `${pad.index}:${name}`, last = padState.get(key);
         const now = performance.now();
         // The first press acts at once; holding repeats after a pause, then faster.
         if (down && (!last || now - last.time > (last.repeat ? 140 : 380))) {
           padState.set(key, { time: now, repeat: Boolean(last) });
-          noteInput();
-          if (name === "back") { if (flyer?.open) flyer.close(); else if (search.open) search.close(); else if (card.open) card.close(); }
-          else if (name === "search") { if (!anyDialogOpen()) openSearch(); }
-          else if (name === "select" && card.open) card.querySelector(".coin")?.click();
-          else if (!anyDialogOpen()) handlers[name]?.();
+          padAction(name);
         } else if (!down) padState.delete(key);
       }
     }
@@ -567,7 +684,7 @@
       description ? el("p", { className: "spot-description", textContent: description }) : null,
       ...parts.slice(2),
       el("div", { className: "actions" }, [
-        el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
+        el("a", { className: "coin", href: playHref(game.id), textContent: canJoin ? "Join game" : "Play" }),
         el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
         ...extra,
       ]),
@@ -708,6 +825,7 @@
       sort: stepSort,
       select: () => { if (list[index]) openCard(list[index]); },
       attract: () => select(index + 1),
+      refocus: () => { if (list.length) select(index, "instant"); },
     };
     goTo = game => {
       if (!list.some(candidate => candidate.id === game.id)) setFilter("all");

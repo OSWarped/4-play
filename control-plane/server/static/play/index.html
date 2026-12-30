@@ -34,6 +34,11 @@
       <div id="row" class="row" role="group" aria-label="Games"></div>
       <p id="hint" class="hint" aria-live="polite"></p>
       <p class="attract-note" aria-hidden="true">Attract mode · touch to browse</p>
+      <!-- Focus mode only: what each gamepad button does. -->
+      <p class="pad-hints" aria-hidden="true">
+        <span><b>A</b> Open</span><span><b>B</b> Back</span><span><b>Start</b> Play</span><span><b>Y</b> Search</span>
+        <span><b>X</b> Row or wall</span><span><b>LB</b><b>RB</b> Filter</span><span><b>Select</b> Sort</span>
+      </p>
     </main>
 
     <dialog id="card" class="card" aria-labelledby="card-title">
@@ -41,6 +46,7 @@
     </dialog>
     <dialog id="search" class="search" aria-label="Search games">
       <input id="search-input" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false" />
+      <div id="picker" class="picker" role="group" aria-label="Letters"></div>
       <p id="search-count" class="muted small" role="status"></p>
       <ul id="search-results" class="results"></ul>
     </dialog>

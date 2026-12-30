@@ -311,6 +311,12 @@ Client V4 stays served as the fallback.
   `main`; `~/src/4-play` is at `a74f727` and the build worktree was removed.
 - Next: check `/play` through the public edge on a phone over cellular and on
   a TV.
+- V6 step 2, focus mode, is on the `play-focus-mode` branch (see "Step 2 as
+  built" in `docs/design/CLIENT-V6.md`): `?mode=tv`, a `?seat=` address or
+  the first gamepad press switch to TV type sizes, a full-screen card, D-pad
+  movement inside dialogs, Start to play and a letter picker for search; a
+  tap or click switches back. It needs a control-plane deploy and a check with
+  a real gamepad on a TV.
 
 ### Client V6 browse at `/play`
 
@@ -494,7 +500,7 @@ merged that day replaced the earlier list.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
    Client V6 browse is live at `/play` (2026-12-29); try it on a phone over
-   cellular. V6 step 2 (focus mode) follows.
+   cellular. V6 step 2 (focus mode) is built; try it with a gamepad on a TV.
 4. Record V5 acceptance; keep Client V4 served until then.
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
