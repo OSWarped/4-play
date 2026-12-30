@@ -2374,6 +2374,7 @@ mod tests {
 
     fn catalog_game() -> CatalogGame {
         CatalogGame {
+            recent_sessions: 0,
             id: "tmnt".to_owned(),
             display_name: "Teenage Mutant Ninja Turtles".to_owned(),
             rom_name: "tmnt".to_owned(),

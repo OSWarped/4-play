@@ -262,6 +262,16 @@ Client V4 stays served as the fallback.
   restarted at 11:11:41. `/play/lab/arcade` rendered from the live server on a
   TV and on a phone held upright and sideways, in row and wall views; it
   returns 404 through the public edge.
+- The owner liked the arcade much better and asked for A–Z by default with
+  other orders. The arcade now has a Sort menu (A–Z, Most played, Newest,
+  Oldest, Most players). "Most played" reads a new catalog field,
+  `recent_sessions`, counted by the control plane over 30 days of sessions
+  that started (ADR-0011). It is 0 until the control plane is rebuilt, so
+  that order reads A–Z on an older server.
+- The owner preferred the wall, so the wall is now the main view, beside a
+  spotlight panel (a band on top on upright phones). Seeded placeholder art,
+  meaning SVGs that say "4-Play placeholder", is hidden in favour of the
+  generated marquees.
 - Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 

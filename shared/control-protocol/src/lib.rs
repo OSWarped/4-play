@@ -170,7 +170,15 @@ pub struct CatalogGame {
     #[serde(default)]
     pub metadata: GameMetadata,
     pub availability: Vec<GameAvailability>,
+    /// Sessions of this game that reached ready or active in the last 30 days,
+    /// counted by the control plane: a popularity signal, never who played.
+    /// Absent from an older control plane, so it reads as 0.
+    #[serde(default)]
+    pub recent_sessions: u32,
 }
+
+/// The window `CatalogGame::recent_sessions` counts over.
+pub const RECENT_SESSIONS_WINDOW_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogGameList {

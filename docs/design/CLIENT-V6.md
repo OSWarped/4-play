@@ -238,6 +238,44 @@ and the spotlight's backgrounds. A third mockup combines those:
   the row and move between rows on the wall; `[` and `]` or a gamepad's
   shoulder buttons change filter, and `W` or the gamepad's X switches views.
 
+The owner liked the arcade much better and asked for games A–Z by default,
+with other orders on offer. A **Sort** menu beside Wall view offers:
+
+- **A–Z**, the default, by the short title, ignoring case, with numbers in
+  number order.
+- **Most played**: sessions that reached ready or active in the last 30 days,
+  from the catalog's new `recent_sessions` field (ADR-0011). Plates show
+  "N plays this month".
+- **Newest** and **Oldest**, by release year. Games without a year come last,
+  A–Z, after a "Year unknown" marker (28 of 67 games have a year today).
+- **Most players**.
+
+Every order falls back to A–Z on ties. Live games no longer jump the queue;
+they glow in place and have the "Playing now" filter. `S` or the gamepad's
+Back/Select button cycles the order. The choice is remembered on that device
+(local storage), and a new order starts from the front. On phones the
+filters take their own line, with the sort menu and Wall view beneath.
+
+Shown the deployed page on an iPhone 16 and a desktop, the owner preferred the
+wall to the row, but the wall hid the chosen game. The **wall is now the main
+view**, beside a spotlight panel with the game's logo, facts, description,
+Play and How to play. On a TV or desktop the panel is a left column, about a
+quarter of the width, centred beside six cabinets a row. On a phone held
+upright it is a short band on top (logo, facts, Play), with two cabinets a
+row beneath. On a phone held sideways it is a narrow column under a
+full-width filter bar. The row view is still one switch away, and the page
+remembers the choice on that device.
+
+Placeholder art is hidden. `catalog-admin seed-placeholders` writes
+`media/<id>/<kind>.svg` images that print the ROM name and "4-Play
+placeholder". The page reads each SVG art path once, and drops it if it
+carries that text. The usual fallbacks then apply: a marquee made from the
+logo or title, or the artwork instead of a screenshot. A real SVG uploaded in
+Admin is stored at the same path, so it is the text, not the path, that
+decides. The Alien vs. Predator, Altered Beast, Donkey Kong, Donkey Kong 3,
+Punisher, Simpsons, both Turtles and WrestleMania marquees are placeholders
+today.
+
 Code: `control-plane/server/static/play/lab/`, tested by
 `tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
 

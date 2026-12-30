@@ -104,20 +104,79 @@
       { id: "all", name: "All games", count: (games || []).length },
       ...aisles(games).map(aisle => ({ id: aisle.id, name: aisle.name, count: aisle.games.length }))];
   }
-  function filterGames(games, sessions, filter, day) {
-    const ordered = spotlightOrder(games, sessions, day);
+  // Ways to order the arcade. A-Z is the default; the others fall back to A-Z on ties.
+  const SORTS = [
+    { id: "az", name: "A–Z" },
+    { id: "popular", name: "Most played" },
+    { id: "newest", name: "Newest" },
+    { id: "oldest", name: "Oldest" },
+    { id: "players", name: "Most players" },
+  ];
+  const titleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  function releaseYear(game) {
+    const value = Number(game?.metadata?.release_year);
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  function recentPlays(game) {
+    const value = game?.recent_sessions;
+    return Number.isInteger(value) && value > 0 ? value : 0;
+  }
+  function byTitle(a, b) {
+    return titleOrder.compare(shortTitle(a), shortTitle(b)) || String(a.id).localeCompare(String(b.id));
+  }
+  // Year sorts put games without a year last, A-Z: they are not older or newer than any.
+  function sortGames(games, sort) {
+    const list = [...(games || [])];
+    const key = {
+      popular: game => -recentPlays(game),
+      newest: game => (releaseYear(game) === null ? Infinity : -releaseYear(game)),
+      oldest: game => releaseYear(game) ?? Infinity,
+      players: game => -(playerCount(game) || 0),
+    }[sort];
+    return list.sort((a, b) => (key ? (key(a) === key(b) ? 0 : key(a) < key(b) ? -1 : 1) : 0) || byTitle(a, b));
+  }
+  // The first game without a year in a year sort, where the row marks "Year unknown".
+  function undatedFrom(list, sort) {
+    if (sort !== "newest" && sort !== "oldest") return -1;
+    const at = list.findIndex(game => releaseYear(game) === null);
+    return at > 0 ? at : -1;
+  }
+  function sortId(value) {
+    return SORTS.some(sort => sort.id === value) ? value : "az";
+  }
+  function filterGames(games, sessions, filter, sort) {
+    const ordered = sortGames(games, sortId(sort));
     if (filter === "live") {
       const live = new Set(liveSessions(sessions).map(session => session.game_id));
       return ordered.filter(game => live.has(game.id));
     }
     return filter === "all" ? ordered : ordered.filter(game => aisleOf(game) === filter);
   }
+  // catalog-admin seed-placeholders writes media/<id>/<kind>.svg images that print
+  // "4-Play placeholder" and the ROM name. Admin may also store a real SVG at that
+  // path, so only the text inside tells them apart.
+  const ART_FIELDS = ["marquee_path", "logo_path", "screenshot_path", "artwork_path"];
+  const PLACEHOLDER_MARK = "4-Play placeholder";
+  function mayBePlaceholder(path) {
+    return typeof path === "string" && /\.svg$/i.test(path);
+  }
+  function isPlaceholderSvg(text) {
+    return typeof text === "string" && text.includes(PLACEHOLDER_MARK);
+  }
+  // The game with placeholder art paths taken out, so the usual fallbacks apply.
+  function withoutArt(game, paths) {
+    const drop = new Set(paths);
+    const metadata = { ...(game?.metadata || {}) };
+    for (const field of ART_FIELDS) if (drop.has(metadata[field])) metadata[field] = null;
+    return { ...game, metadata };
+  }
   function playLink(id) {
     return `/client-v5?game=${encodeURIComponent(id)}`;
   }
 
-  const api = { AISLES, IDLE_MS, ATTRACT_STEP_MS, aisleOf, aisles, shortTitle, playerCount, buttonCount, liveSessions,
-    openSeats, takenSeats, liveText, facts, spotlightOrder, arcadeFilters, filterGames, demoSessions, playLink };
+  const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, aisleOf, aisles, shortTitle, playerCount, buttonCount, liveSessions,
+    openSeats, takenSeats, liveText, facts, spotlightOrder, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
+    filterGames, demoSessions, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- Page --------------------------------------------------------------------------
@@ -146,12 +205,32 @@
   // Artwork: one load per game and role, four at a time; urgent loads jump the queue.
   const artwork = new Map(), queue = [];
   let loading = 0;
+  // Each SVG path is read once to see whether it is a seeded placeholder.
+  const placeholderChecks = new Map();
+  function isPlaceholder(path) {
+    if (!mayBePlaceholder(path)) return Promise.resolve(false);
+    if (!placeholderChecks.has(path)) {
+      placeholderChecks.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => (response.ok ? response.text() : "")).then(isPlaceholderSvg).catch(() => false));
+    }
+    return placeholderChecks.get(path);
+  }
+  const cleaned = new Map();
+  function cleanGame(game) {
+    if (!cleaned.has(game.id)) {
+      const paths = ART_FIELDS.map(field => game.metadata?.[field]).filter(mayBePlaceholder);
+      cleaned.set(game.id, Promise.all(paths.map(path => isPlaceholder(path).then(fake => (fake ? path : null))))
+        .then(fakes => withoutArt(game, fakes.filter(Boolean))));
+    }
+    return cleaned.get(game.id);
+  }
   function pump() {
     while (loading < 4 && queue.length) {
       const job = queue.shift();
       loading += 1;
       let url = null;
-      new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(job.game, adapter.headers, value => { url = value; }, job.role)
+      cleanGame(job.game)
+        .then(game => new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, job.role))
         .catch(() => {})
         .finally(() => { loading -= 1; job.resolve(url); pump(); });
     }
@@ -270,7 +349,7 @@
   root.addEventListener("keydown", event => {
     if (search.open) return;
     const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "select", " ": "select",
-      "[": "prevFilter", "]": "nextFilter", w: "toggle", W: "toggle" }[event.key];
+      "[": "prevFilter", "]": "nextFilter", w: "toggle", W: "toggle", s: "sort", S: "sort" }[event.key];
     if (event.key === "/" && !anyDialogOpen()) { event.preventDefault(); openSearch(); return; }
     if (!name || card.open || event.target.closest?.("input, select, textarea")) return;
     if (name === "select" && event.target.closest?.("a, button:not(.cabinet):not(.thumb)")) return;
@@ -287,6 +366,7 @@
         left: pad.buttons[14]?.pressed || pad.axes[0] < -0.6, right: pad.buttons[15]?.pressed || pad.axes[0] > 0.6,
         select: pad.buttons[0]?.pressed, back: pad.buttons[1]?.pressed, search: pad.buttons[3]?.pressed,
         toggle: pad.buttons[2]?.pressed, prevFilter: pad.buttons[4]?.pressed, nextFilter: pad.buttons[5]?.pressed,
+        sort: pad.buttons[8]?.pressed,
       };
       for (const [name, down] of Object.entries(pressed)) {
         const key = `${pad.index}:${name}`, last = padState.get(key);
@@ -593,8 +673,14 @@
   // ---- Arcade: the spotlight, genre filters, a row of cabinets and a wall view --------
 
   function startArcade() {
-    const signs = $("#signs"), row = $("#row"), info = $("#info"), toggle = $("#wall-toggle");
-    let filter = "all", list = [], index = 0, wall = false;
+    const signs = $("#signs"), row = $("#row"), info = $("#info"), toggle = $("#wall-toggle"), sorter = $("#sort");
+    const SORT_KEY = "4play.lab.arcade.sort", VIEW_KEY = "4play.lab.arcade.view";
+    let filter = "all", list = [], index = 0, wall = true, sort = "az";
+    try { sort = sortId(root.localStorage?.getItem(SORT_KEY)); } catch { sort = "az"; }
+    // The wall is the arcade's main view; the row is one switch away and remembered.
+    try { wall = root.localStorage?.getItem(VIEW_KEY) !== "row"; } catch { wall = true; }
+    sorter.replaceChildren(...SORTS.map(option => el("option", { value: option.id, textContent: option.name })));
+    sorter.value = sort;
     const watcher = root.IntersectionObserver
       ? new root.IntersectionObserver(entries => {
         for (const entry of entries) if (entry.isIntersecting) { watcher.unobserve(entry.target); entry.target._load(); }
@@ -615,10 +701,13 @@
       const options = arcadeFilters(state.games, state.sessions);
       filter = options.some(option => option.id === id) ? id : "all";
       renderSigns();
-      list = filterGames(state.games, state.sessions, filter, today);
+      list = filterGames(state.games, state.sessions, filter, sort);
       watcher?.disconnect();
+      const undated = undatedFrom(list, sort);
       row.replaceChildren(...list.map((game, position) => {
         const node = cabinet(game, position);
+        if (position === undated) node.dataset.break = "Year unknown";
+        plateMeta(node);
         if (watcher) watcher.observe(node); else node._load();
         return node;
       }));
@@ -626,6 +715,27 @@
       const kept = current ? list.findIndex(game => game.id === current.id) : -1;
       select(kept >= 0 ? kept : 0, "instant");
     }
+    // The plate says what the order is about: plays under Most played, else players and year.
+    function plateMeta(node) {
+      const game = node._game, live = liveFor(game.id), plays = recentPlays(game);
+      node.classList.toggle("live", live.length > 0);
+      node.querySelector(".plate-meta").textContent = live.length ? `● ${liveText(live)}`
+        : sort === "popular" ? (plays ? `${plays} ${plays === 1 ? "play" : "plays"} this month` : "Not played this month")
+          : [playerCount(game) ? `${playerCount(game)}P` : null, releaseYear(game)].filter(Boolean).join(" · ");
+    }
+    function setSort(id) {
+      sort = sortId(id);
+      sorter.value = sort;
+      try { root.localStorage?.setItem(SORT_KEY, sort); } catch { /* private mode: the choice lasts this visit */ }
+      setFilter(filter);
+      // A new order is read from the front: the most played, the newest, A.
+      select(0, "instant");
+    }
+    function stepSort() {
+      const at = SORTS.findIndex(option => option.id === sort);
+      setSort(SORTS[(at + 1) % SORTS.length].id);
+    }
+    sorter.addEventListener("change", () => setSort(sorter.value));
     function stepFilter(direction) {
       const options = arcadeFilters(state.games, state.sessions);
       const at = options.findIndex(option => option.id === filter);
@@ -647,7 +757,8 @@
       renderInfo(info, game);
       setBackdrop(game);
       for (const next of [list[index + 1], list[index - 1]]) if (next) art(next, "photo");
-      $("#hint").textContent = `${index + 1} of ${list.length}${wall ? " · tap the highlighted cabinet for details" : ""}`;
+      const sortName = SORTS.find(option => option.id === sort)?.name;
+      $("#hint").textContent = `${index + 1} of ${list.length} · ${sortName}`;
     }
     // Columns in the wall, for moving up and down.
     function columns() {
@@ -658,12 +769,14 @@
     }
     function setWall(on) {
       wall = on;
+      try { root.localStorage?.setItem(VIEW_KEY, on ? "wall" : "row"); } catch { /* the choice lasts this visit */ }
       document.body.classList.toggle("wall", on);
       toggle.setAttribute("aria-pressed", String(on));
       toggle.textContent = on ? "Row view" : "Wall view";
       root.requestAnimationFrame(() => select(index, "instant"));
     }
     toggle.addEventListener("click", () => setWall(!wall));
+    setWall(wall);
     row.addEventListener("click", event => {
       const node = event.target.closest(".cabinet");
       if (!node) return;
@@ -677,6 +790,7 @@
       down: () => (wall ? select(Math.min(list.length - 1, index + columns())) : stepFilter(1)),
       prevFilter: () => stepFilter(-1), nextFilter: () => stepFilter(1),
       toggle: () => setWall(!wall),
+      sort: stepSort,
       select: () => { if (list[index]) openCard(list[index]); },
       attract: () => select(index + 1),
     };
@@ -689,12 +803,7 @@
       render(first) {
         if (first || filter === "live") { setFilter(filter); return; }
         renderSigns();
-        for (const node of cabinets()) {
-          const live = liveFor(node.dataset.id);
-          node.classList.toggle("live", live.length > 0);
-          node.querySelector(".plate-meta").textContent = live.length ? `● ${liveText(live)}`
-            : [playerCount(node._game) ? `${playerCount(node._game)}P` : null, node._game.metadata?.release_year].filter(Boolean).join(" · ");
-        }
+        for (const node of cabinets()) plateMeta(node);
         if (list[index]) renderInfo(info, list[index]);
       },
     };

@@ -1801,6 +1801,7 @@ mod tests {
     #[test]
     fn placeholder_svg_escapes_game_titles() {
         let game = CatalogGame {
+            recent_sessions: 0,
             id: "test".to_owned(),
             display_name: "A&B <Game>".to_owned(),
             rom_name: "test".to_owned(),
@@ -1851,6 +1852,7 @@ mod tests {
     #[test]
     fn metadata_report_lists_missing_browser_presentation_fields() {
         let game = CatalogGame {
+            recent_sessions: 0,
             id: "tmnt".to_owned(),
             display_name: "Teenage Mutant Ninja Turtles".to_owned(),
             rom_name: "tmnt".to_owned(),
@@ -1892,6 +1894,7 @@ mod tests {
     #[test]
     fn metadata_report_accepts_complete_browser_presentation_fields() {
         let game = CatalogGame {
+            recent_sessions: 0,
             id: "aliens".to_owned(),
             display_name: "Aliens".to_owned(),
             rom_name: "aliens".to_owned(),
@@ -1936,6 +1939,7 @@ mod tests {
     #[test]
     fn library_metadata_report_counts_complete_and_incomplete_games() {
         let incomplete = CatalogGame {
+            recent_sessions: 0,
             id: "tmnt".to_owned(),
             display_name: "Teenage Mutant Ninja Turtles".to_owned(),
             rom_name: "tmnt".to_owned(),
@@ -1943,6 +1947,7 @@ mod tests {
             availability: Vec::new(),
         };
         let complete = CatalogGame {
+            recent_sessions: 0,
             id: "aliens".to_owned(),
             display_name: "Aliens".to_owned(),
             rom_name: "aliens".to_owned(),

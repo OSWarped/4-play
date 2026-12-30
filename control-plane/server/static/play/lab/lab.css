@@ -229,6 +229,27 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .filters { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; transition: opacity .6s; }
 .filters .signs { flex: 1; min-width: 0; padding: 0; }
 .wall-toggle { flex: 0 0 auto; }
+.sort { flex: 0 0 auto; display: flex; align-items: center; gap: .4rem; }
+.sort-label { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.sort select {
+  appearance: none; color: inherit; font: inherit; font-size: .85rem; cursor: pointer;
+  padding-right: 1.9rem;
+  background: rgb(0 0 0 / .25) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23fff'/%3E%3C/svg%3E") no-repeat right .7rem center;
+}
+.sort select option { color: #111; background: #fff; }
+/* A year sort marks where the games without a year begin. */
+.row .cabinet[data-break] { margin-left: 1.4rem; }
+.row .cabinet[data-break]::before {
+  content: attr(data-break); position: absolute; left: -1.25rem; top: 0; bottom: 0;
+  writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
+  font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+  border-right: 1px dashed rgb(255 255 255 / .3); padding-left: .3rem;
+}
+body.wall .row .cabinet[data-break] { margin-left: 0; }
+body.wall .row .cabinet[data-break]::before {
+  writing-mode: horizontal-tb; transform: none; left: 0; right: 0; top: -1.15rem; bottom: auto;
+  border: 0; border-top: 1px dashed rgb(255 255 255 / .3); padding: .15rem 0 0; text-align: left;
+}
 .sign.live { color: var(--live); border-color: rgb(61 255 162 / .55); }
 .sign.live[aria-selected="true"] {
   color: #eafff4; border-color: var(--live); background: rgb(61 255 162 / .16);
@@ -243,6 +264,12 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 }
 .row::-webkit-scrollbar { display: none; }
 @media (max-width: 700px) { .row { --cab: calc((100vw - 2rem) / 3.4); } }
+/* Phones: the signs get the full width; sort and the wall switch share the line below. */
+@media (max-width: 700px) {
+  .filters { flex-wrap: wrap; row-gap: .45rem; }
+  .filters .signs { flex: 1 0 100%; }
+  .sort { margin-left: auto; }
+}
 .row .cabinet { scroll-snap-align: none; transform: none; opacity: .8; transition: transform .25s ease, opacity .25s; }
 .row .cabinet.focus { transform: translateY(calc(var(--cab) * -.1)) scale(1.05); opacity: 1; z-index: 2; }
 .row .cabinet.focus > .marquee, .row .cabinet.focus > .bezel { box-shadow: 0 0 0 2px var(--coin); }
@@ -251,16 +278,45 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .row .cabinet.focus .plate { opacity: 1; }
 .arcade .hint { margin-top: .1rem; }
 
-/* The wall: every cabinet in the filter, several rows deep, over the same room. */
-body.wall .arcade .info { display: none; }
-body.wall .filters { margin-top: .3rem; }
+/* The wall: every cabinet in the filter, several rows deep, beside a spotlight panel
+   for the chosen game. Phones held upright put the panel on top as a short band. */
+body.wall .arcade {
+  --panel: clamp(230px, 24vw, 420px);
+  display: grid; grid-template-columns: var(--panel) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: clamp(1rem, 2.2vw, 2.4rem);
+}
+body.wall .arcade .info {
+  grid-column: 1; grid-row: 1 / -1; align-self: center; margin: 0; max-width: none; padding-bottom: 1rem;
+  max-height: 100%; overflow: hidden;
+}
+body.wall .arcade .spot-logo { max-width: 100%; max-height: 32vh; }
+body.wall .arcade .spot-title { font-size: clamp(1.6rem, 2.6vw, 2.6rem); }
+body.wall .arcade .spot-description { -webkit-line-clamp: 6; }
+body.wall .arcade #loading { grid-column: 2; grid-row: 2; }
+body.wall .filters { grid-column: 2; grid-row: 1; margin-top: .3rem; }
 body.wall .row {
-  --cab: clamp(110px, calc((100vw - 3rem) / 7.5), 215px);
-  flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cab), 1fr)); align-content: start; align-items: end;
+  --cab: clamp(110px, calc((100vw - var(--panel) - 6rem) / 6.2), 215px);
+  grid-column: 2; grid-row: 2; flex: 1; margin: 0; padding-inline: .3rem;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cab), 1fr)); align-content: start; align-items: end;
   overflow-x: hidden; overflow-y: auto; row-gap: calc(var(--cab) * .18); padding-bottom: 1.2rem; min-height: 0;
 }
-@media (max-width: 700px) { body.wall .row { --cab: calc((100vw - 3rem) / 3); } }
-body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .7), rgb(7 6 12 / .82)); }
+body.wall .arcade .hint { grid-column: 2; grid-row: 3; }
+body.wall .shade {
+  background: linear-gradient(90deg, rgb(7 6 12 / .94) 0%, rgb(7 6 12 / .8) 26%, rgb(7 6 12 / .74) 60%, rgb(7 6 12 / .82) 100%),
+    linear-gradient(180deg, rgb(7 6 12 / .6), transparent 20%);
+}
+@media (max-width: 700px) {
+  body.wall .arcade { display: flex; }
+  body.wall .arcade .info { align-self: stretch; padding-bottom: 0; flex-shrink: 0; }
+  body.wall .arcade .spot-logo { max-height: 9vh; max-width: 60vw; }
+  body.wall .arcade .spot-title { font-size: 1.5rem; }
+  body.wall .arcade .info .facts { margin-top: .35rem; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.wall .arcade .spot-description { display: none; }
+  body.wall .arcade .actions { margin-top: .5rem; }
+  body.wall .arcade .coin, body.wall .arcade .ghost { min-height: 38px; padding: 0 1rem; }
+  body.wall .row { --cab: calc((100vw - 3rem) / 3); }
+  body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .55), rgb(7 6 12 / .85) 30%, rgb(7 6 12 / .85)); }
+}
 
 /* ---- Step up: the instruction card ---- */
 dialog { color: var(--ink); }
@@ -318,8 +374,15 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
   .arcade .info .facts, .arcade .hint { display: none; }
   .arcade .spot-logo { max-height: 15vh; }
   .filters { margin-top: .4rem; }
+  .sort-label { display: none; }
   .row { --cab: min(calc((100vw - 2rem) / 7), 24vh); }
-  body.wall .row { --cab: min(calc((100vw - 3rem) / 6), 34vh); }
+  body.wall .arcade { --panel: 30vw; }
+  body.wall .filters { grid-column: 1 / -1; }
+  body.wall .arcade .info { grid-row: 2 / -1; align-self: end; }
+  body.wall .row { --cab: min(calc((70vw - 5rem) / 4.2), 34vh); }
+  body.wall .arcade .spot-logo { max-height: 22vh; }
+  body.wall .arcade .spot-description { display: none; }
+  body.wall .arcade .info { padding-bottom: .6rem; }
   .hint { margin-bottom: .3rem; }
   .spot-logo { max-height: 26vh; }
   .spot-description { display: none; }
