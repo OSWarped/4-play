@@ -125,6 +125,14 @@ edge. The template has since added the exact `/play` routes (Client V6
 browse); the site installed that day, sha256 `bf40e9f6...`, is an accepted
 upgrade source. Deploy a control plane that serves `/play` **before** rerunning
 `--apply`: the live post-check requires `/play` to return 200, and otherwise
-restores the previous site. The phone browser check above is still outstanding. After running or rerunning activation, record
+restores the previous site. On 2026-12-29, with the control plane already
+serving `/play` (port 8080 returned 200 for it with the check's headers),
+`--apply` passed the gate, `/client-v4` and the readiness wait, then failed on
+`/play` and rolled back to the previous site. The readiness wait polled
+`/client-v4`, which the old and new configurations both serve, so it could pass
+while nginx's old workers were still answering; an old worker then returned 404
+for `/play`. The wait now polls `/play`, which only the new configuration
+serves, for up to five seconds. Rerun `--apply` after pulling that fix. The
+phone browser check above is still outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).

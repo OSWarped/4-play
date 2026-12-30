@@ -126,6 +126,40 @@ class UpgradeHistoryTests(unittest.TestCase):
         self.assertNotIn(b"attract", activation.PRE_ATTRACT_ADMIN_BLOCK)
 
 
+class ReloadWaitTests(unittest.TestCase):
+    """nginx reloads asynchronously: old workers may answer for a moment."""
+
+    def test_the_newest_path_tells_the_target_from_every_upgrade_source(self):
+        path = activation.NEWEST_PUBLIC_PATH.encode()
+        route = b"location = " + path + b" { proxy_pass http://127.0.0.1:8080; }"
+        lf = activation.candidate().replace(b"\r\n", b"\n")
+        with patch.object(activation, "candidate", lambda: lf):
+            self.assertIn(route, activation.candidate())
+            for config in activation.previous_candidates():
+                self.assertNotIn(route, config)
+        self.assertNotIn(route, activation.staging.render(True).encode())
+
+    def test_public_verification_waits_for_the_newest_path(self):
+        with patch.object(activation, "wait_for_status", side_effect=RuntimeError("stop")) as wait, contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "stop"): activation.verify_public()
+        wait.assert_called_once_with(200, activation.NEWEST_PUBLIC_PATH)
+
+    def test_wait_retries_while_old_workers_answer(self):
+        answers = [(404, {}, b""), (404, {}, b""), (200, {}, b"")]
+        with patch.object(activation.edge, "request", side_effect=answers) as request, patch.object(activation.time, "sleep") as sleep:
+            activation.wait_for_status(200, "/play")
+        self.assertEqual([call.args for call in request.call_args_list], [(443, "/play")] * 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_wait_gives_up_after_the_handover_window(self):
+        clock = iter([0, 1, 6])
+        # A finite list of answers: a wait that ignored its deadline fails here instead of hanging.
+        with patch.object(activation.edge, "request", side_effect=[(404, {}, b"")] * 5), patch.object(activation.time, "sleep"), \
+                patch.object(activation.time, "monotonic", side_effect=lambda: next(clock)):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected HTTP status"):
+                activation.wait_for_status(200, "/play")
+
+
 class PlanTests(unittest.TestCase):
     def test_plan_is_unprivileged_and_does_not_run_checks(self):
         with patch.object(sys, "argv", ["activate"]), patch.object(activation, "run") as run, patch.object(activation, "preflight") as preflight, contextlib.redirect_stdout(io.StringIO()):

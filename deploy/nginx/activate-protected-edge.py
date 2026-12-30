@@ -151,8 +151,13 @@ def preflight():
     return previous
 
 
+# The newest route in the template. Only the new configuration serves it, so
+# waiting for it shows nginx's new workers are answering.
+NEWEST_PUBLIC_PATH = "/play"
+
+
 def verify_public():
-    wait_for_status(200)
+    wait_for_status(200, NEWEST_PUBLIC_PATH)
     print("PASS: live protected client reached HTTP 200")
     for path in ("/client-v4", "/play", "/client-v2/tester-access", "/client/app.js"):
         edge.require(edge.request(443, path), 200)
@@ -178,11 +183,13 @@ def verify_staging():
     print("PASS: public arcade HTTPS restored to staging 503")
 
 
-def wait_for_status(status):
+def wait_for_status(status, path="/client-v4"):
     # nginx reload is asynchronous; allow old workers a short handover window.
+    # `path` must answer `status` only under the target configuration: a path
+    # both configurations serve alike would pass while old workers still answer.
     deadline = time.monotonic() + 5
     while True:
-        response = edge.request(443, "/client-v4")
+        response = edge.request(443, path)
         if response[0] == status: return
         if time.monotonic() >= deadline: edge.require(response, status)
         time.sleep(.1)
