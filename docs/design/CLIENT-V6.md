@@ -1,6 +1,6 @@
 # Client V6: one player page for phones and venue screens
 
-- Status: Proposal, for the project owner's review
+- Status: In progress. Step 1 (browse) is built at `/play`; steps 2 to 4 remain
 - Date: 2026-12-27
 - Replaces, once accepted: Client V5 (`/client-v5`) as the page the site root opens
 
@@ -125,8 +125,9 @@ priorities, seat priorities and time windows. In focus mode the slide adds
 
 ## How it is built
 
-A standalone page, `control-plane/server/static/client-v6/index.html`, with its
-own stylesheet and modules. No DOM layering. It reuses:
+A standalone page, `control-plane/server/static/play/index.html`, served at
+`/play`, with its own stylesheet and modules. No DOM layering. The address is
+`/play` rather than `/client-v6`, so later versions can keep it. It reuses:
 
 - the V2 adapter's functions (`apiUrl`, `bootstrap`, `mediaConfiguration`,
   `waitForSession`, `artworkEnvironment`), moved into a shared module that V5
@@ -140,11 +141,44 @@ own stylesheet and modules. No DOM layering. It reuses:
 New pieces: the home rows, the card and details rendering, focus-mode
 navigation, the play overlay and the search letter picker.
 
-**The edge must allow the new path.** `/client-v6` and its assets need adding
+**The edge must allow the new path.** `/play` and its assets need adding
 to `deploy/nginx/arcade-public.conf.example`; `activate-protected-edge.py`
 needs the current template as an upgrade source; and `tools/test-wan-nginx.py`
 and `tools/check-local-wan-edge.py` must check the new routes. Follow the
-pattern of #56.
+pattern of #56. Done in step 1 (see below).
+
+### Step 1 as built
+
+- `play/index.html`, `play/app.js` and `play/styles.css`, routed in
+  `browser_seats.rs` at `/play`, `/play/`, `/play/app.js` and
+  `/play/styles.css`. The page sets `data-client-version="2"`, so the
+  existing V2 adapter (`client-v2/experience.js`) handles browser-seat sign-in
+  and API paths. It loads only `client/carousel.js`, that adapter and its own
+  script. Moving the adapter into a shared module waits for step 3, the first
+  step that needs media; until then V5 and `/play` load the same file
+  unchanged.
+- Home rows: **Playing now** (active sessions, with open seats and Join or
+  Watch), **Best with friends** (games for two or more, most players first),
+  then one row per genre that has at least two games, largest first. Games
+  with a live session come first within a row. Rows show at most 20 games;
+  the full library is the **All games** grid below them, with genre and sort
+  (library order, A-Z, year) controls. Search hides the rows and filters the
+  grid by title, game ID, genre, maker or year.
+- Cards show the cover, a logo where the catalog has one, LIVE with the open
+  seat count, the player count, and "Touch OK" on touch devices for games
+  that need at most six buttons. Artwork loads as cards near the viewport,
+  four at a time, using thumbnails first.
+- Details is a side panel, a bottom sheet on phones, with the screenshot,
+  logo, year, maker, players, genre, description, controls and live sessions.
+- Until step 3, Start, Join and Watch open the game in V5:
+  `/client-v5?game=<id>` opens that game's details there, and the player
+  presses Start in V5. Nothing starts from `/play` itself.
+- The library refreshes every 15 seconds while the page is visible and
+  details are closed.
+- Tests: `tools/test-client-v6-browse.cjs` and the
+  `play_page_is_standalone_and_loads_only_reviewed_scripts` Rust test. Checked
+  in headless Chrome against the live LAN library at 390x844 and 1440x900,
+  including the hand-off into V5.
 
 ## Data gaps
 
@@ -173,13 +207,16 @@ pattern of #56.
    coarse pointer, such as a touch-screen laptop, gets that sideways layout.
    The placeholder Donkey Kong logo is catalog data, fixed in Admin.
 1. **V6 browse:** home rows, cards, details and search for touch and pointer,
-   at `/client-v6`, with the edge changes. The root still opens V5.
+   at `/play`, with the edge changes. The root still opens V5. Built on
+   2026-12-27 (see "Step 1 as built"); the edge change goes live when the
+   control plane is deployed and `activate-protected-edge.py --apply` is
+   rerun, in that order.
 2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV
    type sizes.
 3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and
    the portrait prompt.
 4. **Acceptance:** physical checks on iOS and Android phones, and on a TV or
-   seat with a standard gamepad. Then point the site root at `/client-v6` and
+   seat with a standard gamepad. Then point the site root at `/play` and
    keep V5 served for a release as the fallback.
 
 Each step lands with Node tests in `tools/test-*.cjs`, as the earlier clients
@@ -191,5 +228,5 @@ do. Steps 1 to 3 also get a real-browser check with synthetic fixtures.
   gamepad press?
 - Is a per-game Admin flag for touch suitability wanted now, or is the button
   count enough to start?
-- Keep the "V6" name in the address, or move to a stable path such as
-  `/play` that later versions keep?
+- ~~Keep the "V6" name in the address, or move to a stable path?~~ Decided on
+  2026-12-27: `/play`.

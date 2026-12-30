@@ -51,8 +51,15 @@ removed, moved, or checked off as decisions are made.
 - [ ] Review [CLIENT-V6.md](design/CLIENT-V6.md): one standalone page for
   phones over WAN and for venue seats or TVs with a gamepad, with live
   sessions first, player and live chips on cards, controller navigation and a
-  player-facing play screen. Decide its open questions and whether to make the
-  optional V5 quick fixes first.
+  player-facing play screen. Decide its remaining open questions (focus mode
+  on desktop; an Admin touch flag). The address is decided: `/play`.
+- [x] Step 1, V6 browse at `/play` (2026-12-27): home rows, cards, details,
+  search and the edge routes; actions hand off to V5.
+- [ ] Deploy V6 browse and rerun `activate-protected-edge.py --apply` (control
+  plane first), then check `/play` on a phone over cellular.
+- [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV
+  type sizes.
+- [ ] Step 3, play screen in `/play`; then remove the V5 hand-off.
 
 ### Phase 3 closeout
 

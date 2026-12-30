@@ -129,6 +129,7 @@ def reject_service_tokens(port, setup):
 
 CLIENT_V5_PATHS = ("/client-v5", "/client-v5/", "/client-v5/experience.js", "/client-v5/styles.css",
                    "/client-v5/app-logo.png")
+CLIENT_V6_PATHS = ("/play", "/play/", "/play/app.js", "/play/styles.css")
 
 
 def require_root_redirect(result):
@@ -140,15 +141,15 @@ def require_root_redirect(result):
 
 
 def checks(port, setup):
-    for path in (*CLIENT_V5_PATHS, "/client-v4", "/client/app.js", "/client-v2/tester-access"):
+    for path in (*CLIENT_V5_PATHS, *CLIENT_V6_PATHS, "/client-v4", "/client/app.js", "/client-v2/tester-access"):
         require(request(port, path), 200)
     require_root_redirect(request(port, "/"))
-    print("PASS: the site root opens Client V5, which is served with its assets; Client V4 is still served")
+    print("PASS: the site root opens Client V5, which is served with its assets; V6 browse (/play) and Client V4 are served")
     require(request(port, "/admin"), 200)
     for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract"):
         require(request(port, path), 401, "authentication_required")
     for path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
-                 "/api/v1/runtime-hosts/reference-linux/heartbeat"):
+                 "/play/unknown", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
         require(request(port, path), 404)
     print("PASS: actual candidate serves client/login and token-protected admin while blocking runtime APIs")
     reject_service_tokens(port, setup)

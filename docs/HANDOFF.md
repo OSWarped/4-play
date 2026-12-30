@@ -241,6 +241,22 @@ Client V4 stays served as the fallback.
   stylesheet, script and `client/app.js` carry the fixes, and the live page
   rendered them at phone and desktop sizes.
 
+### Client V6 browse at `/play`
+
+- Step 1 of `docs/design/CLIENT-V6.md`: a standalone page at `/play` with home
+  rows (Playing now, Best with friends, genres), cards with LIVE, player and
+  "Touch OK" chips, a details panel or bottom sheet, search, and an All games
+  grid with genre and sort. It reuses the V2 adapter unchanged for sign-in and
+  API paths. Start, Join and Watch hand off to `/client-v5?game=<id>`, which
+  opens that game's details in V5; the site root still opens V5.
+- The edge template and `activate-protected-edge.py` add the four exact
+  `/play` routes; the live site (`bf40e9f6...`) is an accepted upgrade source.
+  `tools/check-local-wan-edge.py` checks they load and that `/play/unknown` is
+  a 404.
+- Not yet live. Deploy the control plane first, then rerun
+  `sudo python3 deploy/nginx/activate-protected-edge.py --apply`; its
+  post-check requires `/play` to return 200.
+
 ### Configurable attract mode (#17, #37 to #47)
 
 Client V5's attract mode reads server settings from the page. Admin saves
@@ -392,6 +408,8 @@ merged that day replaced the earlier list.
    `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
+   Deploy Client V6 browse (`/play`) and activate its edge routes, then try it
+   on a phone; V6 step 2 (focus mode) follows.
 4. Record V5 acceptance; keep Client V4 served until then.
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>4-Play Arcade</title>
+    <link rel="stylesheet" href="/play/styles.css" />
+  </head>
+  <!-- data-client-version="2" turns on the V2 adapter: browser-seat sign-in and API paths. -->
+  <body data-client-version="2" data-client-generation="6">
+    <header class="bar">
+      <a class="brand" href="/play"><img src="/client-v5/app-logo.png" alt="4-Play Arcade" /></a>
+      <div class="search" role="search">
+        <input id="search" type="search" placeholder="Search" aria-label="Search games" autocomplete="off" spellcheck="false" />
+      </div>
+    </header>
+
+    <div id="notice" class="notice" role="alert" hidden></div>
+
+    <main id="home" aria-busy="true">
+      <div id="rows"></div>
+
+      <section id="all" class="all" aria-labelledby="all-title">
+        <div class="section-head">
+          <h2 id="all-title">All games</h2>
+          <div class="controls">
+            <label>Genre
+              <select id="genre"><option value="">All genres</option></select>
+            </label>
+            <label>Sort
+              <select id="order">
+                <option value="library">Library order</option>
+                <option value="az">A–Z</option>
+                <option value="year">Year</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p id="loading" class="muted">Loading the arcade…</p>
+        <div id="grid" class="grid" role="list" aria-labelledby="all-title"></div>
+        <div id="empty" class="empty" hidden>
+          <p role="status">No games match.</p>
+          <button id="clear" type="button">Clear search and genre</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="details" class="details" aria-labelledby="details-title">
+      <button id="details-close" class="details-close" type="button" aria-label="Close">×</button>
+      <div id="details-body" class="details-body"></div>
+    </dialog>
+
+    <script src="/client/carousel.js" defer></script>
+    <script src="/client-v2/experience.js" defer></script>
+    <script src="/play/app.js" defer></script>
+  </body>
+</html>
