@@ -1975,6 +1975,7 @@ mod tests {
 
     fn sample_catalog_game(game_id: &str, display_name: &str) -> CatalogGame {
         CatalogGame {
+            recent_sessions: 0,
             id: game_id.to_owned(),
             display_name: display_name.to_owned(),
             rom_name: game_id.to_owned(),

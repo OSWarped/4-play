@@ -262,6 +262,29 @@ Client V4 stays served as the fallback.
   restarted at 11:11:41. `/play/lab/arcade` rendered from the live server on a
   TV and on a phone held upright and sideways, in row and wall views; it
   returns 404 through the public edge.
+- The owner liked the arcade much better and asked for A–Z by default with
+  other orders. The arcade now has a Sort menu (A–Z, Most played, Newest,
+  Oldest, Most players). "Most played" reads a new catalog field,
+  `recent_sessions`, counted by the control plane over 30 days of sessions
+  that started (ADR-0011). It is 0 until the control plane is rebuilt, so
+  that order reads A–Z on an older server.
+- The owner preferred the wall, so the wall is now the main view, beside a
+  spotlight panel (a band on top on upright phones). Seeded placeholder art,
+  meaning SVGs that say "4-Play placeholder", is hidden in favour of the
+  generated marquees.
+- Deployed on 2026-12-30 from the `play-lab-sort` branch (`7e9fa23`). It was
+  built in a box worktree, `~/src/4-play-lab`, into the shared target. The
+  previous binary was saved as
+  `~/4play-backups/control-plane-server-main-11ad4b9`. The service was
+  restarted at 15:02:58.
+- The panel then became a fact sheet: the arcade flyer (artwork image, full
+  size on tap), a spec list from the metadata and runtime profile, characters
+  from the player slots, and the control notes. The card repeats it for phones.
+- Deployed on 2026-12-30 from the branch at `253f5b6` (backup
+  `control-plane-server-play-lab-sort-7e9fa23`, restarted at 15:29:34).
+  Then: a full-height panel with a large flyer (the original image on wide
+  screens), the flyer on sideways phones, fades at the wall's edges, and
+  "Seat open" badges.
 - Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 

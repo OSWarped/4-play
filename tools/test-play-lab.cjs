@@ -101,15 +101,142 @@ test("arcade filters: Playing now first while anyone plays, then all games, then
   assert.deepEqual(lab.arcadeFilters(games, [session("x", ["open"], "starting")])[0].id, "all", "a starting session is not live");
 });
 
-test("arcade lists keep the spotlight order inside each filter", () => {
-  const games = ["a", "b", "c", "d"].map(id => game(id, { genre: id < "c" ? "Fighting" : "Sports", logo: id === "d" ? "logos/d.png" : undefined }));
+test("arcade lists are A-Z by default and keep the chosen order inside each filter", () => {
+  const games = [
+    game("d", { genre: "Sports", title: "Dunk Dream" }),
+    game("b", { genre: "Fighting", title: "Brawl Brothers" }),
+    game("a", { genre: "Fighting", title: "Art of Fighting" }),
+    game("c", { genre: "Sports", title: "Cyberball" }),
+  ];
   const sessions = [session("b", ["occupied"])];
-  const all = lab.filterGames(games, sessions, "all", "2026-12-30").map(g => g.id);
-  assert.deepEqual(all, lab.spotlightOrder(games, sessions, "2026-12-30").map(g => g.id));
-  assert.deepEqual(lab.filterGames(games, sessions, "fight", "2026-12-30").map(g => g.id), all.filter(id => id < "c"));
-  assert.deepEqual(lab.filterGames(games, sessions, "live", "2026-12-30").map(g => g.id), ["b"]);
-  assert.deepEqual(lab.filterGames(games, sessions, "sports", "2026-12-30").map(g => g.id)[0], "d", "logo first within a filter");
-  assert.deepEqual(lab.filterGames(games, [], "live", "2026-12-30"), []);
+  const ids = list => list.map(g => g.id);
+  assert.deepEqual(ids(lab.filterGames(games, sessions, "all")), ["a", "b", "c", "d"], "live games do not jump the A-Z order");
+  assert.deepEqual(ids(lab.filterGames(games, sessions, "all", "nonsense")), ["a", "b", "c", "d"], "an unknown sort is A-Z");
+  assert.deepEqual(ids(lab.filterGames(games, sessions, "fight", "az")), ["a", "b"]);
+  assert.deepEqual(ids(lab.filterGames(games, sessions, "live", "az")), ["b"]);
+  assert.deepEqual(lab.filterGames(games, [], "live", "az"), []);
+  games[3].recent_sessions = 5;
+  assert.deepEqual(ids(lab.filterGames(games, sessions, "sports", "popular")), ["c", "d"]);
+  assert.equal(lab.sortId("players"), "players");
+  assert.equal(lab.sortId(null), "az");
+  assert.deepEqual(lab.SORTS.map(sort => sort.id), ["az", "popular", "newest", "oldest", "players"]);
+});
+
+test("A-Z reads the short title, ignores case and counts numbers as numbers", () => {
+  const games = [
+    game("z", { title: "street fighter II (World 910522)" }),
+    game("y", { title: "Street Fighter 10" }),
+    game("x", { title: "Zzz", sortTitle: "Alpha Mission" }),
+    game("w", { title: "Street Fighter 9" }),
+  ];
+  assert.deepEqual(lab.sortGames(games, "az").map(g => g.id), ["x", "w", "y", "z"]);
+  assert.deepEqual(games.map(g => g.id), ["z", "y", "x", "w"], "sorting copies the list");
+  const cased = [game("p", { title: "Zeta" }), game("q", { title: "alpha" }), game("r", { title: "Mid" })];
+  assert.deepEqual(lab.sortGames(cased, "az").map(g => g.id), ["q", "r", "p"], "lower case does not sort after Z");
+});
+
+test("most played orders by recent sessions, then A-Z; games without a count read as unplayed", () => {
+  const games = [game("c", { title: "C" }), game("a", { title: "A" }), game("b", { title: "B" }), game("d", { title: "D" })];
+  games[0].recent_sessions = 3; games[2].recent_sessions = 7; games[3].recent_sessions = 3;
+  games[1].recent_sessions = "9";
+  assert.deepEqual(lab.sortGames(games, "popular").map(g => g.id), ["b", "c", "d", "a"]);
+  assert.equal(lab.recentPlays(games[1]), 0);
+  assert.equal(lab.recentPlays({}), 0);
+});
+
+test("year sorts put games without a year last, A-Z, and say where they start", () => {
+  const games = [
+    game("u2", { title: "Undated B" }), game("old", { title: "Old", year: 1981 }),
+    game("u1", { title: "Undated A", year: "unknown" }), game("new", { title: "New", year: 1999 }),
+    game("mid", { title: "Mid", year: "1991" }), game("mid2", { title: "Also mid", year: 1991 }),
+  ];
+  const newest = lab.sortGames(games, "newest");
+  assert.deepEqual(newest.map(g => g.id), ["new", "mid2", "mid", "old", "u1", "u2"]);
+  assert.deepEqual(lab.sortGames(games, "oldest").map(g => g.id), ["old", "mid2", "mid", "new", "u1", "u2"]);
+  assert.equal(lab.undatedFrom(newest, "newest"), 4);
+  assert.equal(lab.undatedFrom(newest, "az"), -1, "only year sorts mark the break");
+  assert.equal(lab.undatedFrom(lab.sortGames([games[0], games[2]], "oldest"), "oldest"), -1, "no break when nothing has a year");
+  assert.equal(lab.undatedFrom(lab.sortGames([games[1]], "oldest"), "oldest"), -1, "no break when everything has one");
+});
+
+test("most players puts the biggest cabinets first, then A-Z", () => {
+  const games = [game("a", { title: "A", players: 2 }), game("b", { title: "B" }), game("c", { title: "C", maxPlayers: 4 }), game("d", { title: "D", players: 4 })];
+  assert.deepEqual(lab.sortGames(games, "players").map(g => g.id), ["c", "d", "a", "b"]);
+});
+
+test("seeded placeholder art is recognised by its text, not only its path", () => {
+  assert.equal(lab.mayBePlaceholder("media/dkong/marquee.svg"), true);
+  assert.equal(lab.mayBePlaceholder("media/dkong/MARQUEE.SVG"), true);
+  assert.equal(lab.mayBePlaceholder("media/dkong/marquee.jpg"), false);
+  assert.equal(lab.mayBePlaceholder(null), false);
+  const seeded = '<svg><text>Donkey Kong (US set 1)</text><text fill="#93c5fd">4-Play placeholder MARQUEE</text></svg>';
+  assert.equal(lab.isPlaceholderSvg(seeded), true);
+  assert.equal(lab.isPlaceholderSvg('<svg><path d="M0 0h10"/></svg>'), false, "a real SVG marquee stays");
+  assert.equal(lab.isPlaceholderSvg(undefined), false);
+});
+
+test("placeholder paths are taken out of a copy of the game, so fallbacks apply", () => {
+  const original = game("dkong", { logo: "media/dkong/logo.png" });
+  Object.assign(original.metadata, { marquee_path: "media/dkong/marquee.svg", screenshot_path: "media/dkong/screenshot.svg", artwork_path: "media/dkong/art.jpg" });
+  const clean = lab.withoutArt(original, ["media/dkong/marquee.svg", "media/dkong/screenshot.svg"]);
+  assert.equal(clean.metadata.marquee_path, null);
+  assert.equal(clean.metadata.screenshot_path, null);
+  assert.equal(clean.metadata.logo_path, "media/dkong/logo.png");
+  assert.equal(clean.metadata.artwork_path, "media/dkong/art.jpg");
+  assert.equal(clean.id, "dkong");
+  assert.equal(original.metadata.marquee_path, "media/dkong/marquee.svg", "the catalog copy is untouched");
+  assert.deepEqual(lab.withoutArt(original, []).metadata, original.metadata);
+});
+
+test("the fact sheet lists what is known, in order, and leaves out what is not", () => {
+  const known = game("tmnt", { title: "Teenage Mutant Ninja Turtles", year: 1989, maker: "Konami", genre: "Beat 'em up", players: 4 });
+  known.availability = [{ profile: { buttons_per_player: 2, width: 288, height: 224, refresh_hz: 59.17, rotation_degrees: 0 } }];
+  known.recent_sessions = 2;
+  assert.deepEqual(lab.specRows(known), [
+    ["Released", "1989"], ["Maker", "Konami"], ["Genre", "Beat 'em up"], ["Players", "4"],
+    ["Controls", "Joystick + 2 buttons"], ["Screen", "Horizontal · 288×224 · 59.2\u00a0Hz"], ["Played", "2 times this month"],
+  ]);
+  const bare = game("x", { maker: "  " });
+  assert.deepEqual(lab.specRows(bare), [["Played", "Not yet this month"]], "blank and missing facts are left out");
+});
+
+test("screen, controls and plays read naturally", () => {
+  const withProfile = profile => ({ availability: [{ profile }] });
+  assert.equal(lab.screenText(withProfile({ width: 224, height: 256, refresh_hz: 60.606, rotation_degrees: 270 })), "Vertical · 224×256 · 60.6\u00a0Hz");
+  assert.equal(lab.screenText(withProfile({ rotation_degrees: 90 })), "Vertical");
+  assert.equal(lab.screenText(withProfile({ width: 0, height: 224 })), null);
+  assert.equal(lab.screenText({}), null);
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 1 })), "Joystick + 1 button");
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 8 })), "Joystick + 8 buttons", "the sheet shows the real count, not the panel's six");
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 0 })), "Joystick");
+  assert.equal(lab.controlsText({}), null);
+  assert.equal(lab.playsText({ recent_sessions: 1 }), "1 time this month");
+});
+
+test("characters come from named player slots, in player order", () => {
+  const simpsons = game("simpsons");
+  simpsons.metadata.player_slots = [
+    { player_number: 2, character: "Marge" }, { player_number: 1, character: " Homer " },
+    { player_number: 3, character: null, label: "Player 3" }, { player_number: "4", character: "Lisa" },
+  ];
+  assert.deepEqual(lab.characters(simpsons), [{ player: 1, name: "Homer" }, { player: 2, name: "Marge" }]);
+  assert.deepEqual(lab.characters(game("x")), []);
+});
+
+test("the flyer is the artwork, unless it repeats the screenshot", () => {
+  const g = game("ffight");
+  g.metadata.artwork_path = "media/ffight/artwork.jpg"; g.metadata.screenshot_path = "media/ffight/screenshot.jpg";
+  assert.equal(lab.flyerPath(g), "media/ffight/artwork.jpg");
+  g.metadata.artwork_path = "media/ffight/screenshot.jpg";
+  assert.equal(lab.flyerPath(g), null);
+  assert.equal(lab.flyerPath(game("none")), null);
+});
+
+test("a game is joinable while any live session has an open seat", () => {
+  assert.equal(lab.joinable([session("a", ["occupied", "open"])]), true);
+  assert.equal(lab.joinable([session("a", ["occupied", "reserved"])]), false);
+  assert.equal(lab.joinable([]), false);
+  assert.equal(lab.joinable(undefined), false);
 });
 
 test("Play hands off to V5 with the game id encoded", () => {
@@ -146,6 +273,7 @@ test("both pages load the reviewed scripts in order and say which mockup they ar
   }
   assert.match(read("floor.html"), /id="track"/);
   assert.match(read("spotlight.html"), /id="strip"/);
-  for (const id of ["info", "signs", "row", "wall-toggle"]) assert.match(read("arcade.html"), new RegExp(`id="${id}"`), `arcade #${id}`);
-  assert.match(read("arcade.html"), /id="wall-toggle"[^>]*aria-pressed="false"/);
+  for (const id of ["info", "signs", "row", "wall-toggle", "sort", "flyer"]) assert.match(read("arcade.html"), new RegExp(`id="${id}"`), `arcade #${id}`);
+  assert.match(read("arcade.html"), /<select id="sort"[^>]*aria-label="Sort games"/);
+  assert.match(read("arcade.html"), /id="wall-toggle"[^>]*aria-pressed="true">Row view</, "the wall is the main view");
 });

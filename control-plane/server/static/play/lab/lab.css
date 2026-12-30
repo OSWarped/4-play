@@ -206,6 +206,23 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .spot-title { margin: 0; font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.02; text-shadow: 0 4px 18px rgb(0 0 0 / .7); }
 .info .facts { margin: .7rem 0 0; color: #d8d2e4; font-weight: 600; }
 .live-line { margin: .4rem 0 0; color: var(--live); font-weight: 700; }
+/* A seat is open: the strongest call on the page. */
+.live-line.joinable {
+  align-self: flex-start; width: fit-content; padding: .3rem .8rem; border-radius: 999px;
+  background: rgb(61 255 162 / .14); box-shadow: 0 0 0 1px rgb(61 255 162 / .6), 0 0 18px rgb(61 255 162 / .35);
+}
+.spot-brand { position: relative; width: fit-content; max-width: 100%; }
+.seat-badge, .cabinet.joinable::after {
+  font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #04140c; white-space: nowrap;
+  padding: .25rem .6rem; border-radius: 999px; background: var(--live);
+  box-shadow: 0 0 0 2px rgb(4 20 12 / .6), 0 0 18px rgb(61 255 162 / .8); animation: beckon 1.6s ease-in-out infinite;
+}
+.seat-badge { position: absolute; top: -.2rem; right: -.4rem; }
+.cabinet.joinable::after {
+  content: "Seat open"; position: absolute; top: calc(var(--cab) * .03); right: calc(var(--cab) * .03); z-index: 3;
+  font-size: clamp(.55rem, calc(var(--cab) * .05), .72rem);
+}
+@keyframes beckon { 50% { box-shadow: 0 0 0 2px rgb(4 20 12 / .6), 0 0 28px rgb(61 255 162 / 1); transform: scale(1.06); } }
 .spot-description {
   margin: .6rem 0 0; color: #cfc9da; line-height: 1.45;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -229,6 +246,27 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .filters { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; transition: opacity .6s; }
 .filters .signs { flex: 1; min-width: 0; padding: 0; }
 .wall-toggle { flex: 0 0 auto; }
+.sort { flex: 0 0 auto; display: flex; align-items: center; gap: .4rem; }
+.sort-label { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.sort select {
+  appearance: none; color: inherit; font: inherit; font-size: .85rem; cursor: pointer;
+  padding-right: 1.9rem;
+  background: rgb(0 0 0 / .25) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23fff'/%3E%3C/svg%3E") no-repeat right .7rem center;
+}
+.sort select option { color: #111; background: #fff; }
+/* A year sort marks where the games without a year begin. */
+.row .cabinet[data-break] { margin-left: 1.4rem; }
+.row .cabinet[data-break]::before {
+  content: attr(data-break); position: absolute; left: -1.25rem; top: 0; bottom: 0;
+  writing-mode: vertical-rl; transform: rotate(180deg); text-align: center;
+  font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+  border-right: 1px dashed rgb(255 255 255 / .3); padding-left: .3rem;
+}
+body.wall .row .cabinet[data-break] { margin-left: 0; }
+body.wall .row .cabinet[data-break]::before {
+  writing-mode: horizontal-tb; transform: none; left: 0; right: 0; top: -1.15rem; bottom: auto;
+  border: 0; border-top: 1px dashed rgb(255 255 255 / .3); padding: .15rem 0 0; text-align: left;
+}
 .sign.live { color: var(--live); border-color: rgb(61 255 162 / .55); }
 .sign.live[aria-selected="true"] {
   color: #eafff4; border-color: var(--live); background: rgb(61 255 162 / .16);
@@ -243,6 +281,12 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 }
 .row::-webkit-scrollbar { display: none; }
 @media (max-width: 700px) { .row { --cab: calc((100vw - 2rem) / 3.4); } }
+/* Phones: the signs get the full width; sort and the wall switch share the line below. */
+@media (max-width: 700px) {
+  .filters { flex-wrap: wrap; row-gap: .45rem; }
+  .filters .signs { flex: 1 0 100%; }
+  .sort { margin-left: auto; }
+}
 .row .cabinet { scroll-snap-align: none; transform: none; opacity: .8; transition: transform .25s ease, opacity .25s; }
 .row .cabinet.focus { transform: translateY(calc(var(--cab) * -.1)) scale(1.05); opacity: 1; z-index: 2; }
 .row .cabinet.focus > .marquee, .row .cabinet.focus > .bezel { box-shadow: 0 0 0 2px var(--coin); }
@@ -251,16 +295,91 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .row .cabinet.focus .plate { opacity: 1; }
 .arcade .hint { margin-top: .1rem; }
 
-/* The wall: every cabinet in the filter, several rows deep, over the same room. */
-body.wall .arcade .info { display: none; }
-body.wall .filters { margin-top: .3rem; }
+/* The wall: every cabinet in the filter, several rows deep, beside a spotlight panel
+   for the chosen game. Phones held upright put the panel on top as a short band. */
+body.wall .arcade {
+  --panel: clamp(250px, 26vw, 470px);
+  display: grid; grid-template-columns: var(--panel) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: clamp(1rem, 2.2vw, 2.4rem);
+}
+body.wall .arcade .info {
+  grid-column: 1; grid-row: 1 / -1; align-self: stretch; margin: 0; max-width: none; padding: .35rem 0 1rem;
+  display: flex; flex-direction: column; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent;
+}
+/* The flyer takes whatever height the panel has left, so the actions stay in view. */
+body.wall .arcade .info > * { flex-shrink: 0; }
+body.wall .arcade .info > .sheet { flex: 1 1 auto; min-height: 0; }
+body.wall .arcade .info > .actions { margin-top: auto; padding-top: 1rem; }
+body.wall .arcade .spot-logo { max-width: 100%; max-height: 20vh; }
+body.wall .arcade .spot-title { font-size: clamp(1.6rem, 2.6vw, 2.6rem); }
+body.wall .arcade .spot-description { -webkit-line-clamp: 5; font-size: .92rem; }
+
+/* The fact sheet: the flyer beside the specs, then the characters and control notes.
+   Only the wall's panel shows it; the row view and phones keep the one-line facts. */
+.sheet, .cast, .notes { display: none; }
+body.wall .arcade .info .facts { display: none; }
+body.wall .arcade .sheet { display: flex; flex-direction: column; gap: 1rem; margin-top: .9rem; }
+body.wall .arcade .flyer-thumb { flex: 1 1 auto; min-height: 140px; display: flex; align-items: flex-start; }
+body.wall .arcade .flyer-thumb[hidden] { display: none; }
+.flyer-thumb { padding: .4rem .6rem .8rem .3rem; border: 0; background: none; cursor: zoom-in; }
+.flyer-art {
+  display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 6px;
+  transform: rotate(-1.5deg); transition: transform .25s;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .12);
+}
+.flyer-thumb:hover .flyer-art, .flyer-thumb:focus-visible .flyer-art { transform: rotate(0) scale(1.02); }
+.flyer-thumb:focus-visible { outline: none; }
+.flyer-thumb:focus-visible .flyer-art { outline: 3px solid var(--coin); outline-offset: 3px; }
+body.wall .arcade .specs { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+.specs { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .7rem; font-size: .9rem; }
+.specs dt { color: var(--muted); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; padding-top: .18rem; }
+.specs dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+body.wall .arcade .cast { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; margin: .8rem 0 0; padding: 0; }
+.cast li { padding: .2rem .6rem .2rem .25rem; border-radius: 999px; background: rgb(255 255 255 / .08); font-size: .82rem; font-weight: 600; }
+.cast li span { display: inline-block; padding: .05rem .4rem; border-radius: 999px; font-size: .7rem; color: #111; background: var(--p, #ccc); }
+.cast .p1 { --p: #ff5a5a; } .cast .p2 { --p: #5ab8ff; } .cast .p3 { --p: #ffd23f; } .cast .p4 { --p: #6bff8a; }
+body.wall .arcade .notes { display: block; margin: .7rem 0 0; font-size: .88rem; line-height: 1.4; color: #d8d2e4; }
+.notes strong { color: var(--coin); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .3rem; }
+/* The flyer, full size. */
+.flyer-view { padding: 0; border: 0; background: none; max-width: 96vw; max-height: 96dvh; cursor: zoom-out; text-align: center; }
+.flyer-view img { max-width: 96vw; max-height: calc(96dvh - 2rem); object-fit: contain; border-radius: 8px; box-shadow: 0 30px 80px rgb(0 0 0 / .8); margin: 0 auto; }
+.flyer-view img:not([src]) { width: min(60vw, 420px); aspect-ratio: 3 / 4; background: #15111f; }
+.flyer-view .flyer-title { margin: .5rem 0 0; }
+.card-specs { margin-top: .8rem; }
+.card-cast { margin: .6rem 0 0; font-size: .9rem; }
+body.wall .arcade #loading { grid-column: 2; grid-row: 2; }
+body.wall .filters { grid-column: 2; grid-row: 1; margin-top: .3rem; }
 body.wall .row {
-  --cab: clamp(110px, calc((100vw - 3rem) / 7.5), 215px);
-  flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cab), 1fr)); align-content: start; align-items: end;
+  --cab: clamp(110px, calc((100vw - var(--panel) - 6rem) / 6.2), 215px);
+  grid-column: 2; grid-row: 2; flex: 1; margin: 0; padding-inline: .3rem;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cab), 1fr)); align-content: start; align-items: end;
   overflow-x: hidden; overflow-y: auto; row-gap: calc(var(--cab) * .18); padding-bottom: 1.2rem; min-height: 0;
 }
-@media (max-width: 700px) { body.wall .row { --cab: calc((100vw - 3rem) / 3); } }
-body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .7), rgb(7 6 12 / .82)); }
+body.wall .arcade .hint { grid-column: 2; grid-row: 3; }
+/* Cabinets fade out under the filter bar and above the hint instead of being cut. */
+body.wall .row {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+}
+body.wall .shade {
+  background: linear-gradient(90deg, rgb(7 6 12 / .94) 0%, rgb(7 6 12 / .8) 26%, rgb(7 6 12 / .74) 60%, rgb(7 6 12 / .82) 100%),
+    linear-gradient(180deg, rgb(7 6 12 / .6), transparent 20%);
+}
+@media (max-width: 700px) {
+  body.wall .arcade { display: flex; }
+  body.wall .arcade .info { align-self: stretch; padding-bottom: 0; flex-shrink: 0; }
+  body.wall .arcade .spot-logo { max-height: 9vh; max-width: 60vw; }
+  body.wall .arcade .spot-title { font-size: 1.5rem; }
+  body.wall .arcade .info .facts { margin-top: .35rem; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.wall .arcade .spot-description { display: none; }
+  body.wall .arcade .info .facts { display: block; }
+  body.wall .arcade .sheet, body.wall .arcade .cast, body.wall .arcade .notes { display: none; }
+  body.wall .arcade .actions, body.wall .arcade .info > .actions { margin-top: .5rem; padding-top: 0; }
+  body.wall .arcade .coin, body.wall .arcade .ghost { min-height: 38px; padding: 0 1rem; }
+  body.wall .row { --cab: calc((100vw - 3rem) / 3); }
+  body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .55), rgb(7 6 12 / .85) 30%, rgb(7 6 12 / .85)); }
+}
 
 /* ---- Step up: the instruction card ---- */
 dialog { color: var(--ink); }
@@ -318,8 +437,20 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
   .arcade .info .facts, .arcade .hint { display: none; }
   .arcade .spot-logo { max-height: 15vh; }
   .filters { margin-top: .4rem; }
+  .sort-label { display: none; }
   .row { --cab: min(calc((100vw - 2rem) / 7), 24vh); }
-  body.wall .row { --cab: min(calc((100vw - 3rem) / 6), 34vh); }
+  body.wall .arcade { --panel: 30vw; }
+  body.wall .filters { grid-column: 1 / -1; }
+  body.wall .arcade .info { grid-row: 2 / -1; }
+  body.wall .row { --cab: min(calc((70vw - 5rem) / 4.2), 34vh); }
+  body.wall .arcade .spot-description { display: none; }
+  body.wall .arcade .info { padding-bottom: .6rem; }
+  body.wall .arcade .cast, body.wall .arcade .notes, body.wall .arcade .specs { display: none; }
+  body.wall .arcade .sheet { margin-top: .5rem; }
+  body.wall .arcade .flyer-thumb { min-height: 60px; padding: .2rem .3rem .4rem .2rem; }
+  body.wall .arcade .spot-logo { max-height: 14vh; }
+  body.wall .arcade .info > .actions { flex-wrap: nowrap; gap: .4rem; padding-top: .5rem; }
+  body.wall .arcade .info > .actions > * { min-height: 32px; padding: 0 .7rem; font-size: .8rem; white-space: nowrap; }
   .hint { margin-bottom: .3rem; }
   .spot-logo { max-height: 26vh; }
   .spot-description { display: none; }

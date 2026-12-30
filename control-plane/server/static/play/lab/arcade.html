@@ -6,7 +6,7 @@
     <title>4-Play Arcade: arcade (mockup)</title>
     <link rel="stylesheet" href="/play/lab/lab.css" />
   </head>
-  <!-- Mockup C: the spotlight with genre filters, a row of cabinets and a wall view.
+  <!-- Mockup C: a wall of cabinets beside a spotlight panel, with genre filters, sorting and a row view.
        data-client-version="2" turns on the V2 adapter. -->
   <body data-client-version="2" data-lab="arcade">
     <div id="stage" class="stage">
@@ -30,7 +30,10 @@
       <p id="loading" class="quiet">Opening the arcade…</p>
       <div class="filters">
         <nav id="signs" class="signs" role="tablist" aria-label="Filter games"></nav>
-        <button id="wall-toggle" class="ghost small wall-toggle" type="button" aria-pressed="false">Wall view</button>
+        <label class="sort"><span class="sort-label">Sort</span>
+          <select id="sort" class="ghost small" aria-label="Sort games"></select>
+        </label>
+        <button id="wall-toggle" class="ghost small wall-toggle" type="button" aria-pressed="true">Row view</button>
       </div>
       <div id="row" class="row" role="group" aria-label="Games"></div>
       <p id="hint" class="hint" aria-live="polite"></p>
@@ -44,6 +47,10 @@
       <input id="search-input" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off" spellcheck="false" />
       <p id="search-count" class="muted small" role="status"></p>
       <ul id="search-results" class="results"></ul>
+    </dialog>
+    <dialog id="flyer" class="flyer-view" aria-label="Arcade flyer">
+      <img alt="" />
+      <p class="flyer-title muted small"></p>
     </dialog>
 
     <script src="/client/carousel.js" defer></script>

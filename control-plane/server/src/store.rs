@@ -9,9 +9,9 @@ use std::{
 use control_protocol::{
     CatalogGame, ConnectionGrant, CreateSessionRequest, GameAvailability, GameMetadata,
     GameRuntimeProfile, MediaTransport, PlayerSlot, PlayerSlotPresentation, PlayerSlotState,
-    PreviewStatus, RegisterRuntimeHost, RuntimeHost, RuntimeHostCapabilities, RuntimeHostCatalog,
-    RuntimeHostHeartbeat, RuntimeHostStatus, RuntimeSessionAssignment, Session, SessionState,
-    SessionSummary, SpectatorGrant,
+    PreviewStatus, RECENT_SESSIONS_WINDOW_MS, RegisterRuntimeHost, RuntimeHost,
+    RuntimeHostCapabilities, RuntimeHostCatalog, RuntimeHostHeartbeat, RuntimeHostStatus,
+    RuntimeSessionAssignment, Session, SessionState, SessionSummary, SpectatorGrant,
 };
 use tokio_rusqlite::{Connection, params, rusqlite::OptionalExtension};
 
@@ -93,6 +93,8 @@ const SCHEMA: &str = "
         detail TEXT,
         FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS session_events_session_state
+        ON session_events(session_id, state);
     CREATE TABLE IF NOT EXISTS session_notes (
         session_id TEXT PRIMARY KEY NOT NULL,
         notes TEXT NOT NULL,
@@ -499,10 +501,29 @@ impl RuntimeHostStore {
             "offline cutoff",
         )?;
         let now = to_sql_integer(now_unix_ms, "current timestamp")?;
-        let rows = self
+        let recent_since = to_sql_integer(
+            now_unix_ms.saturating_sub(RECENT_SESSIONS_WINDOW_MS),
+            "recent sessions cutoff",
+        )?;
+        let (rows, recent) = self
             .connection
             .call(move |connection| {
                 mark_expired_offline(connection, cutoff, now)?;
+                // A play is a session started in the window that reached ready
+                // or active: failed launches and abandoned requests do not count.
+                let recent = connection
+                    .prepare(
+                        "SELECT s.game_id, COUNT(*) FROM sessions s
+                         WHERE s.created_unix_ms >= ?1
+                           AND EXISTS (SELECT 1 FROM session_events e
+                                       WHERE e.session_id = s.id
+                                         AND e.state IN ('ready', 'active'))
+                         GROUP BY s.game_id",
+                    )?
+                    .query_map([recent_since], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                    })?
+                    .collect::<Result<BTreeMap<_, _>, _>>()?;
                 let mut statement = connection.prepare(
                     "SELECT g.id, g.display_name, g.rom_name, g.metadata_json, rp.runtime_host_id,
                             h.status, rp.profile_json
@@ -524,6 +545,7 @@ impl RuntimeHostStore {
                         ))
                     })?
                     .collect::<Result<Vec<_>, _>>()
+                    .map(|rows| (rows, recent))
             })
             .await
             .map_err(StoreError::database)?;
@@ -544,6 +566,9 @@ impl RuntimeHostStore {
             games
                 .entry(game_id.clone())
                 .or_insert_with(|| CatalogGame {
+                    recent_sessions: recent
+                        .get(&game_id)
+                        .map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX)),
                     id: game_id,
                     display_name,
                     rom_name,
@@ -3050,5 +3075,88 @@ mod deletion_tests {
             .await
             .unwrap();
         assert_eq!(counts, vec![0; 6]);
+    }
+
+    #[tokio::test]
+    async fn catalog_counts_recent_sessions_that_started() {
+        let store = RuntimeHostStore::in_memory().await.unwrap();
+        let profile = serde_json::to_string(&GameRuntimeProfile {
+            width: 256,
+            height: 224,
+            refresh_hz: 60.0,
+            rotation_degrees: 0,
+            max_players: 2,
+            buttons_per_player: 3,
+            supports_save_state: false,
+        })
+        .unwrap();
+        let day = 24 * 60 * 60 * 1000_u64;
+        let now = 100 * day;
+        let recent = i64::try_from(now - 2 * day).unwrap();
+        let old = i64::try_from(now - RECENT_SESSIONS_WINDOW_MS - day).unwrap();
+        store.connection.call(move |connection| -> tokio_rusqlite::rusqlite::Result<()> {
+            connection.execute(
+                "INSERT INTO runtime_hosts VALUES ('host','Host','1','{}','online',?1,?1,0)",
+                [i64::try_from(now).unwrap()],
+            )?;
+            for game in ["popular", "quiet", "unplayed"] {
+                connection.execute("INSERT INTO games VALUES (?1, ?1, ?1, '{}')", [game])?;
+                connection.execute("INSERT INTO runtime_profiles VALUES ('host', ?1, ?2)", [game, &profile])?;
+            }
+            // (session, game, created, states it passed through)
+            let sessions: [(&str, &str, i64, &[&str]); 6] = [
+                ("played", "popular", recent, &["requested", "allocating", "starting", "ready", "active", "stopped"]),
+                ("ready-only", "popular", recent, &["requested", "allocating", "starting", "ready"]),
+                ("failed", "popular", recent, &["requested", "allocating", "launch_failed"]),
+                ("long-ago", "popular", old, &["requested", "ready", "active", "stopped"]),
+                ("once", "quiet", recent, &["requested", "ready", "active"]),
+                ("abandoned", "unplayed", recent, &["requested", "allocating"]),
+            ];
+            for (index, (id, game, created, states)) in sessions.iter().enumerate() {
+                connection.execute(
+                    "INSERT INTO sessions
+                        (id,game_id,seat_id,destination_address,runtime_host_id,runtime_host_address,
+                         runtime_profile_json,state,grant_token,grant_expires_unix_ms,media_udp_port,
+                         input_udp_port,player_slots_json,created_unix_ms,updated_unix_ms)
+                     VALUES (?1,?2,'seat','127.0.0.1','host','127.0.0.1','{}',?3,?1,1,?4,?5,'[]',?6,?6)",
+                    params![id, game, states.last().unwrap(), 30000 + index as i64, 31000 + index as i64, created],
+                )?;
+                for state in *states {
+                    connection.execute(
+                        "INSERT INTO session_events (session_id,state,occurred_unix_ms) VALUES (?1,?2,?3)",
+                        params![id, state, created],
+                    )?;
+                }
+            }
+            Ok(())
+        }).await.unwrap();
+
+        let counts = store
+            .list_catalog(now, u64::MAX)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|game| (game.id, game.recent_sessions))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            counts,
+            vec![
+                ("popular".into(), 2),
+                ("quiet".into(), 1),
+                ("unplayed".into(), 0)
+            ]
+        );
+        let one = store
+            .get_catalog_game("quiet".into(), now, u64::MAX)
+            .await
+            .unwrap();
+        assert_eq!(one.recent_sessions, 1);
+        let json = serde_json::to_value(&one).unwrap();
+        assert_eq!(json["recent_sessions"], 1);
+        // An older control plane leaves the field out: it reads as no plays.
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("recent_sessions");
+        let parsed: CatalogGame = serde_json::from_value(older).unwrap();
+        assert_eq!(parsed.recent_sessions, 0);
     }
 }

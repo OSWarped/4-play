@@ -238,6 +238,79 @@ and the spotlight's backgrounds. A third mockup combines those:
   the row and move between rows on the wall; `[` and `]` or a gamepad's
   shoulder buttons change filter, and `W` or the gamepad's X switches views.
 
+The owner liked the arcade much better and asked for games A–Z by default,
+with other orders on offer. A **Sort** menu beside Wall view offers:
+
+- **A–Z**, the default, by the short title, ignoring case, with numbers in
+  number order.
+- **Most played**: sessions that reached ready or active in the last 30 days,
+  from the catalog's new `recent_sessions` field (ADR-0011). Plates show
+  "N plays this month".
+- **Newest** and **Oldest**, by release year. Games without a year come last,
+  A–Z, after a "Year unknown" marker (28 of 67 games have a year today).
+- **Most players**.
+
+Every order falls back to A–Z on ties. Live games no longer jump the queue;
+they glow in place and have the "Playing now" filter. `S` or the gamepad's
+Back/Select button cycles the order. The choice is remembered on that device
+(local storage), and a new order starts from the front. On phones the
+filters take their own line, with the sort menu and Wall view beneath.
+
+Shown the deployed page on an iPhone 16 and a desktop, the owner preferred the
+wall to the row, but the wall hid the chosen game. The **wall is now the main
+view**, beside a spotlight panel with the game's logo, facts, description,
+Play and How to play. On a TV or desktop the panel is a left column, about a
+quarter of the width, centred beside six cabinets a row. On a phone held
+upright it is a short band on top (logo, facts, Play), with two cabinets a
+row beneath. On a phone held sideways it is a narrow column under a
+full-width filter bar. The row view is still one switch away, and the page
+remembers the choice on that device.
+
+Placeholder art is hidden. `catalog-admin seed-placeholders` writes
+`media/<id>/<kind>.svg` images that print the ROM name and "4-Play
+placeholder". The page reads each SVG art path once, and drops it if it
+carries that text. The usual fallbacks then apply: a marquee made from the
+logo or title, or the artwork instead of a screenshot. A real SVG uploaded in
+Admin is stored at the same path, so it is the text, not the path, that
+decides. The Alien vs. Predator, Altered Beast, Donkey Kong, Donkey Kong 3,
+Punisher, Simpsons, both Turtles and WrestleMania marquees are placeholders
+today.
+
+The panel is now a **fact sheet** built from whatever the catalog knows,
+leaving out what it does not:
+
+- the logo;
+- the arcade flyer (the `artwork_path` image, 66 of 72 games), tilted like a
+  pinned-up flyer, which opens full size;
+- beside the flyer, a spec list:
+  - Released, Maker, Genre and Players, from the metadata;
+  - Controls ("Joystick + 3 buttons") and Screen ("Vertical · 224×256 ·
+    60.6 Hz"), from the runtime profile;
+  - Played ("2 times this month"), from `recent_sessions`;
+- named characters from the player slots, as coloured P1–P4 chips (Simpsons
+  and both Turtles games today);
+- the description, the control notes, Play and How to play.
+
+The upright-phone band stays compact. There, the How to play card carries the
+same spec list, the characters and a View flyer button. Save-state support is
+in the profile but left out: players cannot use it from the page.
+
+Refinements after the owner's iPhone and desktop screenshots:
+
+- **The panel runs from the filter bar to the bottom.** The flyer, above the
+  specs, takes whatever height is left, and Play stays pinned at the bottom.
+  On a TV the flyer is about 350 to 450 pixels wide, roughly twice its earlier
+  size. Thumbnails are only 256×360, so on screens at least 900 by 640 the
+  page swaps in the original once the thumbnail shows. Each original is fetched
+  once and shared with the full-size viewer; phones keep the thumbnail.
+- **Phones held sideways** get the flyer in the panel, and Join or Play and
+  How to play side by side.
+- **The wall fades** for 28 pixels under the filter bar and above the hint,
+  instead of slicing cabinets off.
+- **An open seat is a call to action.** A glowing "Seat open" badge sits on
+  the panel's logo and on the cabinet's marquee, and the live line becomes a
+  glowing pill.
+
 Code: `control-plane/server/static/play/lab/`, tested by
 `tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
 
