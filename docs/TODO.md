@@ -55,8 +55,8 @@ removed, moved, or checked off as decisions are made.
   on desktop; an Admin touch flag). The address is decided: `/play`.
 - [x] Step 1, V6 browse at `/play` (2026-12-27): home rows, cards, details,
   search and the edge routes; actions hand off to V5.
-- [ ] Deploy V6 browse and rerun `activate-protected-edge.py --apply` (control
-  plane first), then check `/play` on a phone over cellular.
+- [x] Deploy V6 browse and activate its edge routes (2026-12-29).
+- [ ] Check `/play` on a phone over cellular, including the hand-off to V5.
 - [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV
   type sizes.
 - [ ] Step 3, play screen in `/play`; then remove the V5 hand-off.

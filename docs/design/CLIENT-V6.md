@@ -208,9 +208,8 @@ pattern of #56. Done in step 1 (see below).
    The placeholder Donkey Kong logo is catalog data, fixed in Admin.
 1. **V6 browse:** home rows, cards, details and search for touch and pointer,
    at `/play`, with the edge changes. The root still opens V5. Built on
-   2026-12-27 (see "Step 1 as built"); the edge change goes live when the
-   control plane is deployed and `activate-protected-edge.py --apply` is
-   rerun, in that order.
+   2026-12-27 (see "Step 1 as built") and live on the public site since
+   2026-12-29. A phone check over cellular is still to do.
 2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV
    type sizes.
 3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and

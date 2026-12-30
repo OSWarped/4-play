@@ -132,7 +132,9 @@ serving `/play` (port 8080 returned 200 for it with the check's headers),
 `/client-v4`, which the old and new configurations both serve, so it could pass
 while nginx's old workers were still answering; an old worker then returned 404
 for `/play`. The wait now polls `/play`, which only the new configuration
-serves, for up to five seconds. Rerun `--apply` after pulling that fix. The
-phone browser check above is still outstanding. After running or rerunning activation, record
+serves, for up to five seconds. Rerun with that fix, `--apply` installed the
+template at 19:08:35 the same day: `/play` and its assets returned 200 through
+the edge, `/play/unknown` returned 404, and the other routes behaved as before.
+The phone browser check above is still outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).

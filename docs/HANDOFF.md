@@ -258,11 +258,18 @@ Client V4 stays served as the fallback.
   `~/4play-backups/control-plane-server-main-05e8cf3`, a release build from
   `e82996e` passed a loopback test-start on port 8091, and the service was
   restarted at 18:44:50. `/play` returns 200 on port 8080.
-- The edge routes are not live yet. The first `--apply` that day rolled back:
-  its readiness wait polled `/client-v4`, which both configurations serve, so
-  an old nginx worker answered the `/play` check with 404. The wait now polls
-  `/play`. Pull that fix, then rerun
-  `sudo python3 deploy/nginx/activate-protected-edge.py --apply`.
+- The first `--apply` that day rolled back: its readiness wait polled
+  `/client-v4`, which both configurations serve, so an old nginx worker
+  answered the `/play` check with 404. The wait now polls `/play` (#67).
+- Rerun with that fix, `--apply` installed the template at 19:08:35 on
+  2026-12-29 (live site sha256 `4b2e33e6...`, equal to the template). Through
+  the edge, `/play` and its assets return 200 with `no-store` and
+  `X-Frame-Options: DENY`; `/play/unknown` and runtime routes return 404; the
+  root still redirects to `/client-v5`; the raw Admin API returns 401 without
+  the Admin token; and the client API and bootstrap return 401
+  `tester_access_required` until an invitation is redeemed.
+- Remaining: try `/play` on a phone over cellular, including Start landing on
+  the game's details in V5.
 
 ### Configurable attract mode (#17, #37 to #47)
 
@@ -415,8 +422,8 @@ merged that day replaced the earlier list.
    `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
-   Deploy Client V6 browse (`/play`) and activate its edge routes, then try it
-   on a phone; V6 step 2 (focus mode) follows.
+   Client V6 browse is live at `/play` (2026-12-29); try it on a phone over
+   cellular. V6 step 2 (focus mode) follows.
 4. Record V5 acceptance; keep Client V4 served until then.
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
