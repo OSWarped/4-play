@@ -58,6 +58,9 @@
     return (session?.player_slots || []).filter(slot => slot?.state === "occupied" || slot?.state === "reserved").length;
   }
   // "2 playing · 1 seat open", for a game's live sessions together.
+  function joinable(sessions) {
+    return (sessions || []).some(session => openSeats(session) > 0);
+  }
   function liveText(sessions) {
     if (!sessions.length) return "";
     const playing = sessions.reduce((total, session) => total + takenSeats(session), 0);
@@ -228,7 +231,7 @@
 
   const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, aisleOf, aisles, shortTitle, playerCount, buttonCount, liveSessions,
     openSeats, takenSeats, liveText, facts, spotlightOrder, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
-    filterGames, demoSessions, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText,
+    filterGames, demoSessions, playLink, joinable, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText,
     specRows, characters, flyerPath };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
@@ -334,7 +337,7 @@
   function openCard(game) {
     const metadata = game.metadata || {};
     const live = liveFor(game.id);
-    const joinable = live.some(session => openSeats(session) > 0);
+    const canJoin = joinable(live);
     const photo = el("img", { className: "card-photo", alt: "" });
     const logo = el("img", { className: "card-logo", alt: shortTitle(game) });
     const heading = el("h2", { id: "card-title", textContent: shortTitle(game) });
@@ -355,7 +358,7 @@
           metadata.description?.trim() ? el("p", { className: "muted", textContent: metadata.description.trim() }) : null,
         ]),
         el("div", { className: "actions" }, [
-          el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
+          el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
           live.length ? el("a", { className: "ghost", href: playLink(game.id), textContent: "Watch" }) : null,
           flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
           el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
@@ -398,7 +401,19 @@
 
   // The flyer, full size: the original image, not the thumbnail the panel shows.
   const flyer = $("#flyer");
-  let flyerUrl = null;
+  // Originals are large (a flyer is often near 1 MB), so each is fetched once, only
+  // when shown big: in the viewer, or in the panel on a wide screen.
+  const originals = new Map();
+  function originalArt(path) {
+    if (!originals.has(path)) {
+      originals.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => (response.ok ? response.blob() : null))
+        .then(blob => (blob?.type.startsWith("image/") ? root.URL.createObjectURL(blob) : null))
+        .catch(() => null));
+    }
+    return originals.get(path);
+  }
+  const wideScreen = root.matchMedia?.("(min-width: 900px) and (min-height: 640px)");
   async function openFlyer(game) {
     const path = flyerPath(game);
     if (!flyer || !path) return;
@@ -407,14 +422,9 @@
     image.removeAttribute("src");
     flyer.querySelector(".flyer-title").textContent = `${shortTitle(game)} · arcade flyer`;
     if (!flyer.open) flyer.showModal();
-    try {
-      const response = await adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers });
-      const blob = response.ok ? await response.blob() : null;
-      if (!blob?.type.startsWith("image/") || !flyer.open) return;
-      if (flyerUrl) root.URL.revokeObjectURL(flyerUrl);
-      flyerUrl = root.URL.createObjectURL(blob);
-      image.src = flyerUrl;
-    } catch { flyer.close(); }
+    const url = await originalArt(path);
+    if (!flyer.open) return;
+    if (url) image.src = url; else flyer.close();
   }
   flyer?.addEventListener("click", () => flyer.close());
   function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open); }
@@ -485,7 +495,7 @@
     const screen = el("img", { className: "screen-art", alt: "" });
     const buttons = buttonCount(game);
     const node = el("button", {
-      type: "button", className: `cabinet${live.length ? " live" : ""}`, dataset: { id: game.id, index: String(index) },
+      type: "button", className: `cabinet${live.length ? " live" : ""}${joinable(live) ? " joinable" : ""}`, dataset: { id: game.id, index: String(index) },
       "aria-label": [shortTitle(game), playerCount(game) ? `${playerCount(game)} players` : null, live.length ? liveText(live) : null].filter(Boolean).join(", "),
     }, [
       el("div", { className: "marquee" }, [marqueeImage, generated]),
@@ -655,7 +665,14 @@
       type: "button", className: "flyer-thumb", hidden: true, "aria-label": `${shortTitle(game)} arcade flyer, full size`, onclick: () => openFlyer(game),
     }, [image]) : null;
     if (image) fill(image, game, "flyer", { urgent: true, missing: () => flyerButton.remove() });
-    image?.addEventListener("load", () => { flyerButton.hidden = false; });
+    image?.addEventListener("load", () => {
+      flyerButton.hidden = false;
+      // The thumbnail is 256 pixels wide; a wide screen shows the flyer bigger than that.
+      if (wideScreen?.matches && !image.dataset.original) {
+        image.dataset.original = "pending";
+        originalArt(path).then(url => { if (url && image.isConnected) { image.dataset.original = "yes"; image.src = url; } });
+      }
+    }, { once: false });
     const rows = specRows(game);
     const cast = characters(game);
     const notes = text(game.metadata?.control_notes);
@@ -671,20 +688,20 @@
   }
   function renderInfo(container, game, extra = [], { sheet = false } = {}) {
     const live = liveFor(game.id);
-    const joinable = live.some(session => openSeats(session) > 0);
+    const canJoin = joinable(live);
     const logo = el("img", { className: "spot-logo", alt: shortTitle(game) });
     const title = el("h1", { className: "spot-title", textContent: shortTitle(game) });
     const description = game.metadata?.description?.trim();
     const parts = sheet ? sheetParts(game) : [];
     container.replaceChildren(...[
-      el("div", { className: "spot-brand" }, [logo, title]),
+      el("div", { className: "spot-brand" }, [logo, title, canJoin ? el("span", { className: "seat-badge", textContent: "Seat open" }) : null]),
       facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
-      live.length ? el("p", { className: "live-line", textContent: `● ${liveText(live)}` }) : null,
+      live.length ? el("p", { className: `live-line${canJoin ? " joinable" : ""}`, textContent: `● ${liveText(live)}` }) : null,
       ...parts.slice(0, 2),
       description ? el("p", { className: "spot-description", textContent: description }) : null,
       ...parts.slice(2),
       el("div", { className: "actions" }, [
-        el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
+        el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
         el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
         ...extra,
       ]),
@@ -823,6 +840,7 @@
     function plateMeta(node) {
       const game = node._game, live = liveFor(game.id), plays = recentPlays(game);
       node.classList.toggle("live", live.length > 0);
+      node.classList.toggle("joinable", joinable(live));
       node.querySelector(".plate-meta").textContent = live.length ? `● ${liveText(live)}`
         : sort === "popular" ? (plays ? `${plays} ${plays === 1 ? "play" : "plays"} this month` : "Not played this month")
           : [playerCount(game) ? `${playerCount(game)}P` : null, releaseYear(game)].filter(Boolean).join(" · ");

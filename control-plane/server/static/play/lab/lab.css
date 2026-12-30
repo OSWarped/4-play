@@ -206,6 +206,23 @@ body.attract .bar, body.attract .signs, body.attract .entrance, body.attract .st
 .spot-title { margin: 0; font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.02; text-shadow: 0 4px 18px rgb(0 0 0 / .7); }
 .info .facts { margin: .7rem 0 0; color: #d8d2e4; font-weight: 600; }
 .live-line { margin: .4rem 0 0; color: var(--live); font-weight: 700; }
+/* A seat is open: the strongest call on the page. */
+.live-line.joinable {
+  align-self: flex-start; width: fit-content; padding: .3rem .8rem; border-radius: 999px;
+  background: rgb(61 255 162 / .14); box-shadow: 0 0 0 1px rgb(61 255 162 / .6), 0 0 18px rgb(61 255 162 / .35);
+}
+.spot-brand { position: relative; width: fit-content; max-width: 100%; }
+.seat-badge, .cabinet.joinable::after {
+  font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #04140c; white-space: nowrap;
+  padding: .25rem .6rem; border-radius: 999px; background: var(--live);
+  box-shadow: 0 0 0 2px rgb(4 20 12 / .6), 0 0 18px rgb(61 255 162 / .8); animation: beckon 1.6s ease-in-out infinite;
+}
+.seat-badge { position: absolute; top: -.2rem; right: -.4rem; }
+.cabinet.joinable::after {
+  content: "Seat open"; position: absolute; top: calc(var(--cab) * .03); right: calc(var(--cab) * .03); z-index: 3;
+  font-size: clamp(.55rem, calc(var(--cab) * .05), .72rem);
+}
+@keyframes beckon { 50% { box-shadow: 0 0 0 2px rgb(4 20 12 / .6), 0 0 28px rgb(61 255 162 / 1); transform: scale(1.06); } }
 .spot-description {
   margin: .6rem 0 0; color: #cfc9da; line-height: 1.45;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -286,9 +303,14 @@ body.wall .arcade {
   column-gap: clamp(1rem, 2.2vw, 2.4rem);
 }
 body.wall .arcade .info {
-  grid-column: 1; grid-row: 1 / -1; align-self: center; margin: 0; max-width: none; padding-bottom: 1rem;
-  max-height: 100%; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent;
+  grid-column: 1; grid-row: 1 / -1; align-self: stretch; margin: 0; max-width: none; padding: .35rem 0 1rem;
+  display: flex; flex-direction: column; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent;
 }
+/* The flyer takes whatever height the panel has left, so the actions stay in view. */
+body.wall .arcade .info > * { flex-shrink: 0; }
+body.wall .arcade .info > .sheet { flex: 1 1 auto; min-height: 0; }
+body.wall .arcade .info > .actions { margin-top: auto; padding-top: 1rem; }
 body.wall .arcade .spot-logo { max-width: 100%; max-height: 20vh; }
 body.wall .arcade .spot-title { font-size: clamp(1.6rem, 2.6vw, 2.6rem); }
 body.wall .arcade .spot-description { -webkit-line-clamp: 5; font-size: .92rem; }
@@ -297,14 +319,19 @@ body.wall .arcade .spot-description { -webkit-line-clamp: 5; font-size: .92rem; 
    Only the wall's panel shows it; the row view and phones keep the one-line facts. */
 .sheet, .cast, .notes { display: none; }
 body.wall .arcade .info .facts { display: none; }
-body.wall .arcade .sheet { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-top: .9rem; align-items: start; }
-body.wall .arcade .sheet.has-flyer { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
-.flyer-thumb {
-  padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 6px; transform: rotate(-2deg);
-  box-shadow: 0 10px 28px rgb(0 0 0 / .65), 0 0 0 1px rgb(255 255 255 / .12); transition: transform .25s;
+body.wall .arcade .sheet { display: flex; flex-direction: column; gap: 1rem; margin-top: .9rem; }
+body.wall .arcade .flyer-thumb { flex: 1 1 auto; min-height: 140px; display: flex; align-items: flex-start; }
+body.wall .arcade .flyer-thumb[hidden] { display: none; }
+.flyer-thumb { padding: .4rem .6rem .8rem .3rem; border: 0; background: none; cursor: zoom-in; }
+.flyer-art {
+  display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 6px;
+  transform: rotate(-1.5deg); transition: transform .25s;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .12);
 }
-.flyer-thumb:hover, .flyer-thumb:focus-visible { transform: rotate(0) scale(1.03); }
-.flyer-art { width: 100%; max-height: 30vh; object-fit: cover; object-position: top; border-radius: 6px; }
+.flyer-thumb:hover .flyer-art, .flyer-thumb:focus-visible .flyer-art { transform: rotate(0) scale(1.02); }
+.flyer-thumb:focus-visible { outline: none; }
+.flyer-thumb:focus-visible .flyer-art { outline: 3px solid var(--coin); outline-offset: 3px; }
+body.wall .arcade .specs { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
 .specs { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .7rem; font-size: .9rem; }
 .specs dt { color: var(--muted); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; padding-top: .18rem; }
 .specs dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -330,6 +357,11 @@ body.wall .row {
   overflow-x: hidden; overflow-y: auto; row-gap: calc(var(--cab) * .18); padding-bottom: 1.2rem; min-height: 0;
 }
 body.wall .arcade .hint { grid-column: 2; grid-row: 3; }
+/* Cabinets fade out under the filter bar and above the hint instead of being cut. */
+body.wall .row {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+}
 body.wall .shade {
   background: linear-gradient(90deg, rgb(7 6 12 / .94) 0%, rgb(7 6 12 / .8) 26%, rgb(7 6 12 / .74) 60%, rgb(7 6 12 / .82) 100%),
     linear-gradient(180deg, rgb(7 6 12 / .6), transparent 20%);
@@ -343,7 +375,7 @@ body.wall .shade {
   body.wall .arcade .spot-description { display: none; }
   body.wall .arcade .info .facts { display: block; }
   body.wall .arcade .sheet, body.wall .arcade .cast, body.wall .arcade .notes { display: none; }
-  body.wall .arcade .actions { margin-top: .5rem; }
+  body.wall .arcade .actions, body.wall .arcade .info > .actions { margin-top: .5rem; padding-top: 0; }
   body.wall .arcade .coin, body.wall .arcade .ghost { min-height: 38px; padding: 0 1rem; }
   body.wall .row { --cab: calc((100vw - 3rem) / 3); }
   body.wall .shade { background: linear-gradient(180deg, rgb(7 6 12 / .55), rgb(7 6 12 / .85) 30%, rgb(7 6 12 / .85)); }
@@ -409,12 +441,16 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
   .row { --cab: min(calc((100vw - 2rem) / 7), 24vh); }
   body.wall .arcade { --panel: 30vw; }
   body.wall .filters { grid-column: 1 / -1; }
-  body.wall .arcade .info { grid-row: 2 / -1; align-self: end; }
+  body.wall .arcade .info { grid-row: 2 / -1; }
   body.wall .row { --cab: min(calc((70vw - 5rem) / 4.2), 34vh); }
-  body.wall .arcade .spot-logo { max-height: 22vh; }
   body.wall .arcade .spot-description { display: none; }
   body.wall .arcade .info { padding-bottom: .6rem; }
-  body.wall .arcade .sheet, body.wall .arcade .cast, body.wall .arcade .notes { display: none; }
+  body.wall .arcade .cast, body.wall .arcade .notes, body.wall .arcade .specs { display: none; }
+  body.wall .arcade .sheet { margin-top: .5rem; }
+  body.wall .arcade .flyer-thumb { min-height: 60px; padding: .2rem .3rem .4rem .2rem; }
+  body.wall .arcade .spot-logo { max-height: 14vh; }
+  body.wall .arcade .info > .actions { flex-wrap: nowrap; gap: .4rem; padding-top: .5rem; }
+  body.wall .arcade .info > .actions > * { min-height: 32px; padding: 0 .7rem; font-size: .8rem; white-space: nowrap; }
   .hint { margin-bottom: .3rem; }
   .spot-logo { max-height: 26vh; }
   .spot-description { display: none; }

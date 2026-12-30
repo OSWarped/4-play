@@ -280,6 +280,11 @@ Client V4 stays served as the fallback.
 - The panel then became a fact sheet: the arcade flyer (artwork image, full
   size on tap), a spec list from the metadata and runtime profile, characters
   from the player slots, and the control notes. The card repeats it for phones.
+- Deployed on 2026-12-30 from the branch at `253f5b6` (backup
+  `control-plane-server-play-lab-sort-7e9fa23`, restarted at 15:29:34).
+  Then: a full-height panel with a large flyer (the original image on wide
+  screens), the flyer on sideways phones, fades at the wall's edges, and
+  "Seat open" badges.
 - Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 

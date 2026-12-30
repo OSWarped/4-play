@@ -232,6 +232,13 @@ test("the flyer is the artwork, unless it repeats the screenshot", () => {
   assert.equal(lab.flyerPath(game("none")), null);
 });
 
+test("a game is joinable while any live session has an open seat", () => {
+  assert.equal(lab.joinable([session("a", ["occupied", "open"])]), true);
+  assert.equal(lab.joinable([session("a", ["occupied", "reserved"])]), false);
+  assert.equal(lab.joinable([]), false);
+  assert.equal(lab.joinable(undefined), false);
+});
+
 test("Play hands off to V5 with the game id encoded", () => {
   assert.equal(lab.playLink("sf2"), "/client-v5?game=sf2");
   assert.equal(lab.playLink("a b&c"), "/client-v5?game=a%20b%26c");

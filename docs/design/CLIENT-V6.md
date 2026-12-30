@@ -295,6 +295,22 @@ The upright-phone band stays compact. There, the How to play card carries the
 same spec list, the characters and a View flyer button. Save-state support is
 in the profile but left out: players cannot use it from the page.
 
+Refinements after the owner's iPhone and desktop screenshots:
+
+- **The panel runs from the filter bar to the bottom.** The flyer, above the
+  specs, takes whatever height is left, and Play stays pinned at the bottom.
+  On a TV the flyer is about 350 to 450 pixels wide, roughly twice its earlier
+  size. Thumbnails are only 256×360, so on screens at least 900 by 640 the
+  page swaps in the original once the thumbnail shows. Each original is fetched
+  once and shared with the full-size viewer; phones keep the thumbnail.
+- **Phones held sideways** get the flyer in the panel, and Join or Play and
+  How to play side by side.
+- **The wall fades** for 28 pixels under the filter bar and above the hint,
+  instead of slicing cabinets off.
+- **An open seat is a call to action.** A glowing "Seat open" badge sits on
+  the panel's logo and on the cabinet's marquee, and the live line becomes a
+  glowing pill.
+
 Code: `control-plane/server/static/play/lab/`, tested by
 `tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
 
