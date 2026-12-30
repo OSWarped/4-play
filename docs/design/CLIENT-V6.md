@@ -191,6 +191,42 @@ pattern of #56. Done in step 1 (see below).
 - Several games lack a description, year or controls text. That shows as a
   shorter details view, not as an error; Admin can fill them in.
 
+## Home mockups (2026-12-30)
+
+The owner tried step 1 and found rows followed by the full catalog
+overwhelming. Of the directions brainstormed, they liked a spotlight on one
+game, an arcade floor of cabinets, people first (live sessions), and attract
+mode as a backdrop. Two clickable mockups combine them, for comparison before
+the home screen is rebuilt:
+
+- **A. Floor as home** (`/play/lab/floor`): live sessions at the entrance,
+  then aisles of cabinets (*Fight corner*, *Brawler row*, *Action alley*,
+  *Sports & wrestling*, *Classics wall*). Walking an aisle is a coverflow
+  spotlight; the cabinet in front of you shows its marquee (or one made from
+  the logo), a slowly panning screen and a control panel with the game's
+  button count. The room takes a blurred wash of that game's art. Live
+  cabinets glow. Stepping up opens an instruction card with Play, Join or
+  Watch.
+- **B. Spotlight as home** (`/play/lab/spotlight`): one game fills the screen
+  over its panning art, with a "Playing now" ribbon, a strip of the next
+  games, and "Explore the floor". Live games come first, then games with a
+  logo, in an order that changes daily.
+
+Both: swipe, arrows or a standard gamepad (d-pad or stick, A, B, Y for
+search); search on `/` or the search button; attract mode walks the page
+after 25 seconds without input. `?demo=live` adds two labelled pretend
+sessions, so the people-first parts can be seen when nobody is playing.
+Play hands off to V5 as in step 1. Nothing in the mockups starts a game.
+
+The pages are served by the control plane but not proxied by the public edge
+(it lists exact paths), so they are LAN-only. Catalog gaps they expose: 22 of
+66 games have no genre, so they stand on the Classics wall (including Mortal
+Kombat and Metal Slug); 20 have a marquee, the rest get one made from the logo
+or title; and the Donkey Kong marquees are placeholders.
+
+Code: `control-plane/server/static/play/lab/`, tested by
+`tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
+
 ## Plan
 
 0. **Optional quick fixes to V5,** useful while V6 is built:

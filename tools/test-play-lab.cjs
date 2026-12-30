@@ -1,0 +1,125 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+
+const lab = require("../control-plane/server/static/play/lab/lab.js");
+const read = path => fs.readFileSync(require.resolve(`../control-plane/server/static/play/lab/${path}`), "utf8").replace(/\r\n/g, "\n");
+
+function game(id, { genre, players, maxPlayers, buttons, logo, title, sortTitle, year, maker } = {}) {
+  return {
+    id, display_name: title || id,
+    metadata: { genre, player_count: players, logo_path: logo, sort_title: sortTitle, release_year: year, manufacturer: maker },
+    availability: maxPlayers === undefined && buttons === undefined ? [] : [{ profile: { max_players: maxPlayers, buttons_per_player: buttons } }],
+  };
+}
+const session = (gameId, states, state = "active") => ({ id: `s-${gameId}`, game_id: gameId, state,
+  player_slots: states.map((slotState, index) => ({ player_number: index + 1, state: slotState })) });
+
+test("games stand in the aisle for their genre; games without one go to the Classics wall", () => {
+  assert.equal(lab.aisleOf(game("a", { genre: "Fighting" })), "fight");
+  assert.equal(lab.aisleOf(game("a", { genre: " Beat 'em up " })), "brawl");
+  for (const genre of ["Platform", "Run and gun", "Shooter", "Flight Sim"]) assert.equal(lab.aisleOf(game("a", { genre })), "action", genre);
+  for (const genre of ["Sports", "Wrestling"]) assert.equal(lab.aisleOf(game("a", { genre })), "sports", genre);
+  for (const genre of [undefined, "", "Sega", "Puzzle"]) assert.equal(lab.aisleOf(game("a", { genre })), "classics", String(genre));
+  assert.equal(lab.aisleOf({}), "classics");
+  assert.equal(lab.AISLES.filter(aisle => aisle.genres === null).length, 1, "exactly one catch-all aisle");
+  assert.equal(lab.AISLES[lab.AISLES.length - 1].genres, null, "the catch-all is checked last");
+});
+
+test("aisles keep the fixed order, keep library order inside, and drop empty aisles", () => {
+  const games = [game("w", { genre: "Wrestling" }), game("k"), game("f1", { genre: "Fighting" }), game("f2", { genre: "Fighting" })];
+  const groups = lab.aisles(games);
+  assert.deepEqual(groups.map(group => group.id), ["fight", "sports", "classics"]);
+  assert.deepEqual(groups[0].games.map(g => g.id), ["f1", "f2"]);
+  assert.equal(groups[1].name, "Sports & wrestling");
+  assert.deepEqual(lab.aisles([]), []);
+});
+
+test("short titles drop ROM set details but keep the name", () => {
+  const cases = [
+    ["Strider (USA, B-Board 89624B-2)", "Strider"],
+    ["Shinobi (set 6, System 16B) (unprotected)", "Shinobi"],
+    ["Metal Slug 3 (NGM-2560)", "Metal Slug 3"],
+    ["Aliens", "Aliens"],
+    ["(prototype)", "(prototype)"],
+  ];
+  for (const [title, expected] of cases) assert.equal(lab.shortTitle(game("x", { title })), expected, title);
+  assert.equal(lab.shortTitle(game("x", { title: "Ignored (rev 1)", sortTitle: "Sorted Name" })), "Sorted Name");
+  assert.equal(lab.shortTitle({ id: "sf2" }), "sf2");
+  assert.equal(lab.shortTitle({}), "Untitled game");
+});
+
+test("players and buttons come from the catalog and runtime profile; panels show at most six buttons", () => {
+  assert.equal(lab.playerCount(game("a", { players: 2, maxPlayers: 4 })), 2);
+  assert.equal(lab.playerCount(game("a", { maxPlayers: 4 })), 4);
+  assert.equal(lab.playerCount(game("a")), null);
+  assert.equal(lab.buttonCount(game("a", { buttons: 3 })), 3);
+  assert.equal(lab.buttonCount(game("a", { buttons: 0 })), 0);
+  assert.equal(lab.buttonCount(game("a", { buttons: 9 })), 6);
+  assert.equal(lab.buttonCount(game("a")), null);
+});
+
+test("live text counts players and open seats across a game's sessions", () => {
+  assert.equal(lab.liveText([]), "");
+  assert.equal(lab.liveText([session("a", ["occupied", "open"])]), "1 playing · 1 seat open");
+  assert.equal(lab.liveText([session("a", ["occupied", "reserved", "open", "open"])]), "2 playing · 2 seats open");
+  assert.equal(lab.liveText([session("a", ["occupied"]), session("a", ["occupied", "open"])]), "2 playing · 1 seat open");
+  assert.equal(lab.liveText([session("a", ["open", "disconnected"])]), "Live · 1 seat open");
+  assert.deepEqual(lab.liveSessions([session("a", ["open"]), session("b", ["open"], "starting")]).map(s => s.game_id), ["a"]);
+});
+
+test("the spotlight puts live games first, then games with logos, in an order that changes daily", () => {
+  const games = ["a", "b", "c", "d", "e", "f"].map(id => game(id, { logo: ["b", "d", "f"].includes(id) ? `logos/${id}.png` : undefined }));
+  const order = lab.spotlightOrder(games, [session("e", ["occupied"])], "2026-12-30");
+  assert.equal(order[0].id, "e");
+  assert.deepEqual(new Set(order.slice(1, 4).map(g => g.id)), new Set(["b", "d", "f"]));
+  assert.deepEqual(new Set(order.slice(4).map(g => g.id)), new Set(["a", "c"]));
+  assert.deepEqual(lab.spotlightOrder(games, [], "2026-12-30").map(g => g.id), lab.spotlightOrder(games, [], "2026-12-30").map(g => g.id), "stable within a day");
+  const days = new Set(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"].map(day => lab.spotlightOrder(games, [], day).map(g => g.id).join()));
+  assert.ok(days.size > 1, "changes across days");
+  assert.deepEqual(games.map(g => g.id), ["a", "b", "c", "d", "e", "f"], "the input is not reordered");
+});
+
+test("demo sessions are marked, use multiplayer games, and leave one seat open in the first", () => {
+  const games = [game("solo", { players: 1 }), game("duo", { players: 2 }), game("six", { players: 6 }), game("trio", { players: 3 })];
+  const demo = lab.demoSessions(games);
+  assert.deepEqual(demo.map(s => s.game_id), ["duo", "six"]);
+  assert.ok(demo.every(s => s.demo === true && s.state === "active"));
+  assert.equal(lab.openSeats(demo[0]), 1);
+  assert.equal(lab.openSeats(demo[1]), 0);
+  assert.equal(demo[1].player_slots.length, 4, "at most four seats");
+  assert.deepEqual(lab.demoSessions([]), []);
+});
+
+test("Play hands off to V5 with the game id encoded", () => {
+  assert.equal(lab.playLink("sf2"), "/client-v5?game=sf2");
+  assert.equal(lab.playLink("a b&c"), "/client-v5?game=a%20b%26c");
+});
+
+test("the mockups build elements with DOM calls and never start a game themselves", () => {
+  const source = read("lab.js");
+  assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  // No session or seat actions: the only API calls are the two reads.
+  assert.deepEqual([...source.matchAll(/getJson\("([^"]+)"\)/g)].map(match => match[1]).sort(), ["/api/v1/active-sessions", "/api/v1/games"]);
+  assert.doesNotMatch(source, /method:\s*"(POST|PUT|DELETE)"/);
+});
+
+test("demo sessions appear only with ?demo=live and are labelled on screen", () => {
+  const source = read("lab.js");
+  assert.match(source, /get\("demo"\) === "live"/);
+  assert.match(source, /concat\(demo \? demoSessions\(state\.games\) : \[\]\)/);
+  assert.equal((source.match(/session\.demo \? " \(demo\)" : ""/g) || []).length, 2, "both pages label demo sessions");
+});
+
+test("both pages load the reviewed scripts in order and say which mockup they are", () => {
+  for (const [file, name] of [["floor.html", "floor"], ["spotlight.html", "spotlight"]]) {
+    const html = read(file);
+    assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]), ["/client/carousel.js", "/client-v2/experience.js", "/play/lab/lab.js"]);
+    assert.match(html, new RegExp(`<body data-client-version="2" data-lab="${name}">`));
+    for (const id of ["notice", "card", "card-body", "search", "search-input", "search-results", "search-count", "search-open", "hint"]) {
+      assert.match(html, new RegExp(`id="${id}"`), `${file} #${id}`);
+    }
+  }
+  assert.match(read("floor.html"), /id="track"/);
+  assert.match(read("spotlight.html"), /id="strip"/);
+});
