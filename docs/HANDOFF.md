@@ -285,6 +285,14 @@ Client V4 stays served as the fallback.
   Then: a full-height panel with a large flyer (the original image on wide
   screens), the flyer on sideways phones, fades at the wall's edges, and
   "Seat open" badges.
+- Deployed on 2026-12-30 from the branch at `16c3931`. The previous binary
+  (built from `253f5b6`) was saved as
+  `~/4play-backups/control-plane-server-play-lab-sort-253f5b6`. A release build
+  passed a loopback test-start on port 8091, and the service was restarted at
+  15:46:44. It runs sha256 `47a44816…`. The branch merged as `843b5e4` (#72)
+  with no code change after `16c3931`, so the running binary matches `main`;
+  `~/src/4-play` is at `843b5e4` and the build worktree was removed. The lab
+  pages still return 404 through the public edge.
 - Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 
