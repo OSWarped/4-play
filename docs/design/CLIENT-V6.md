@@ -149,6 +149,10 @@ pattern of #56. Done in step 1 (see below).
 
 ### Step 1 as built
 
+The home described here was replaced on 2026-12-30 by the arcade (see
+"Home rebuilt as the arcade" below). The routes, the V2 adapter and the hand-off
+to V5 are unchanged.
+
 - `play/index.html`, `play/app.js` and `play/styles.css`, routed in
   `browser_seats.rs` at `/play`, `/play/`, `/play/app.js` and
   `/play/styles.css`. The page sets `data-client-version="2"`, so the
@@ -311,8 +315,31 @@ Refinements after the owner's iPhone and desktop screenshots:
   the panel's logo and on the cabinet's marquee, and the live line becomes a
   glowing pill.
 
-Code: `control-plane/server/static/play/lab/`, tested by
-`tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
+### Home rebuilt as the arcade (2026-12-30)
+
+The owner settled on mockup C, so `/play` is now the arcade and the mockups,
+their `/play/lab/` routes and their tests are gone (those paths return 404).
+The edge already allowed `/play`, `/play/app.js` and `/play/styles.css`, so
+the arcade is public once the control plane is rebuilt; nginx is unchanged.
+
+- Same files and routes as step 1: `play/index.html`, `play/app.js`,
+  `play/styles.css`. It loads `client/carousel.js`, the V2 adapter and its own
+  script, and reads only `/api/v1/games` and `/api/v1/active-sessions`.
+- Everything in mockup C as last deployed: the wall by default beside the
+  full-height fact sheet panel, the row view, genre filters, the Sort menu,
+  search, the flyer viewer, "Seat open" badges, attract mode, and gamepad and
+  keyboard control. The chosen sort and view are remembered in the browser
+  (`4play.play.sort`, `4play.play.view`).
+- Carried over from the step 1 home: on a touch screen the panel and card add
+  "Touch: On-screen controls work" (at most six buttons) or "Needs a
+  controller"; the card lists each live session's seats (P1 playing, P2 open);
+  a failed load offers Try again.
+- Dropped from the mockups: the floor and spotlight pages, the mockup switcher,
+  and `?demo=live`'s pretend sessions.
+- Play, Join and Watch still hand off to V5 (`/client-v5?game=<id>`).
+- Tests: `tools/test-client-v6-browse.cjs` (the arcade's helpers and the page)
+  and `play_page_is_standalone_and_loads_only_reviewed_scripts`, which also
+  checks that the `/play/lab/` paths are gone.
 
 ## Plan
 
@@ -332,7 +359,8 @@ Code: `control-plane/server/static/play/lab/`, tested by
 1. **V6 browse:** home rows, cards, details and search for touch and pointer,
    at `/play`, with the edge changes. The root still opens V5. Built on
    2026-12-27 (see "Step 1 as built") and live on the public site since
-   2026-12-29. A phone check over cellular is still to do.
+   2026-12-29. The home was rebuilt as the arcade on 2026-12-30. A phone
+   check over cellular is still to do.
 2. **Focus mode:** gamepad and keyboard navigation, the letter picker and TV
    type sizes.
 3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and

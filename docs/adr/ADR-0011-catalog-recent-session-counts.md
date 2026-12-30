@@ -76,4 +76,6 @@ which seat, from which address or when.
 - reading a response from an older control plane, which has no
   `recent_sessions` field.
 
-`tools/test-play-lab.cjs` covers the client-side orders that use the field.
+`tools/test-client-v6-browse.cjs` covers the client-side orders that use the
+field. (They were first tested in `tools/test-play-lab.cjs`, removed when the
+arcade mockup became the `/play` home.)

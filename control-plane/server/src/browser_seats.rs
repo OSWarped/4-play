@@ -420,13 +420,6 @@ fn browser_router(
             .route("/play/", get(play_index))
             .route("/play/app.js", get(play_script))
             .route("/play/styles.css", get(play_styles))
-            // Client V6 home mockups for the owner to compare. The public edge
-            // proxies only exact paths and does not list these, so they are LAN-only.
-            .route("/play/lab/floor", get(lab_floor))
-            .route("/play/lab/spotlight", get(lab_spotlight))
-            .route("/play/lab/arcade", get(lab_arcade))
-            .route("/play/lab/lab.js", get(lab_script))
-            .route("/play/lab/lab.css", get(lab_styles))
             .route("/client-v2/bootstrap", post(bootstrap))
             .route("/client-v2/webrtc-config", get(media_config))
             .route(
@@ -652,8 +645,9 @@ async fn floating_logo() -> Response {
     )
         .into_response()
 }
-// Client V6, a standalone page (no layering over the V1 markup). It reuses the
-// V2 adapter and /client/carousel.js, and reads only the existing proxy routes.
+// Client V6, a standalone page (no layering over the V1 markup): the arcade wall
+// beside a spotlight panel. It reuses the V2 adapter and /client/carousel.js, and
+// reads only the existing proxy routes.
 async fn play_index() -> Response {
     protected_response(
         (
@@ -673,45 +667,6 @@ async fn play_styles() -> Response {
     super::static_response(
         "text/css; charset=utf-8",
         include_str!("../static/play/styles.css"),
-    )
-}
-async fn lab_floor() -> Response {
-    protected_response(
-        (
-            [("content-type", "text/html; charset=utf-8")],
-            include_str!("../static/play/lab/floor.html"),
-        )
-            .into_response(),
-    )
-}
-async fn lab_spotlight() -> Response {
-    protected_response(
-        (
-            [("content-type", "text/html; charset=utf-8")],
-            include_str!("../static/play/lab/spotlight.html"),
-        )
-            .into_response(),
-    )
-}
-async fn lab_arcade() -> Response {
-    protected_response(
-        (
-            [("content-type", "text/html; charset=utf-8")],
-            include_str!("../static/play/lab/arcade.html"),
-        )
-            .into_response(),
-    )
-}
-async fn lab_script() -> Response {
-    super::static_response(
-        "text/javascript; charset=utf-8",
-        include_str!("../static/play/lab/lab.js"),
-    )
-}
-async fn lab_styles() -> Response {
-    super::static_response(
-        "text/css; charset=utf-8",
-        include_str!("../static/play/lab/lab.css"),
     )
 }
 async fn grid_script() -> Response {
@@ -1998,6 +1953,20 @@ mod tests {
             // No layering over the earlier clients' markup or scripts.
             assert!(!text.contains("/client/app.js"));
             assert!(!text.contains("client-v5/experience.js"));
+            // The arcade: filters, sort, the wall and the flyer viewer.
+            for id in [
+                "signs",
+                "sort",
+                "row",
+                "wall-toggle",
+                "info",
+                "card",
+                "flyer",
+            ] {
+                assert!(text.contains(&format!("id=\"{id}\"")), "{id}");
+            }
+            // The home mockups became this page and are gone.
+            assert!(!text.contains("/play/lab/"));
         }
         for (path, kind, marker) in [
             (
@@ -2005,7 +1974,7 @@ mod tests {
                 "text/javascript",
                 "clientGeneration !== \"6\"",
             ),
-            ("/play/styles.css", "text/css", ".chip.live"),
+            ("/play/styles.css", "text/css", ".cabinet.joinable::after"),
         ] {
             let response = app
                 .clone()
@@ -2028,83 +1997,14 @@ mod tests {
             .unwrap();
             assert!(text.contains(marker), "{path}");
         }
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/play/unknown")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn play_lab_mockups_load_only_reviewed_scripts() {
-        let app = fixture();
-        for (path, lab) in [
-            ("/play/lab/floor", "floor"),
-            ("/play/lab/spotlight", "spotlight"),
-            ("/play/lab/arcade", "arcade"),
+        for path in [
+            "/play/unknown",
+            "/play/lab/arcade",
+            "/play/lab/floor",
+            "/play/lab/spotlight",
+            "/play/lab/lab.js",
+            "/play/lab/lab.css",
         ] {
-            let response = app
-                .clone()
-                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(response.headers()["cache-control"], "no-store");
-            assert_eq!(response.headers()["x-frame-options"], "DENY");
-            let text = String::from_utf8(
-                to_bytes(response.into_body(), 1024 * 1024)
-                    .await
-                    .unwrap()
-                    .to_vec(),
-            )
-            .unwrap();
-            assert!(!text.contains(SECRET));
-            assert!(text.contains("data-client-version=\"2\""));
-            assert!(text.contains(&format!("data-lab=\"{lab}\"")));
-            let scripts: Vec<_> = text
-                .match_indices("<script src=\"")
-                .map(|(at, _)| text[at + 13..].split('"').next().unwrap())
-                .collect();
-            assert_eq!(
-                scripts,
-                [
-                    "/client/carousel.js",
-                    "/client-v2/experience.js",
-                    "/play/lab/lab.js"
-                ]
-            );
-        }
-        for (path, kind, marker) in [
-            ("/play/lab/lab.js", "text/javascript", "dataset.lab"),
-            ("/play/lab/lab.css", "text/css", ".cabinet"),
-        ] {
-            let response = app
-                .clone()
-                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(
-                response.headers()["content-type"]
-                    .to_str()
-                    .unwrap()
-                    .starts_with(kind)
-            );
-            let text = String::from_utf8(
-                to_bytes(response.into_body(), 1024 * 1024)
-                    .await
-                    .unwrap()
-                    .to_vec(),
-            )
-            .unwrap();
-            assert!(text.contains(marker), "{path}");
-        }
-        for path in ["/play/lab", "/play/lab/", "/play/lab/unknown"] {
             let response = app
                 .clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())

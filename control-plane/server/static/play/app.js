@@ -1,30 +1,54 @@
-/* Client V6 (/play), browse. A standalone page: no layering over earlier clients.
+/* Client V6 (/play): the arcade.
+   A wall of cabinets beside a spotlight panel for the chosen game: its arcade flyer,
+   facts from the catalog, characters and controls. Genre filters and sorting (A-Z by
+   default, most played, newest, oldest, most players) narrow the wall; a row view is
+   one switch away. Touch, pointer, keyboard and standard gamepads all work, and left
+   alone the page walks the wall by itself (attract mode).
    It reuses the V2 adapter (browser-seat sign-in, API paths) and FourPlayCarousel's
-   titles and artwork loader. Until the V6 play screen exists, Start, Join and
-   Watch open the game's details in Client V5 (/client-v5?game=<id>). */
+   artwork loader. Nothing here starts a game: until the V6 play screen exists, Play,
+   Join and Watch hand off to Client V5 (/client-v5?game=<id>). */
 (function (root) {
   "use strict";
   const Carousel = root.FourPlayCarousel || (typeof require === "function" ? require("../client/carousel.js") : null);
 
-  // The touch layout shows at most six action buttons (client/input.js).
-  const MAX_TOUCH_BUTTONS = 6;
-  // A genre needs this many games for its own row; every game is in All games.
-  const MIN_GENRE_ROW = 2;
-  const ROW_LIMIT = 20;
+  // ---- Pure helpers (tested in tools/test-client-v6-browse.cjs) ----------------------
 
-  const title = game => Carousel.displayTitle(game);
-  const profile = game => game?.availability?.[0]?.profile || {};
+  // Aisles group games by genre. Games without a genre stand on the Classics wall
+  // until Admin fills one in.
+  const AISLES = [
+    { id: "fight", name: "Fight corner", genres: ["Fighting"] },
+    { id: "brawl", name: "Brawler row", genres: ["Beat 'em up"] },
+    { id: "action", name: "Action alley", genres: ["Platform", "Run and gun", "Shooter", "Flight Sim"] },
+    { id: "sports", name: "Sports & wrestling", genres: ["Sports", "Wrestling"] },
+    { id: "classics", name: "Classics wall", genres: null },
+  ];
+  const IDLE_MS = 25000, ATTRACT_STEP_MS = 7000, MAX_PANEL_BUTTONS = 6;
 
+  function aisleOf(game) {
+    const genre = typeof game?.metadata?.genre === "string" ? game.metadata.genre.trim() : "";
+    return (AISLES.find(aisle => aisle.genres?.includes(genre)) || AISLES[AISLES.length - 1]).id;
+  }
+  function aisles(games) {
+    return AISLES.map(aisle => ({ id: aisle.id, name: aisle.name, games: (games || []).filter(game => aisleOf(game) === aisle.id) }))
+      .filter(aisle => aisle.games.length);
+  }
+  // Catalog names carry ROM set details: "Strider (USA, B-Board 89624B-2)" reads as "Strider".
+  function shortTitle(game) {
+    let title = [game?.metadata?.sort_title, game?.display_name, game?.id]
+      .find(value => typeof value === "string" && value.trim())?.trim() || "Untitled game";
+    while (/\)\s*$/.test(title) && title.lastIndexOf(" (") > 0) title = title.slice(0, title.lastIndexOf(" (")).trim();
+    return title;
+  }
+  function profile(game) {
+    return (game?.availability || []).map(entry => entry?.profile || {})[0] || {};
+  }
   function playerCount(game) {
     const value = game?.metadata?.player_count || profile(game).max_players;
     return Number.isInteger(value) && value > 0 ? value : null;
   }
-  function playerText(count) {
-    return count ? `${count} ${count === 1 ? "player" : "players"}` : null;
-  }
-  function touchReady(game) {
-    const buttons = profile(game).buttons_per_player;
-    return Number.isInteger(buttons) && buttons >= 0 && buttons <= MAX_TOUCH_BUTTONS;
+  function buttonCount(game) {
+    const value = profile(game).buttons_per_player;
+    return Number.isInteger(value) && value >= 0 ? Math.min(value, MAX_PANEL_BUTTONS) : null;
   }
   function liveSessions(sessions, gameId) {
     return (sessions || []).filter(session => session?.state === "active" && (gameId === undefined || session.game_id === gameId));
@@ -32,281 +56,675 @@
   function openSeats(session) {
     return (session?.player_slots || []).filter(slot => slot?.state === "open").length;
   }
-  function slots(session) {
-    return [...(session?.player_slots || [])]
-      .filter(slot => Number.isInteger(slot?.player_number))
-      .sort((a, b) => a.player_number - b.player_number)
-      .map(slot => ({ number: slot.player_number, open: slot.state === "open" }));
+  function takenSeats(session) {
+    return (session?.player_slots || []).filter(slot => slot?.state === "occupied" || slot?.state === "reserved").length;
   }
-  function genres(games) {
-    return [...new Set(games.map(game => game.metadata?.genre?.trim()).filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b));
+  // "2 playing · 1 seat open", for a game's live sessions together.
+  function joinable(sessions) {
+    return (sessions || []).some(session => openSeats(session) > 0);
   }
-  function matches(game, query) {
-    const needle = (query || "").trim().toLowerCase();
-    if (!needle) return true;
-    return [game.display_name, game.metadata?.sort_title, game.id, game.metadata?.genre,
-      game.metadata?.manufacturer, game.metadata?.release_year]
-      .filter(value => value !== undefined && value !== null && value !== "")
-      .join(" ").toLowerCase().includes(needle);
-  }
-  const byTitle = (a, b) => title(a).localeCompare(title(b), undefined, { numeric: true, sensitivity: "base" });
-  function sortGames(games, order) {
-    const list = [...games];
-    if (order === "az") return list.sort(byTitle);
-    if (order === "year") {
-      const year = game => Number.isInteger(game.metadata?.release_year) ? game.metadata.release_year : Infinity;
-      return list.sort((a, b) => year(a) - year(b) || byTitle(a, b));
-    }
-    return list;
-  }
-  function filterGames(games, query, genre) {
-    return games.filter(game => matches(game, query) && (!genre || game.metadata?.genre?.trim() === genre));
-  }
-  // Games with a live session first; each sort is stable.
-  function liveFirst(games, sessions) {
-    const live = new Set(liveSessions(sessions).map(session => session.game_id));
-    return [...games].sort((a, b) => Number(live.has(b.id)) - Number(live.has(a.id)));
-  }
-
-  // The home rows above All games. A row with nothing to show is left out.
-  function homeRows(games, sessions) {
-    const rows = [];
-    const live = liveSessions(sessions);
-    if (live.length) rows.push({ id: "live", title: "Playing now", sessions: live });
-    const friends = games.filter(game => (playerCount(game) || 0) >= 2)
-      .sort((a, b) => playerCount(b) - playerCount(a));
-    if (friends.length) rows.push({ id: "friends", title: "Best with friends", games: liveFirst(friends, sessions).slice(0, ROW_LIMIT) });
-    const byGenre = new Map();
-    for (const game of games) {
-      const genre = game.metadata?.genre?.trim();
-      if (!genre) continue;
-      if (!byGenre.has(genre)) byGenre.set(genre, []);
-      byGenre.get(genre).push(game);
-    }
-    [...byGenre].filter(([, list]) => list.length >= MIN_GENRE_ROW)
-      .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-      .forEach(([genre, list]) => rows.push({ id: `genre:${genre}`, title: genre, games: liveFirst(list, sessions).slice(0, ROW_LIMIT) }));
-    return rows;
+  function liveText(sessions) {
+    if (!sessions.length) return "";
+    const playing = sessions.reduce((total, session) => total + takenSeats(session), 0);
+    const open = sessions.reduce((total, session) => total + openSeats(session), 0);
+    const parts = [playing ? `${playing} playing` : "Live"];
+    if (open) parts.push(`${open} ${open === 1 ? "seat" : "seats"} open`);
+    return parts.join(" · ");
   }
   function facts(game) {
     const metadata = game?.metadata || {};
-    return [metadata.release_year, metadata.manufacturer, playerText(playerCount(game)), metadata.genre?.trim()]
-      .filter(Boolean).join(" · ");
+    const players = playerCount(game);
+    return [metadata.release_year, metadata.manufacturer, players ? `${players} ${players === 1 ? "player" : "players"}` : null, metadata.genre]
+      .filter(value => value !== undefined && value !== null && String(value).trim()).join(" · ");
   }
-  function playLink(gameId) {
-    return `/client-v5?game=${encodeURIComponent(gameId)}`;
+  // The arcade page's filters: "Playing now" first while anyone plays, then all games,
+  // then the aisles that have games.
+  function arcadeFilters(games, sessions) {
+    const live = new Set(liveSessions(sessions).map(session => session.game_id));
+    const playing = (games || []).filter(game => live.has(game.id)).length;
+    return [...(playing ? [{ id: "live", name: "Playing now", count: playing }] : []),
+      { id: "all", name: "All games", count: (games || []).length },
+      ...aisles(games).map(aisle => ({ id: aisle.id, name: aisle.name, count: aisle.games.length }))];
   }
-  function cardLabel(game, sessions) {
-    const live = liveSessions(sessions, game.id);
-    const open = live.reduce((total, session) => total + openSeats(session), 0);
-    return [title(game), playerText(playerCount(game)),
-      live.length ? (open ? `live, ${open} open ${open === 1 ? "seat" : "seats"}` : "live") : null]
-      .filter(Boolean).join(", ");
+  // Ways to order the arcade. A-Z is the default; the others fall back to A-Z on ties.
+  const SORTS = [
+    { id: "az", name: "A–Z" },
+    { id: "popular", name: "Most played" },
+    { id: "newest", name: "Newest" },
+    { id: "oldest", name: "Oldest" },
+    { id: "players", name: "Most players" },
+  ];
+  const titleOrder = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  function releaseYear(game) {
+    const value = Number(game?.metadata?.release_year);
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  function recentPlays(game) {
+    const value = game?.recent_sessions;
+    return Number.isInteger(value) && value > 0 ? value : 0;
+  }
+  function byTitle(a, b) {
+    return titleOrder.compare(shortTitle(a), shortTitle(b)) || String(a.id).localeCompare(String(b.id));
+  }
+  // Year sorts put games without a year last, A-Z: they are not older or newer than any.
+  function sortGames(games, sort) {
+    const list = [...(games || [])];
+    const key = {
+      popular: game => -recentPlays(game),
+      newest: game => (releaseYear(game) === null ? Infinity : -releaseYear(game)),
+      oldest: game => releaseYear(game) ?? Infinity,
+      players: game => -(playerCount(game) || 0),
+    }[sort];
+    return list.sort((a, b) => (key ? (key(a) === key(b) ? 0 : key(a) < key(b) ? -1 : 1) : 0) || byTitle(a, b));
+  }
+  // The first game without a year in a year sort, where the row marks "Year unknown".
+  function undatedFrom(list, sort) {
+    if (sort !== "newest" && sort !== "oldest") return -1;
+    const at = list.findIndex(game => releaseYear(game) === null);
+    return at > 0 ? at : -1;
+  }
+  function sortId(value) {
+    return SORTS.some(sort => sort.id === value) ? value : "az";
+  }
+  function filterGames(games, sessions, filter, sort) {
+    const ordered = sortGames(games, sortId(sort));
+    if (filter === "live") {
+      const live = new Set(liveSessions(sessions).map(session => session.game_id));
+      return ordered.filter(game => live.has(game.id));
+    }
+    return filter === "all" ? ordered : ordered.filter(game => aisleOf(game) === filter);
+  }
+  // catalog-admin seed-placeholders writes media/<id>/<kind>.svg images that print
+  // "4-Play placeholder" and the ROM name. Admin may also store a real SVG at that
+  // path, so only the text inside tells them apart.
+  const ART_FIELDS = ["marquee_path", "logo_path", "screenshot_path", "artwork_path"];
+  const PLACEHOLDER_MARK = "4-Play placeholder";
+  function mayBePlaceholder(path) {
+    return typeof path === "string" && /\.svg$/i.test(path);
+  }
+  function isPlaceholderSvg(text) {
+    return typeof text === "string" && text.includes(PLACEHOLDER_MARK);
+  }
+  // The game with placeholder art paths taken out, so the usual fallbacks apply.
+  function withoutArt(game, paths) {
+    const drop = new Set(paths);
+    const metadata = { ...(game?.metadata || {}) };
+    for (const field of ART_FIELDS) if (drop.has(metadata[field])) metadata[field] = null;
+    return { ...game, metadata };
+  }
+  // ---- The fact sheet: everything the catalog knows about a game, in plain words ----
+  function plural(count, one, many = `${one}s`) {
+    return `${count} ${count === 1 ? one : many}`;
+  }
+  function text(value) {
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  }
+  function screenText(game) {
+    const { width, height, refresh_hz: hz, rotation_degrees: rotation } = profile(game);
+    const parts = [];
+    if (rotation === 90 || rotation === 270) parts.push("Vertical");
+    else if (rotation === 0 || rotation === 180) parts.push("Horizontal");
+    if (Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0) parts.push(`${width}×${height}`);
+    if (typeof hz === "number" && hz > 0) parts.push(`${Math.round(hz * 10) / 10}\u00a0Hz`);
+    return parts.length ? parts.join(" · ") : null;
+  }
+  function controlsText(game) {
+    const value = profile(game).buttons_per_player;
+    if (!Number.isInteger(value) || value < 0) return null;
+    return value ? `Joystick + ${plural(value, "button")}` : "Joystick";
+  }
+  function playsText(game) {
+    const plays = recentPlays(game);
+    return plays ? `${plural(plays, "time")} this month` : "Not yet this month";
+  }
+  // Label and value pairs for what is known; unknown facts are left out, not guessed.
+  function specRows(game) {
+    const metadata = game?.metadata || {};
+    const players = playerCount(game);
+    return [
+      ["Released", releaseYear(game) ? String(releaseYear(game)) : null],
+      ["Maker", text(metadata.manufacturer)],
+      ["Genre", text(metadata.genre)],
+      ["Players", players ? String(players) : null],
+      ["Controls", controlsText(game)],
+      ["Screen", screenText(game)],
+      ["Played", playsText(game)],
+    ].filter(([, value]) => value);
+  }
+  // Named characters from the player slots: "P1 Leonardo", in player order.
+  function characters(game) {
+    return (game?.metadata?.player_slots || [])
+      .filter(slot => text(slot?.character) && Number.isInteger(slot.player_number))
+      .sort((a, b) => a.player_number - b.player_number)
+      .map(slot => ({ player: slot.player_number, name: slot.character.trim() }));
+  }
+  // The flyer is the artwork image, unless it is only the screenshot again.
+  function flyerPath(game) {
+    const metadata = game?.metadata || {};
+    const path = text(metadata.artwork_path);
+    return path && path !== metadata.screenshot_path ? path : null;
+  }
+  function playLink(id) {
+    return `/client-v5?game=${encodeURIComponent(id)}`;
   }
 
-  const api = { MAX_TOUCH_BUTTONS, MIN_GENRE_ROW, ROW_LIMIT, playerCount, playerText, touchReady, liveSessions,
-    openSeats, slots, genres, matches, sortGames, filterGames, liveFirst, homeRows, facts, playLink, cardLabel };
+  // On a touch screen the on-screen controls show at most six buttons (client/input.js).
+  function touchText(game) {
+    const value = profile(game).buttons_per_player;
+    if (!Number.isInteger(value) || value < 0) return null;
+    return value <= MAX_PANEL_BUTTONS ? "On-screen controls work" : "Needs a controller";
+  }
+  // Each seat of a live session, in player order: "P1 playing", "P2 open".
+  function seatList(session) {
+    return [...(session?.player_slots || [])]
+      .filter(slot => Number.isInteger(slot?.player_number))
+      .sort((a, b) => a.player_number - b.player_number)
+      .map(slot => `P${slot.player_number} ${slot.state === "open" ? "open" : "playing"}`);
+  }
+
+  const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, MAX_PANEL_BUTTONS, aisleOf, aisles, shortTitle, playerCount, buttonCount,
+    liveSessions, openSeats, takenSeats, joinable, liveText, facts, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
+    filterGames, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
+    characters, flyerPath, touchText, seatList };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-  if (root.document?.body?.dataset.clientGeneration !== "6") return;
 
-  // ---- The page ----
+  // ---- The page ----------------------------------------------------------------------
+
+  if (root.document?.body?.dataset.clientGeneration !== "6") return;
   const document = root.document, adapter = root.FourPlayV2;
-  const $ = selector => document.querySelector(selector);
-  const rowsElement = $("#rows"), grid = $("#grid"), empty = $("#empty"), loading = $("#loading");
-  const search = $("#search"), genreSelect = $("#genre"), orderSelect = $("#order");
-  const notice = $("#notice"), details = $("#details"), detailsBody = $("#details-body");
+  const reducedMotion = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const coarse = Boolean(root.matchMedia?.("(pointer: coarse)").matches);
-  const state = { games: [], sessions: [], byId: new Map(), signature: "", genreKey: "" };
-  let opener = null;
+  const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0 };
+  const $ = selector => document.querySelector(selector);
+
 
   function el(tag, properties = {}, children = []) {
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(properties)) {
+      if (value === undefined || value === null) continue;
       if (name === "dataset") Object.assign(node.dataset, value);
-      else if (name.startsWith("aria-")) node.setAttribute(name, value);
+      else if (name.startsWith("aria-") || name === "role") node.setAttribute(name, value);
       else node[name] = value;
     }
     node.append(...children.filter(child => child !== null && child !== undefined && child !== false));
     return node;
   }
 
-  // Artwork is fetched once per game and role, four at a time, when it scrolls into view.
+  // Artwork: one load per game and role, four at a time; urgent loads jump the queue.
   const artwork = new Map(), queue = [];
-  let loadingArt = 0;
+  let loading = 0;
+  // Each SVG path is read once to see whether it is a seeded placeholder.
+  const placeholderChecks = new Map();
+  function isPlaceholder(path) {
+    if (!mayBePlaceholder(path)) return Promise.resolve(false);
+    if (!placeholderChecks.has(path)) {
+      placeholderChecks.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => (response.ok ? response.text() : "")).then(isPlaceholderSvg).catch(() => false));
+    }
+    return placeholderChecks.get(path);
+  }
+  const cleaned = new Map();
+  function cleanGame(game) {
+    if (!cleaned.has(game.id)) {
+      const paths = ART_FIELDS.map(field => game.metadata?.[field]).filter(mayBePlaceholder);
+      cleaned.set(game.id, Promise.all(paths.map(path => isPlaceholder(path).then(fake => (fake ? path : null))))
+        .then(fakes => withoutArt(game, fakes.filter(Boolean))));
+    }
+    return cleaned.get(game.id);
+  }
   function pump() {
-    while (loadingArt < 4 && queue.length) {
-      const { game, role, resolve } = queue.shift();
-      loadingArt += 1;
+    while (loading < 4 && queue.length) {
+      const job = queue.shift();
+      loading += 1;
       let url = null;
-      new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, role)
+      cleanGame(job.game)
+        .then(game => (job.role === "flyer"
+          ? new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(
+            { ...game, metadata: { artwork_path: flyerPath(game) } }, adapter.headers, value => { url = value; }, "photo")
+          : new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, job.role)))
         .catch(() => {})
-        .finally(() => { loadingArt -= 1; resolve(url); pump(); });
+        .finally(() => { loading -= 1; job.resolve(url); pump(); });
     }
   }
-  function art(game, role) {
+  function art(game, role, urgent = false) {
     const key = `${game.id}\n${role}`;
-    if (!artwork.has(key)) artwork.set(key, new Promise(resolve => { queue.push({ game, role, resolve }); pump(); }));
+    if (!artwork.has(key)) {
+      artwork.set(key, new Promise(resolve => {
+        const job = { game, role, resolve };
+        if (urgent) queue.unshift(job); else queue.push(job);
+        pump();
+      }));
+    }
     return artwork.get(key);
   }
-  const observer = root.IntersectionObserver
-    ? new root.IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        observer.unobserve(entry.target);
-        for (const show of entry.target._show || []) show();
-        entry.target._show = null;
-      }
-    }, { rootMargin: "300px" })
-    : null;
-  // Shows the game's artwork in `image` once loaded; `ready` runs after it decodes.
-  // With `near`, loading waits until that element nears the viewport. The image
-  // itself cannot be watched: it stays hidden, so it never intersects.
-  function lazyImage(image, game, role, ready, near) {
-    const show = () => art(game, role).then(url => {
-      if (!url || !image.isConnected) return;
-      image.onload = () => { image.hidden = false; ready?.(); };
-      image.onerror = () => { image.hidden = true; };
+  function fill(image, game, role, { urgent = false, missing } = {}) {
+    art(game, role, urgent).then(url => {
+      if (!url) { missing?.(); return; }
+      image.onload = () => image.classList.add("ready");
+      image.onerror = () => missing?.();
       image.src = url;
     });
-    if (!near || !observer) { show(); return; }
-    if (!near._show) { near._show = []; observer.observe(near); }
-    near._show.push(show);
   }
 
-  function chips(game) {
-    const live = liveSessions(state.sessions, game.id);
-    const open = live.reduce((total, session) => total + openSeats(session), 0);
-    const count = playerCount(game);
-    return el("span", { className: "chips", "aria-hidden": "true" }, [
-      live.length ? el("span", { className: "chip live", textContent: open ? `LIVE · ${open} open` : "LIVE" }) : null,
-      count ? el("span", { className: "chip", textContent: `${count}P` }) : null,
-      coarse && touchReady(game) ? el("span", { className: "chip touch", textContent: "Touch OK" }) : null,
-    ]);
+  // The room takes a blurred wash of the game in front of you.
+  let backdropFront = null;
+  function setBackdrop(game) {
+    const layers = document.querySelectorAll(".backdrop");
+    if (layers.length < 2) return;
+    art(game, "photo", true).then(url => {
+      if (!url || state.current?.id !== game.id) return;
+      const next = layers[0] === backdropFront ? layers[1] : layers[0];
+      next.style.backgroundImage = `url("${url}")`;
+      next.classList.add("show");
+      backdropFront?.classList.remove("show");
+      backdropFront = next;
+    });
   }
 
-  function gameCard(game) {
-    const card = el("button", { type: "button", className: "card", "aria-label": cardLabel(game, state.sessions) });
-    card.dataset.gameId = game.id;
-    card.setAttribute("role", "listitem");
-    const picture = el("img", { className: "card-art", alt: "", hidden: true });
-    const logo = el("img", { className: "card-logo", alt: "", hidden: true });
-    card.append(picture, el("span", { className: "card-shade" }), logo,
-      el("span", { className: "card-title", textContent: title(game) }), chips(game));
-    if (liveSessions(state.sessions, game.id).length) card.classList.add("is-live");
-    lazyImage(picture, game, "cover", null, card);
-    lazyImage(logo, game, "logo", () => card.classList.add("has-logo"), card);
-    card.addEventListener("click", () => openDetails(game, card));
-    return card;
-  }
+  function liveFor(id) { return liveSessions(state.sessions, id); }
 
-  function slotList(session) {
-    return el("ul", { className: "slots" }, slots(session).map(slot =>
-      el("li", { className: slot.open ? "open" : "taken", textContent: `P${slot.number} ${slot.open ? "open" : "playing"}` })));
-  }
-  function actionLink(text, gameId, primary) {
-    return el("a", { className: primary ? "button primary" : "button", href: playLink(gameId), textContent: text });
-  }
+  // ---- Step up: the instruction card -------------------------------------------------
 
-  function sessionCard(session) {
-    const game = state.byId.get(session.game_id) || { id: session.game_id, display_name: session.game_id, metadata: {} };
-    const open = openSeats(session);
-    const picture = el("img", { className: "card-art", alt: "", hidden: true });
-    const card = el("article", { className: "session-card", "aria-label": `${title(game)}, ${open ? `${open} open ${open === 1 ? "seat" : "seats"}` : "no open seats"}` }, [
-      el("div", { className: "session-art" }, [picture, el("span", { className: "chip live", textContent: "LIVE" })]),
-      el("div", { className: "session-copy" }, [
-        el("h3", { textContent: title(game) }),
-        slotList(session),
-        el("div", { className: "actions" }, [open ? actionLink("Join", game.id, true) : null, actionLink("Watch", game.id, !open)]),
-      ]),
-    ]);
-    card.setAttribute("role", "listitem");
-    lazyImage(picture, game, "cover", null, card);
-    return card;
-  }
-
-  function rowSection(row, scroll) {
-    const heading = el("h2", { id: `row-${row.id}`, textContent: row.title });
-    const track = el("div", { className: row.sessions ? "track sessions" : "track", "aria-labelledby": heading.id },
-      row.sessions ? row.sessions.map(sessionCard) : row.games.map(gameCard));
-    track.setAttribute("role", "list");
-    const step = direction => () => track.scrollBy({ left: direction * track.clientWidth * .9, behavior: "smooth" });
-    const head = el("div", { className: "section-head" }, [heading,
-      el("div", { className: "row-buttons" }, [
-        el("button", { type: "button", textContent: "‹", "aria-label": `Scroll ${row.title} back`, onclick: step(-1) }),
-        el("button", { type: "button", textContent: "›", "aria-label": `Scroll ${row.title} forward`, onclick: step(1) }),
-      ])]);
-    const section = el("section", { className: "row", "aria-labelledby": heading.id }, [head, track]);
-    section.dataset.rowId = row.id;
-    if (scroll) root.requestAnimationFrame(() => { track.scrollLeft = scroll; });
-    return section;
-  }
-
-  function updateGenres() {
-    const values = genres(state.games), key = JSON.stringify(values);
-    if (key === state.genreKey) return;
-    state.genreKey = key;
-    const selected = values.includes(genreSelect.value) ? genreSelect.value : "";
-    genreSelect.replaceChildren(el("option", { value: "", textContent: "All genres" }),
-      ...values.map(value => el("option", { value, textContent: value })));
-    genreSelect.value = selected;
-  }
-
-  function render() {
-    const query = search.value, genre = genreSelect.value;
-    const searching = query.trim() !== "";
-    // Keep each row's scroll position across refreshes.
-    const scroll = new Map([...rowsElement.querySelectorAll(".row")].map(row => [row.dataset.rowId, row.querySelector(".track").scrollLeft]));
-    rowsElement.replaceChildren(...(searching ? [] : homeRows(state.games, state.sessions).map(row => rowSection(row, scroll.get(row.id)))));
-    rowsElement.hidden = searching;
-    const shown = sortGames(filterGames(state.games, query, genre), orderSelect.value);
-    $("#all-title").textContent = searching ? `${shown.length} ${shown.length === 1 ? "result" : "results"}` : "All games";
-    grid.replaceChildren(...shown.map(gameCard));
-    empty.hidden = shown.length > 0 || !state.games.length;
-    loading.hidden = true;
-    $("#home").setAttribute("aria-busy", "false");
-  }
-
-  function openDetails(game, from) {
-    opener = from;
-    const live = liveSessions(state.sessions, game.id);
-    const joinable = live.find(session => openSeats(session) > 0);
+  const card = $("#card");
+  function openCard(game) {
     const metadata = game.metadata || {};
-    const picture = el("img", { className: "details-art", alt: "", hidden: true });
-    const logo = el("img", { className: "details-logo", alt: "", hidden: true });
-    const heading = el("h2", { id: "details-title", textContent: title(game) });
-    const line = facts(game);
-    detailsBody.replaceChildren(...[
-      el("div", { className: "details-media" }, [picture]),
-      logo, heading,
-      line ? el("p", { className: "facts", textContent: line }) : null,
-      metadata.description?.trim() ? el("p", { className: "description", textContent: metadata.description.trim() }) : null,
-      metadata.control_notes?.trim() ? el("p", { className: "controls-note" }, [el("strong", { textContent: "Controls: " }), metadata.control_notes.trim()]) : null,
-      !metadata.description?.trim() && !metadata.control_notes?.trim() ? el("p", { className: "muted", textContent: "No description or controls yet." }) : null,
-      live.length ? el("section", { className: "details-sessions", "aria-label": "Playing now" }, [
-        el("h3", { textContent: "Playing now" }),
-        ...live.map(session => el("div", { className: "details-session" }, [slotList(session)])),
-      ]) : null,
-      el("div", { className: "actions" }, [
-        actionLink(joinable ? "Join" : "Start", game.id, true),
-        live.length ? actionLink("Watch", game.id, false) : null,
+    const live = liveFor(game.id);
+    const canJoin = joinable(live);
+    const photo = el("img", { className: "card-photo", alt: "" });
+    const logo = el("img", { className: "card-logo", alt: shortTitle(game) });
+    const heading = el("h2", { id: "card-title", textContent: shortTitle(game) });
+    const buttons = buttonCount(game);
+    const how = metadata.control_notes?.trim()
+      || [playerCount(game) ? `${playerCount(game)} ${playerCount(game) === 1 ? "player" : "players"}` : null,
+        buttons !== null ? `joystick and ${buttons} ${buttons === 1 ? "button" : "buttons"}` : "joystick"].filter(Boolean).join(", ");
+    $("#card-body").replaceChildren(...[
+      el("div", { className: "card-media" }, [photo, logo]),
+      el("div", { className: "card-text" }, [
+        heading,
+        live.length ? el("p", { className: `live-line${canJoin ? " joinable" : ""}`, textContent: `● ${liveText(live)}` }) : null,
+        ...live.map(session => el("p", { className: "card-seats" }, seatList(session).map(seat =>
+          el("span", { className: seat.endsWith("open") ? "seat open" : "seat", textContent: seat })))),
+        el("dl", { className: "specs card-specs" }, rowsFor(game).flatMap(([label, value]) => [el("dt", { textContent: label }), el("dd", { textContent: value })])),
+        characters(game).length ? el("p", { className: "muted card-cast", textContent: `Play as ${characters(game).map(({ player, name }) => `${name} (P${player})`).join(", ")}` }) : null,
+        el("div", { className: "instructions" }, [
+          el("h3", { textContent: "How to play" }),
+          el("p", { textContent: how }),
+          metadata.description?.trim() ? el("p", { className: "muted", textContent: metadata.description.trim() }) : null,
+        ]),
+        el("div", { className: "actions" }, [
+          el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
+          live.length ? el("a", { className: "ghost", href: playLink(game.id), textContent: "Watch" }) : null,
+          flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
+          el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
+        ]),
+        el("p", { className: "muted small", textContent: "Play opens the game in the arcade player." }),
       ]),
-      el("p", { className: "muted handoff", textContent: "Opens the game in the arcade player." }),
     ].filter(Boolean));
-    lazyImage(picture, game, "photo");
-    lazyImage(logo, game, "logo", () => { logo.alt = title(game); heading.classList.add("visually-hidden"); });
-    if (!details.open) details.showModal();
-    $("#details-close").focus({ preventScroll: true });
+    fill(photo, game, "photo", { urgent: true });
+    fill(logo, game, "logo", { urgent: true, missing: () => logo.remove() });
+    logo.addEventListener("load", () => heading.classList.add("visually-hidden"));
+    if (!card.open) card.showModal();
+    card.querySelector(".coin").focus({ preventScroll: true });
   }
-  details.addEventListener("close", () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
-  $("#details-close").addEventListener("click", () => details.close());
-  details.addEventListener("click", event => { if (event.target === details) details.close(); });
+  card.addEventListener("click", event => { if (event.target === card) card.close(); });
 
-  function showNotice(message) {
-    notice.replaceChildren();
-    notice.hidden = !message;
-    if (message) notice.append(el("span", { textContent: message }), el("button", { type: "button", textContent: "Try again", onclick: () => root.location.reload() }));
+  // ---- Search -------------------------------------------------------------------------
+
+  const search = $("#search"), searchInput = $("#search-input"), results = $("#search-results");
+  function openSearch() {
+    searchInput.value = "";
+    renderResults();
+    search.showModal();
+    searchInput.focus();
   }
+  function renderResults() {
+    const needle = searchInput.value.trim().toLowerCase();
+    const found = state.games.filter(game => !needle || [shortTitle(game), game.id, game.metadata?.genre, game.metadata?.manufacturer]
+      .filter(Boolean).join(" ").toLowerCase().includes(needle)).sort((a, b) => shortTitle(a).localeCompare(shortTitle(b)));
+    results.replaceChildren(...found.map(game => el("li", {}, [el("button", { type: "button", onclick: () => { search.close(); goTo(game); } }, [
+      el("span", { textContent: shortTitle(game) }),
+      el("span", { className: "muted", textContent: AISLES.find(aisle => aisle.id === aisleOf(game)).name }),
+    ])])));
+    $("#search-count").textContent = `${found.length} ${found.length === 1 ? "game" : "games"}`;
+  }
+  searchInput.addEventListener("input", renderResults);
+  $("#search-open").addEventListener("click", openSearch);
+  search.addEventListener("click", event => { if (event.target === search) search.close(); });
+
+  // ---- Input: touch, pointer, keyboard and gamepad -----------------------------------
+
+  // The flyer, full size: the original image, not the thumbnail the panel shows.
+  const flyer = $("#flyer");
+  // Originals are large (a flyer is often near 1 MB), so each is fetched once, only
+  // when shown big: in the viewer, or in the panel on a wide screen.
+  const originals = new Map();
+  function originalArt(path) {
+    if (!originals.has(path)) {
+      originals.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => (response.ok ? response.blob() : null))
+        .then(blob => (blob?.type.startsWith("image/") ? root.URL.createObjectURL(blob) : null))
+        .catch(() => null));
+    }
+    return originals.get(path);
+  }
+  const wideScreen = root.matchMedia?.("(min-width: 900px) and (min-height: 640px)");
+  async function openFlyer(game) {
+    const path = flyerPath(game);
+    if (!flyer || !path) return;
+    const image = flyer.querySelector("img");
+    image.alt = `${shortTitle(game)} arcade flyer`;
+    image.removeAttribute("src");
+    flyer.querySelector(".flyer-title").textContent = `${shortTitle(game)} · arcade flyer`;
+    if (!flyer.open) flyer.showModal();
+    const url = await originalArt(path);
+    if (!flyer.open) return;
+    if (url) image.src = url; else flyer.close();
+  }
+  flyer?.addEventListener("click", () => flyer.close());
+  function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open); }
+  function noteInput() {
+    state.lastInput = Date.now();
+    document.body.classList.remove("attract");
+  }
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) root.addEventListener(type, noteInput, { passive: true });
+
+  let handlers = {};
+  root.addEventListener("keydown", event => {
+    if (search.open) return;
+    const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "select", " ": "select",
+      "[": "prevFilter", "]": "nextFilter", w: "toggle", W: "toggle", s: "sort", S: "sort" }[event.key];
+    if (event.key === "/" && !anyDialogOpen()) { event.preventDefault(); openSearch(); return; }
+    if (!name || card.open || event.target.closest?.("input, select, textarea")) return;
+    if (name === "select" && event.target.closest?.("a, button:not(.cabinet):not(.thumb)")) return;
+    event.preventDefault();
+    handlers[name]?.();
+  });
+  // Standard-mapping gamepads: d-pad or left stick moves, A selects, B backs out.
+  const padState = new Map();
+  function pollPads() {
+    for (const pad of root.navigator.getGamepads?.() || []) {
+      if (!pad) continue;
+      const pressed = {
+        up: pad.buttons[12]?.pressed || pad.axes[1] < -0.6, down: pad.buttons[13]?.pressed || pad.axes[1] > 0.6,
+        left: pad.buttons[14]?.pressed || pad.axes[0] < -0.6, right: pad.buttons[15]?.pressed || pad.axes[0] > 0.6,
+        select: pad.buttons[0]?.pressed, back: pad.buttons[1]?.pressed, search: pad.buttons[3]?.pressed,
+        toggle: pad.buttons[2]?.pressed, prevFilter: pad.buttons[4]?.pressed, nextFilter: pad.buttons[5]?.pressed,
+        sort: pad.buttons[8]?.pressed,
+      };
+      for (const [name, down] of Object.entries(pressed)) {
+        const key = `${pad.index}:${name}`, last = padState.get(key);
+        const now = performance.now();
+        // The first press acts at once; holding repeats after a pause, then faster.
+        if (down && (!last || now - last.time > (last.repeat ? 140 : 380))) {
+          padState.set(key, { time: now, repeat: Boolean(last) });
+          noteInput();
+          if (name === "back") { if (flyer?.open) flyer.close(); else if (search.open) search.close(); else if (card.open) card.close(); }
+          else if (name === "search") { if (!anyDialogOpen()) openSearch(); }
+          else if (name === "select" && card.open) card.querySelector(".coin")?.click();
+          else if (!anyDialogOpen()) handlers[name]?.();
+        } else if (!down) padState.delete(key);
+      }
+    }
+    root.requestAnimationFrame(pollPads);
+  }
+  root.addEventListener("gamepadconnected", () => { if (!pollPads.started) { pollPads.started = true; pollPads(); } });
+
+  // Attract: left alone, the page walks the floor by itself.
+  function attractTick() {
+    if (anyDialogOpen() || document.hidden || reducedMotion) return;
+    const now = Date.now();
+    if (now - state.lastInput < IDLE_MS) return;
+    document.body.classList.add("attract");
+    if (now - state.lastStep >= ATTRACT_STEP_MS) { state.lastStep = now; handlers.attract?.(); }
+  }
+
+  // ---- A cabinet: marquee, screen, control panel and name plate --------------------
+
+
+  let goTo = () => {};
+  function cabinet(game, index) {
+    const live = liveFor(game.id);
+    const marqueeImage = el("img", { className: "marquee-art", alt: "" });
+    const marqueeLogo = el("img", { className: "marquee-logo", alt: "" });
+    const generated = el("div", { className: "marquee-made" }, [marqueeLogo, el("span", { className: "marquee-title", textContent: shortTitle(game) })]);
+    const screen = el("img", { className: "screen-art", alt: "" });
+    const buttons = buttonCount(game);
+    const node = el("button", {
+      type: "button", className: `cabinet${live.length ? " live" : ""}${joinable(live) ? " joinable" : ""}`, dataset: { id: game.id, index: String(index) },
+      "aria-label": [shortTitle(game), playerCount(game) ? `${playerCount(game)} players` : null, live.length ? liveText(live) : null].filter(Boolean).join(", "),
+    }, [
+      el("div", { className: "marquee" }, [marqueeImage, generated]),
+      el("div", { className: "bezel" }, [el("div", { className: "screen" }, [screen, el("span", { className: "scanlines" })])]),
+      el("div", { className: "panel", "aria-hidden": "true" }, [
+        el("span", { className: "stick" }),
+        el("span", { className: "buttons" }, Array.from({ length: buttons ?? 2 }, (_, slot) => el("span", { className: `button b${slot}` }))),
+      ]),
+      el("div", { className: "plate" }, [
+        el("span", { className: "plate-title", textContent: shortTitle(game) }),
+        el("span", { className: "plate-meta", textContent: live.length ? `● ${liveText(live)}` : [playerCount(game) ? `${playerCount(game)}P` : null, game.metadata?.release_year].filter(Boolean).join(" · ") }),
+      ]),
+    ]);
+    node._game = game;
+    node._load = () => {
+      if (node._loaded) return;
+      node._loaded = true;
+      fill(screen, game, "photo");
+      const makeMarquee = () => { node.classList.add("made-marquee"); fill(marqueeLogo, game, "logo", { missing: () => generated.classList.add("text-only") }); };
+      if (game.metadata?.marquee_path) fill(marqueeImage, game, "marquee", { missing: makeMarquee }); else makeMarquee();
+    };
+    return node;
+  }
+
+  // ---- The panel: logo, flyer, facts and Play -----------------------------------------
+
+  // The arcade's panel: a flyer beside a spec list, the characters and the control notes.
+  // The fact sheet, plus whether the on-screen controls are enough on a touch screen.
+  function rowsFor(game) {
+    const rows = specRows(game);
+    const touch = coarse ? touchText(game) : null;
+    return touch ? [...rows, ["Touch", touch]] : rows;
+  }
+  function sheetParts(game) {
+    const path = flyerPath(game);
+    const image = path ? el("img", { className: "flyer-art", alt: "" }) : null;
+    const flyerButton = image ? el("button", {
+      type: "button", className: "flyer-thumb", hidden: true, "aria-label": `${shortTitle(game)} arcade flyer, full size`, onclick: () => openFlyer(game),
+    }, [image]) : null;
+    if (image) fill(image, game, "flyer", { urgent: true, missing: () => flyerButton.remove() });
+    image?.addEventListener("load", () => {
+      flyerButton.hidden = false;
+      // The thumbnail is 256 pixels wide; a wide screen shows the flyer bigger than that.
+      if (wideScreen?.matches && !image.dataset.original) {
+        image.dataset.original = "pending";
+        originalArt(path).then(url => { if (url && image.isConnected) { image.dataset.original = "yes"; image.src = url; } });
+      }
+    }, { once: false });
+    const rows = rowsFor(game);
+    const cast = characters(game);
+    const notes = text(game.metadata?.control_notes);
+    return [
+      el("div", { className: `sheet${path ? " has-flyer" : ""}` }, [
+        flyerButton,
+        el("dl", { className: "specs" }, rows.flatMap(([label, value]) => [el("dt", { textContent: label }), el("dd", { textContent: value })])),
+      ]),
+      cast.length ? el("ul", { className: "cast", "aria-label": "Characters" }, cast.map(({ player, name }) =>
+        el("li", { className: `p${Math.min(player, 4)}` }, [el("span", { textContent: `P${player}` }), ` ${name}`]))) : null,
+      notes ? el("p", { className: "notes" }, [el("strong", { textContent: "Controls " }), notes]) : null,
+    ];
+  }
+  function renderInfo(container, game, extra = [], { sheet = false } = {}) {
+    const live = liveFor(game.id);
+    const canJoin = joinable(live);
+    const logo = el("img", { className: "spot-logo", alt: shortTitle(game) });
+    const title = el("h1", { className: "spot-title", textContent: shortTitle(game) });
+    const description = game.metadata?.description?.trim();
+    const parts = sheet ? sheetParts(game) : [];
+    container.replaceChildren(...[
+      el("div", { className: "spot-brand" }, [logo, title, canJoin ? el("span", { className: "seat-badge", textContent: "Seat open" }) : null]),
+      facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
+      live.length ? el("p", { className: `live-line${canJoin ? " joinable" : ""}`, textContent: `● ${liveText(live)}` }) : null,
+      ...parts.slice(0, 2),
+      description ? el("p", { className: "spot-description", textContent: description }) : null,
+      ...parts.slice(2),
+      el("div", { className: "actions" }, [
+        el("a", { className: "coin", href: playLink(game.id), textContent: canJoin ? "Join game" : "Play" }),
+        el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
+        ...extra,
+      ]),
+    ].filter(Boolean));
+    logo.addEventListener("load", () => title.classList.add("visually-hidden"));
+    fill(logo, game, "logo", { urgent: true, missing: () => logo.remove() });
+    container.classList.remove("enter");
+    void container.offsetWidth;
+    container.classList.add("enter");
+  }
+
+  // ---- The arcade: genre filters, sorting, the wall and the row ------------------------
+
+  function startArcade() {
+    const signs = $("#signs"), row = $("#row"), info = $("#info"), toggle = $("#wall-toggle"), sorter = $("#sort");
+    const SORT_KEY = "4play.play.sort", VIEW_KEY = "4play.play.view";
+    let filter = "all", list = [], index = 0, wall = true, sort = "az";
+    try { sort = sortId(root.localStorage?.getItem(SORT_KEY)); } catch { sort = "az"; }
+    // The wall is the arcade's main view; the row is one switch away and remembered.
+    try { wall = root.localStorage?.getItem(VIEW_KEY) !== "row"; } catch { wall = true; }
+    sorter.replaceChildren(...SORTS.map(option => el("option", { value: option.id, textContent: option.name })));
+    sorter.value = sort;
+    const watcher = root.IntersectionObserver
+      ? new root.IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) { watcher.unobserve(entry.target); entry.target._load(); }
+      }, { rootMargin: "240px" })
+      : null;
+    const cabinets = () => [...row.children];
+
+    function renderSigns() {
+      const options = arcadeFilters(state.games, state.sessions);
+      signs.replaceChildren(...options.map(option => el("button", {
+        type: "button", className: `sign${option.id === "live" ? " live" : ""}`, role: "tab",
+        "aria-selected": String(option.id === filter), onclick: () => setFilter(option.id),
+      }, [option.name, el("small", { textContent: ` ${option.count}` })])));
+      signs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    function setFilter(id) {
+      const current = list[index];
+      const options = arcadeFilters(state.games, state.sessions);
+      filter = options.some(option => option.id === id) ? id : "all";
+      renderSigns();
+      list = filterGames(state.games, state.sessions, filter, sort);
+      watcher?.disconnect();
+      const undated = undatedFrom(list, sort);
+      row.replaceChildren(...list.map((game, position) => {
+        const node = cabinet(game, position);
+        if (position === undated) node.dataset.break = "Year unknown";
+        plateMeta(node);
+        if (watcher) watcher.observe(node); else node._load();
+        return node;
+      }));
+      row.setAttribute("aria-label", options.find(option => option.id === filter)?.name || "Games");
+      const kept = current ? list.findIndex(game => game.id === current.id) : -1;
+      if (!list.length) {
+        info.replaceChildren();
+        $("#hint").textContent = state.games.length ? "No games here." : "No games in the arcade yet.";
+        return;
+      }
+      select(kept >= 0 ? kept : 0, "instant");
+    }
+    // The plate says what the order is about: plays under Most played, else players and year.
+    function plateMeta(node) {
+      const game = node._game, live = liveFor(game.id), plays = recentPlays(game);
+      node.classList.toggle("live", live.length > 0);
+      node.classList.toggle("joinable", joinable(live));
+      node.querySelector(".plate-meta").textContent = live.length ? `● ${liveText(live)}`
+        : sort === "popular" ? (plays ? `${plays} ${plays === 1 ? "play" : "plays"} this month` : "Not played this month")
+          : [playerCount(game) ? `${playerCount(game)}P` : null, releaseYear(game)].filter(Boolean).join(" · ");
+    }
+    function setSort(id) {
+      sort = sortId(id);
+      sorter.value = sort;
+      try { root.localStorage?.setItem(SORT_KEY, sort); } catch { /* private mode: the choice lasts this visit */ }
+      setFilter(filter);
+      // A new order is read from the front: the most played, the newest, A.
+      select(0, "instant");
+    }
+    function stepSort() {
+      const at = SORTS.findIndex(option => option.id === sort);
+      setSort(SORTS[(at + 1) % SORTS.length].id);
+    }
+    sorter.addEventListener("change", () => setSort(sorter.value));
+    function stepFilter(direction) {
+      const options = arcadeFilters(state.games, state.sessions);
+      const at = options.findIndex(option => option.id === filter);
+      setFilter(options[(at + direction + options.length) % options.length].id);
+    }
+    function select(position, behavior) {
+      if (!list.length) return;
+      index = (position + list.length) % list.length;
+      const game = list[index];
+      state.current = game;
+      cabinets().forEach((node, at) => {
+        node.classList.toggle("focus", at === index);
+        node.tabIndex = at === index ? 0 : -1;
+        node.setAttribute("aria-current", at === index ? "true" : "false");
+      });
+      const node = cabinets()[index];
+      node._load();
+      node.scrollIntoView({ block: "nearest", inline: "center", behavior: behavior === "instant" || reducedMotion ? "auto" : "smooth" });
+      renderInfo(info, game, [], { sheet: true });
+      setBackdrop(game);
+      for (const next of [list[index + 1], list[index - 1]]) if (next) art(next, "photo");
+      const sortName = SORTS.find(option => option.id === sort)?.name;
+      $("#hint").textContent = `${index + 1} of ${list.length} · ${sortName}`;
+    }
+    // Columns in the wall, for moving up and down.
+    function columns() {
+      const items = cabinets();
+      const top = items[0]?.offsetTop;
+      const count = items.findIndex(item => item.offsetTop !== top);
+      return count > 0 ? count : Math.max(items.length, 1);
+    }
+    function setWall(on) {
+      wall = on;
+      try { root.localStorage?.setItem(VIEW_KEY, on ? "wall" : "row"); } catch { /* the choice lasts this visit */ }
+      document.body.classList.toggle("wall", on);
+      toggle.setAttribute("aria-pressed", String(on));
+      toggle.textContent = on ? "Row view" : "Wall view";
+      root.requestAnimationFrame(() => select(index, "instant"));
+    }
+    toggle.addEventListener("click", () => setWall(!wall));
+    setWall(wall);
+    row.addEventListener("click", event => {
+      const node = event.target.closest(".cabinet");
+      if (!node) return;
+      const at = cabinets().indexOf(node);
+      if (at === index) openCard(list[at]); else select(at);
+    });
+
+    handlers = {
+      left: () => select(index - 1), right: () => select(index + 1),
+      up: () => (wall ? select(Math.max(0, index - columns())) : stepFilter(-1)),
+      down: () => (wall ? select(Math.min(list.length - 1, index + columns())) : stepFilter(1)),
+      prevFilter: () => stepFilter(-1), nextFilter: () => stepFilter(1),
+      toggle: () => setWall(!wall),
+      sort: stepSort,
+      select: () => { if (list[index]) openCard(list[index]); },
+      attract: () => select(index + 1),
+    };
+    goTo = game => {
+      if (!list.some(candidate => candidate.id === game.id)) setFilter("all");
+      select(list.findIndex(candidate => candidate.id === game.id));
+    };
+
+    return {
+      render(first) {
+        if (first || filter === "live") { setFilter(filter); return; }
+        renderSigns();
+        for (const node of cabinets()) plateMeta(node);
+        if (list[index]) renderInfo(info, list[index], [], { sheet: true });
+      },
+    };
+  }
+
+  // ---- Loading ------------------------------------------------------------------------
 
   async function getJson(path) {
     const response = await root.fetch(adapter.apiUrl(path), { credentials: "same-origin", cache: "no-store", headers: adapter.headers });
@@ -317,36 +735,43 @@
     }
     return body;
   }
-  async function load() {
-    try {
-      const [games, sessions] = await Promise.all([getJson("/api/v1/games"), getJson("/api/v1/active-sessions")]);
-      showNotice("");
-      const signature = JSON.stringify([games, sessions]);
-      if (signature === state.signature) return;
-      state.signature = signature;
-      state.games = games.games || [];
-      state.sessions = sessions.sessions || [];
-      state.byId = new Map(state.games.map(game => [game.id, game]));
-      updateGenres();
-      render();
-    } catch (error) {
-      showNotice(error.message || "The arcade could not be reached.");
-    }
+  function notice(message) {
+    const node = $("#notice");
+    node.hidden = !message;
+    node.replaceChildren();
+    if (message) node.append(el("span", { textContent: message }), el("button", { type: "button", className: "ghost small", textContent: "Try again", onclick: () => root.location.reload() }));
   }
 
-  let typing = null;
-  search.addEventListener("input", () => { root.clearTimeout(typing); typing = root.setTimeout(render, 120); });
-  search.addEventListener("keydown", event => { if (event.key === "Escape" && search.value) { search.value = ""; render(); } });
-  genreSelect.addEventListener("change", render);
-  orderSelect.addEventListener("change", render);
-  $("#clear").addEventListener("click", () => { search.value = ""; genreSelect.value = ""; render(); search.focus(); });
-
-  if (!adapter) { showNotice("This page could not start. Reload to try again."); return; }
-  adapter.bootstrap().then(() => {
-    load();
-    root.setInterval(() => { if (!document.hidden && !details.open) load(); }, 15000);
-  }).catch(error => {
-    loading.hidden = true;
-    showNotice(error.message || "This arcade is not ready yet.");
-  });
-})(typeof window === "undefined" ? globalThis : window);
+  if (!adapter || !Carousel) { notice("This page could not start. Reload to try again."); return; }
+  const page = startArcade();
+  let signature = "", started = false;
+  async function load() {
+    const first = !started;
+    try {
+      const [games, sessions] = await Promise.all([first ? getJson("/api/v1/games") : null, getJson("/api/v1/active-sessions")]);
+      if (games) {
+        state.games = games.games || [];
+        state.byId = new Map(state.games.map(game => [game.id, game]));
+      }
+      const live = sessions.sessions || [];
+      const next = JSON.stringify(live);
+      if (!first && next === signature) return;
+      signature = next;
+      state.sessions = live;
+      notice("");
+      $("#loading")?.remove();
+      page.render(first);
+      started = true;
+    } catch (error) {
+      failed(error.message || "The arcade could not be reached.");
+    }
+  }
+  // The notice says what went wrong; "Opening the arcade…" would say it is still trying.
+  function failed(message) {
+    notice(message);
+    $("#loading")?.remove();
+  }
+  adapter.bootstrap().then(load).catch(error => failed(error.message || "This seat could not connect."));
+  root.setInterval(() => { if (!document.hidden && !anyDialogOpen()) load(); }, 15000);
+  root.setInterval(attractTick, 1000);
+})(typeof window !== "undefined" ? window : globalThis);

@@ -6,104 +6,246 @@ const vm = require("node:vm");
 const play = require("../control-plane/server/static/play/app.js");
 const read = path => fs.readFileSync(require.resolve(`../control-plane/server/static/${path}`), "utf8").replace(/\r\n/g, "\n");
 
-function game(id, { genre, players, maxPlayers, buttons, year, title, maker, description } = {}) {
+function game(id, { genre, players, maxPlayers, buttons, logo, title, sortTitle, year, maker } = {}) {
   return {
     id, display_name: title || id,
-    metadata: { genre, player_count: players, release_year: year, manufacturer: maker, description },
+    metadata: { genre, player_count: players, logo_path: logo, sort_title: sortTitle, release_year: year, manufacturer: maker },
     availability: maxPlayers === undefined && buttons === undefined ? [] : [{ profile: { max_players: maxPlayers, buttons_per_player: buttons } }],
   };
 }
-const session = (gameId, slotStates, state = "active") => ({
-  id: `s-${gameId}`, game_id: gameId, state,
-  player_slots: slotStates.map((slotState, index) => ({ player_number: index + 1, state: slotState })),
+const session = (gameId, states, state = "active") => ({ id: `s-${gameId}`, game_id: gameId, state,
+  player_slots: states.map((slotState, index) => ({ player_number: index + 1, state: slotState })) });
+
+test("games stand in the aisle for their genre; games without one go to the Classics wall", () => {
+  assert.equal(play.aisleOf(game("a", { genre: "Fighting" })), "fight");
+  assert.equal(play.aisleOf(game("a", { genre: " Beat 'em up " })), "brawl");
+  for (const genre of ["Platform", "Run and gun", "Shooter", "Flight Sim"]) assert.equal(play.aisleOf(game("a", { genre })), "action", genre);
+  for (const genre of ["Sports", "Wrestling"]) assert.equal(play.aisleOf(game("a", { genre })), "sports", genre);
+  for (const genre of [undefined, "", "Sega", "Puzzle"]) assert.equal(play.aisleOf(game("a", { genre })), "classics", String(genre));
+  assert.equal(play.aisleOf({}), "classics");
+  assert.equal(play.AISLES.filter(aisle => aisle.genres === null).length, 1, "exactly one catch-all aisle");
+  assert.equal(play.AISLES[play.AISLES.length - 1].genres, null, "the catch-all is checked last");
 });
 
-test("player count comes from the metadata, then the runtime profile", () => {
+test("aisles keep the fixed order, keep library order inside, and drop empty aisles", () => {
+  const games = [game("w", { genre: "Wrestling" }), game("k"), game("f1", { genre: "Fighting" }), game("f2", { genre: "Fighting" })];
+  const groups = play.aisles(games);
+  assert.deepEqual(groups.map(group => group.id), ["fight", "sports", "classics"]);
+  assert.deepEqual(groups[0].games.map(g => g.id), ["f1", "f2"]);
+  assert.equal(groups[1].name, "Sports & wrestling");
+  assert.deepEqual(play.aisles([]), []);
+});
+
+test("short titles drop ROM set details but keep the name", () => {
+  const cases = [
+    ["Strider (USA, B-Board 89624B-2)", "Strider"],
+    ["Shinobi (set 6, System 16B) (unprotected)", "Shinobi"],
+    ["Metal Slug 3 (NGM-2560)", "Metal Slug 3"],
+    ["Aliens", "Aliens"],
+    ["(prototype)", "(prototype)"],
+  ];
+  for (const [title, expected] of cases) assert.equal(play.shortTitle(game("x", { title })), expected, title);
+  assert.equal(play.shortTitle(game("x", { title: "Ignored (rev 1)", sortTitle: "Sorted Name" })), "Sorted Name");
+  assert.equal(play.shortTitle({ id: "sf2" }), "sf2");
+  assert.equal(play.shortTitle({}), "Untitled game");
+});
+
+test("players and buttons come from the catalog and runtime profile; panels show at most six buttons", () => {
   assert.equal(play.playerCount(game("a", { players: 2, maxPlayers: 4 })), 2);
   assert.equal(play.playerCount(game("a", { maxPlayers: 4 })), 4);
   assert.equal(play.playerCount(game("a")), null);
-  assert.equal(play.playerCount(game("a", { players: "2" })), null);
-  assert.equal(play.playerText(1), "1 player");
-  assert.equal(play.playerText(3), "3 players");
-  assert.equal(play.playerText(null), null);
+  assert.equal(play.buttonCount(game("a", { buttons: 3 })), 3);
+  assert.equal(play.buttonCount(game("a", { buttons: 0 })), 0);
+  assert.equal(play.buttonCount(game("a", { buttons: 9 })), 6);
+  assert.equal(play.buttonCount(game("a")), null);
 });
 
-test("a game is touch-ready when it needs at most six buttons", () => {
-  assert.equal(play.MAX_TOUCH_BUTTONS, 6);
-  assert.equal(play.touchReady(game("a", { buttons: 0 })), true);
-  assert.equal(play.touchReady(game("a", { buttons: 6 })), true);
-  assert.equal(play.touchReady(game("a", { buttons: 7 })), false);
-  assert.equal(play.touchReady(game("a")), false);
+test("live text counts players and open seats across a game's sessions", () => {
+  assert.equal(play.liveText([]), "");
+  assert.equal(play.liveText([session("a", ["occupied", "open"])]), "1 playing · 1 seat open");
+  assert.equal(play.liveText([session("a", ["occupied", "reserved", "open", "open"])]), "2 playing · 2 seats open");
+  assert.equal(play.liveText([session("a", ["occupied"]), session("a", ["occupied", "open"])]), "2 playing · 1 seat open");
+  assert.equal(play.liveText([session("a", ["open", "disconnected"])]), "Live · 1 seat open");
+  assert.deepEqual(play.liveSessions([session("a", ["open"]), session("b", ["open"], "starting")]).map(s => s.game_id), ["a"]);
 });
 
-test("only active sessions are live; open seats and slots come from player slots", () => {
-  const sessions = [session("a", ["occupied", "open", "open"]), session("b", ["open"], "starting")];
-  assert.deepEqual(play.liveSessions(sessions).map(s => s.game_id), ["a"]);
-  assert.deepEqual(play.liveSessions(sessions, "b"), []);
-  assert.equal(play.openSeats(sessions[0]), 2);
-  assert.equal(play.openSeats({}), 0);
-  const shuffled = { player_slots: [{ player_number: 2, state: "open" }, { player_number: 1, state: "occupied" }, { state: "open" }] };
-  assert.deepEqual(play.slots(shuffled), [{ number: 1, open: false }, { number: 2, open: true }]);
+test("arcade filters: Playing now first while anyone plays, then all games, then aisles with games", () => {
+  const games = [game("f1", { genre: "Fighting" }), game("f2", { genre: "Fighting" }), game("b1", { genre: "Beat 'em up" }), game("x")];
+  assert.deepEqual(play.arcadeFilters(games, []).map(f => `${f.id}:${f.count}`), ["all:4", "fight:2", "brawl:1", "classics:1"]);
+  const live = play.arcadeFilters(games, [session("b1", ["occupied"]), session("b1", ["occupied"]), session("gone", ["occupied"])]);
+  assert.deepEqual(live.slice(0, 2).map(f => `${f.id}:${f.count}`), ["live:1", "all:4"], "counts live games, not sessions, and only known games");
+  assert.equal(live[0].name, "Playing now");
+  assert.deepEqual(play.arcadeFilters([], []).map(f => f.id), ["all"]);
+  assert.deepEqual(play.arcadeFilters(games, [session("x", ["open"], "starting")])[0].id, "all", "a starting session is not live");
 });
 
-test("search matches title, sort title, id, genre, maker and year, ignoring case", () => {
-  const item = { id: "ddragon2", display_name: "Double Dragon II", metadata: { sort_title: "Double Dragon 2", genre: "Beat 'em up", manufacturer: "Technos", release_year: 1988 } };
-  for (const query of ["", "double", "DRAGON 2", "ddragon2", "beat", "technos", "1988"]) assert.equal(play.matches(item, query), true, query);
-  assert.equal(play.matches(item, "contra"), false);
-  const games = [game("a", { genre: "Shooter" }), game("b", { genre: "Fighter" }), game("c", { genre: " Shooter " })];
-  assert.deepEqual(play.filterGames(games, "", "Shooter").map(g => g.id), ["a", "c"]);
-  assert.deepEqual(play.genres(games), ["Fighter", "Shooter"]);
-});
-
-test("sorting by A-Z uses titles naturally; by year puts unknown years last; library order is kept", () => {
-  const games = [game("c", { title: "Contra", year: 1987 }), game("a", { title: "after burner" }), game("s2", { title: "Strider 10", year: 1989 }),
-    game("s1", { title: "Strider 9", year: 1989 })];
-  assert.deepEqual(play.sortGames(games, "az").map(g => g.id), ["a", "c", "s1", "s2"]);
-  assert.deepEqual(play.sortGames(games, "year").map(g => g.id), ["c", "s1", "s2", "a"]);
-  assert.deepEqual(play.sortGames(games, "library").map(g => g.id), ["c", "a", "s2", "s1"]);
-  assert.deepEqual(games.map(g => g.id), ["c", "a", "s2", "s1"], "the input is not reordered");
-});
-
-test("home rows: Playing now, Best with friends, then genres with two or more games", () => {
+test("arcade lists are A-Z by default and keep the chosen order inside each filter", () => {
   const games = [
-    game("solo", { genre: "Shooter", players: 1 }), game("duo", { genre: "Shooter", players: 2 }),
-    game("quad", { genre: "Beat 'em up", players: 4 }), game("trio", { genre: "Beat 'em up", players: 3 }),
-    game("pair", { genre: "Beat 'em up", players: 2 }), game("lonely", { genre: "Puzzle", players: 2 }), game("none"),
+    game("d", { genre: "Sports", title: "Dunk Dream" }),
+    game("b", { genre: "Fighting", title: "Brawl Brothers" }),
+    game("a", { genre: "Fighting", title: "Art of Fighting" }),
+    game("c", { genre: "Sports", title: "Cyberball" }),
   ];
-  const rows = play.homeRows(games, [session("pair", ["occupied", "open"]), session("solo", ["occupied"], "stopping")]);
-  assert.deepEqual(rows.map(row => row.id), ["live", "friends", "genre:Beat 'em up", "genre:Shooter"]);
-  assert.deepEqual(rows[0].sessions.map(s => s.game_id), ["pair"]);
-  // Live games first, then by player count, most first.
-  assert.deepEqual(rows[1].games.map(g => g.id), ["pair", "quad", "trio", "duo", "lonely"]);
-  assert.deepEqual(rows[2].games.map(g => g.id), ["pair", "quad", "trio"]);
-  assert.equal(rows.some(row => row.id === "genre:Puzzle"), false, "a one-game genre has no row");
-  assert.deepEqual(play.homeRows(games, []).map(row => row.id), ["friends", "genre:Beat 'em up", "genre:Shooter"]);
-  assert.deepEqual(play.homeRows([], []), []);
+  const sessions = [session("b", ["occupied"])];
+  const ids = list => list.map(g => g.id);
+  assert.deepEqual(ids(play.filterGames(games, sessions, "all")), ["a", "b", "c", "d"], "live games do not jump the A-Z order");
+  assert.deepEqual(ids(play.filterGames(games, sessions, "all", "nonsense")), ["a", "b", "c", "d"], "an unknown sort is A-Z");
+  assert.deepEqual(ids(play.filterGames(games, sessions, "fight", "az")), ["a", "b"]);
+  assert.deepEqual(ids(play.filterGames(games, sessions, "live", "az")), ["b"]);
+  assert.deepEqual(play.filterGames(games, [], "live", "az"), []);
+  games[3].recent_sessions = 5;
+  assert.deepEqual(ids(play.filterGames(games, sessions, "sports", "popular")), ["c", "d"]);
+  assert.equal(play.sortId("players"), "players");
+  assert.equal(play.sortId(null), "az");
+  assert.deepEqual(play.SORTS.map(sort => sort.id), ["az", "popular", "newest", "oldest", "players"]);
 });
 
-test("genre rows of equal size are ordered by name, and rows are capped", () => {
-  const games = [];
-  for (let index = 0; index < 25; index += 1) games.push(game(`r${index}`, { genre: "Racing", players: 2 }));
-  games.push(game("b1", { genre: "Beta" }), game("b2", { genre: "Beta" }), game("a1", { genre: "Alpha" }), game("a2", { genre: "Alpha" }));
-  const rows = play.homeRows(games, []);
-  assert.deepEqual(rows.map(row => row.id), ["friends", "genre:Racing", "genre:Alpha", "genre:Beta"]);
-  assert.equal(rows[0].games.length, play.ROW_LIMIT);
-  assert.equal(rows[1].games.length, play.ROW_LIMIT);
+test("A-Z reads the short title, ignores case and counts numbers as numbers", () => {
+  const games = [
+    game("z", { title: "street fighter II (World 910522)" }),
+    game("y", { title: "Street Fighter 10" }),
+    game("x", { title: "Zzz", sortTitle: "Alpha Mission" }),
+    game("w", { title: "Street Fighter 9" }),
+  ];
+  assert.deepEqual(play.sortGames(games, "az").map(g => g.id), ["x", "w", "y", "z"]);
+  assert.deepEqual(games.map(g => g.id), ["z", "y", "x", "w"], "sorting copies the list");
+  const cased = [game("p", { title: "Zeta" }), game("q", { title: "alpha" }), game("r", { title: "Mid" })];
+  assert.deepEqual(play.sortGames(cased, "az").map(g => g.id), ["q", "r", "p"], "lower case does not sort after Z");
 });
 
-test("details facts, card labels and the hand-off link", () => {
-  assert.equal(play.facts(game("a", { year: 1987, maker: "Sega", players: 1, genre: "Flight sim" })), "1987 · Sega · 1 player · Flight sim");
-  assert.equal(play.facts(game("a")), "");
-  assert.equal(play.playLink("tmnt"), "/client-v5?game=tmnt");
-  assert.equal(play.playLink("a b&c=d"), "/client-v5?game=a%20b%26c%3Dd");
-  assert.equal(play.cardLabel(game("a", { title: "Aliens", players: 2 }), []), "Aliens, 2 players");
-  assert.equal(play.cardLabel(game("a", { title: "Aliens", players: 2 }), [session("a", ["occupied", "open"])]), "Aliens, 2 players, live, 1 open seat");
-  assert.equal(play.cardLabel(game("a", { title: "Aliens" }), [session("a", ["occupied"])]), "Aliens, live");
+test("most played orders by recent sessions, then A-Z; games without a count read as unplayed", () => {
+  const games = [game("c", { title: "C" }), game("a", { title: "A" }), game("b", { title: "B" }), game("d", { title: "D" })];
+  games[0].recent_sessions = 3; games[2].recent_sessions = 7; games[3].recent_sessions = 3;
+  games[1].recent_sessions = "9";
+  assert.deepEqual(play.sortGames(games, "popular").map(g => g.id), ["b", "c", "d", "a"]);
+  assert.equal(play.recentPlays(games[1]), 0);
+  assert.equal(play.recentPlays({}), 0);
 });
 
-test("the page builds every element with DOM calls, never from HTML strings", () => {
+test("year sorts put games without a year last, A-Z, and say where they start", () => {
+  const games = [
+    game("u2", { title: "Undated B" }), game("old", { title: "Old", year: 1981 }),
+    game("u1", { title: "Undated A", year: "unknown" }), game("new", { title: "New", year: 1999 }),
+    game("mid", { title: "Mid", year: "1991" }), game("mid2", { title: "Also mid", year: 1991 }),
+  ];
+  const newest = play.sortGames(games, "newest");
+  assert.deepEqual(newest.map(g => g.id), ["new", "mid2", "mid", "old", "u1", "u2"]);
+  assert.deepEqual(play.sortGames(games, "oldest").map(g => g.id), ["old", "mid2", "mid", "new", "u1", "u2"]);
+  assert.equal(play.undatedFrom(newest, "newest"), 4);
+  assert.equal(play.undatedFrom(newest, "az"), -1, "only year sorts mark the break");
+  assert.equal(play.undatedFrom(play.sortGames([games[0], games[2]], "oldest"), "oldest"), -1, "no break when nothing has a year");
+  assert.equal(play.undatedFrom(play.sortGames([games[1]], "oldest"), "oldest"), -1, "no break when everything has one");
+});
+
+test("most players puts the biggest cabinets first, then A-Z", () => {
+  const games = [game("a", { title: "A", players: 2 }), game("b", { title: "B" }), game("c", { title: "C", maxPlayers: 4 }), game("d", { title: "D", players: 4 })];
+  assert.deepEqual(play.sortGames(games, "players").map(g => g.id), ["c", "d", "a", "b"]);
+});
+
+test("seeded placeholder art is recognised by its text, not only its path", () => {
+  assert.equal(play.mayBePlaceholder("media/dkong/marquee.svg"), true);
+  assert.equal(play.mayBePlaceholder("media/dkong/MARQUEE.SVG"), true);
+  assert.equal(play.mayBePlaceholder("media/dkong/marquee.jpg"), false);
+  assert.equal(play.mayBePlaceholder(null), false);
+  const seeded = '<svg><text>Donkey Kong (US set 1)</text><text fill="#93c5fd">4-Play placeholder MARQUEE</text></svg>';
+  assert.equal(play.isPlaceholderSvg(seeded), true);
+  assert.equal(play.isPlaceholderSvg('<svg><path d="M0 0h10"/></svg>'), false, "a real SVG marquee stays");
+  assert.equal(play.isPlaceholderSvg(undefined), false);
+});
+
+test("placeholder paths are taken out of a copy of the game, so fallbacks apply", () => {
+  const original = game("dkong", { logo: "media/dkong/logo.png" });
+  Object.assign(original.metadata, { marquee_path: "media/dkong/marquee.svg", screenshot_path: "media/dkong/screenshot.svg", artwork_path: "media/dkong/art.jpg" });
+  const clean = play.withoutArt(original, ["media/dkong/marquee.svg", "media/dkong/screenshot.svg"]);
+  assert.equal(clean.metadata.marquee_path, null);
+  assert.equal(clean.metadata.screenshot_path, null);
+  assert.equal(clean.metadata.logo_path, "media/dkong/logo.png");
+  assert.equal(clean.metadata.artwork_path, "media/dkong/art.jpg");
+  assert.equal(clean.id, "dkong");
+  assert.equal(original.metadata.marquee_path, "media/dkong/marquee.svg", "the catalog copy is untouched");
+  assert.deepEqual(play.withoutArt(original, []).metadata, original.metadata);
+});
+
+test("the fact sheet lists what is known, in order, and leaves out what is not", () => {
+  const known = game("tmnt", { title: "Teenage Mutant Ninja Turtles", year: 1989, maker: "Konami", genre: "Beat 'em up", players: 4 });
+  known.availability = [{ profile: { buttons_per_player: 2, width: 288, height: 224, refresh_hz: 59.17, rotation_degrees: 0 } }];
+  known.recent_sessions = 2;
+  assert.deepEqual(play.specRows(known), [
+    ["Released", "1989"], ["Maker", "Konami"], ["Genre", "Beat 'em up"], ["Players", "4"],
+    ["Controls", "Joystick + 2 buttons"], ["Screen", "Horizontal · 288×224 · 59.2\u00a0Hz"], ["Played", "2 times this month"],
+  ]);
+  const bare = game("x", { maker: "  " });
+  assert.deepEqual(play.specRows(bare), [["Played", "Not yet this month"]], "blank and missing facts are left out");
+});
+
+test("screen, controls and plays read naturally", () => {
+  const withProfile = profile => ({ availability: [{ profile }] });
+  assert.equal(play.screenText(withProfile({ width: 224, height: 256, refresh_hz: 60.606, rotation_degrees: 270 })), "Vertical · 224×256 · 60.6\u00a0Hz");
+  assert.equal(play.screenText(withProfile({ rotation_degrees: 90 })), "Vertical");
+  assert.equal(play.screenText(withProfile({ width: 0, height: 224 })), null);
+  assert.equal(play.screenText({}), null);
+  assert.equal(play.controlsText(withProfile({ buttons_per_player: 1 })), "Joystick + 1 button");
+  assert.equal(play.controlsText(withProfile({ buttons_per_player: 8 })), "Joystick + 8 buttons", "the sheet shows the real count, not the panel's six");
+  assert.equal(play.controlsText(withProfile({ buttons_per_player: 0 })), "Joystick");
+  assert.equal(play.controlsText({}), null);
+  assert.equal(play.playsText({ recent_sessions: 1 }), "1 time this month");
+});
+
+test("characters come from named player slots, in player order", () => {
+  const simpsons = game("simpsons");
+  simpsons.metadata.player_slots = [
+    { player_number: 2, character: "Marge" }, { player_number: 1, character: " Homer " },
+    { player_number: 3, character: null, label: "Player 3" }, { player_number: "4", character: "Lisa" },
+  ];
+  assert.deepEqual(play.characters(simpsons), [{ player: 1, name: "Homer" }, { player: 2, name: "Marge" }]);
+  assert.deepEqual(play.characters(game("x")), []);
+});
+
+test("the flyer is the artwork, unless it repeats the screenshot", () => {
+  const g = game("ffight");
+  g.metadata.artwork_path = "media/ffight/artwork.jpg"; g.metadata.screenshot_path = "media/ffight/screenshot.jpg";
+  assert.equal(play.flyerPath(g), "media/ffight/artwork.jpg");
+  g.metadata.artwork_path = "media/ffight/screenshot.jpg";
+  assert.equal(play.flyerPath(g), null);
+  assert.equal(play.flyerPath(game("none")), null);
+});
+
+test("a game is joinable while any live session has an open seat", () => {
+  assert.equal(play.joinable([session("a", ["occupied", "open"])]), true);
+  assert.equal(play.joinable([session("a", ["occupied", "reserved"])]), false);
+  assert.equal(play.joinable([]), false);
+  assert.equal(play.joinable(undefined), false);
+});
+
+test("Play hands off to V5 with the game id encoded", () => {
+  assert.equal(play.playLink("sf2"), "/client-v5?game=sf2");
+  assert.equal(play.playLink("a b&c"), "/client-v5?game=a%20b%26c");
+});
+
+test("a touch screen is told whether the on-screen controls are enough", () => {
+  assert.equal(play.touchText(game("a", { buttons: 6 })), "On-screen controls work");
+  assert.equal(play.touchText(game("a", { buttons: 0 })), "On-screen controls work");
+  assert.equal(play.touchText(game("a", { buttons: 7 })), "Needs a controller");
+  assert.equal(play.touchText(game("a")), null);
+  assert.equal(play.touchText(game("a", { buttons: -1 })), null);
+});
+
+test("seats of a live session read in player order, open or playing", () => {
+  const live = { player_slots: [{ player_number: 2, state: "open" }, { player_number: 1, state: "occupied" }, { state: "open" }] };
+  assert.deepEqual(play.seatList(live), ["P1 playing", "P2 open"]);
+  assert.deepEqual(play.seatList({}), []);
+  assert.deepEqual(play.seatList(null), []);
+});
+
+test("the page builds elements with DOM calls and never starts a game itself", () => {
   const source = read("play/app.js");
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  // No session or seat actions: the only API calls are the two reads.
+  assert.deepEqual([...source.matchAll(/getJson\("([^"]+)"\)/g)].map(match => match[1]).sort(), ["/api/v1/active-sessions", "/api/v1/games"]);
+  assert.doesNotMatch(source, /method:\s*"(POST|PUT|DELETE)"/);
+  assert.match(source, /clientGeneration !== "6"\) return;/);
+  // The mockups' demo sessions and other pages are gone.
+  assert.doesNotMatch(source, /demo|startFloor|startSpotlight|\/play\/lab|4play\.lab/);
 });
 
 test("the page loads the reviewed scripts in order and none of the earlier clients' layers", () => {
@@ -111,7 +253,36 @@ test("the page loads the reviewed scripts in order and none of the earlier clien
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(scripts, ["/client/carousel.js", "/client-v2/experience.js", "/play/app.js"]);
   assert.match(html, /<body data-client-version="2" data-client-generation="6">/);
-  assert.doesNotMatch(html, /\/client\/app\.js|client-v[345]\/experience\.js/);
+  assert.match(html, /<link rel="stylesheet" href="\/play\/styles\.css" \/>/);
+  assert.doesNotMatch(html, /\/client\/app\.js|client-v[345]\/experience\.js|\/play\/lab\//);
+  for (const id of ["notice", "info", "signs", "sort", "row", "wall-toggle", "hint", "card", "card-body", "search", "search-input",
+    "search-results", "search-count", "search-open", "flyer"]) {
+    assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
+  }
+  assert.match(html, /<select id="sort"[^>]*aria-label="Sort games"/);
+  assert.match(html, /id="wall-toggle"[^>]*aria-pressed="true">Row view</, "the wall is the main view");
+});
+
+test("a failed load offers Try again", () => {
+  const source = read("play/app.js");
+  const start = source.indexOf("function notice(");
+  assert.match(source.slice(start, source.indexOf("\n  }\n", start)), /textContent: "Try again", onclick: \(\) => root\.location\.reload\(\)/);
+});
+
+test("a failed load replaces the loading line with the notice", () => {
+  const source = read("play/app.js");
+  const start = source.indexOf("function failed(");
+  assert.match(source.slice(start, source.indexOf("\n  }\n", start)), /notice\(message\);\s*\$\("#loading"\)\?\.remove\(\);/);
+  assert.match(source, /catch \(error\) \{\s*failed\(/);
+  assert.match(source, /bootstrap\(\)\.then\(load\)\.catch\(error => failed\(/);
+});
+
+test("the stylesheet keeps only the arcade", () => {
+  const css = read("play/styles.css");
+  // A notice styled as flex must still disappear when hidden.
+  assert.match(css, /\.notice\[hidden\] \{ display: none; \}/);
+  assert.match(css, /\.cabinet\.joinable::after/);
+  assert.doesNotMatch(css, /\.lab-switch|\.floor\b|\.spotlight\b|\.entrance|\.ribbon|\.live-strip/);
 });
 
 // Runs V5's ?game= link handling with stub cards.
@@ -144,25 +315,4 @@ test("V5 ignores an unknown linked game and pages without a link", () => {
   assert.deepEqual(runLink("?game=missing", [["aliens"], ["missing"]]).clicked, []);
   assert.deepEqual(runLink("", [["aliens"]]).clicked, []);
   assert.deepEqual(runLink("?seat=lobby", [["aliens"]]).clicked, []);
-});
-
-test("card artwork waits for the visible card, never the hidden image", () => {
-  // A hidden image never intersects the viewport, so watching it would never load art.
-  const source = read("play/app.js");
-  assert.match(source, /observer\.observe\(near\)/);
-  assert.doesNotMatch(source, /observer\.observe\((image|picture|logo)\)/);
-  for (const name of ["gameCard", "sessionCard"]) {
-    const body = source.slice(source.indexOf(`function ${name}(`), source.indexOf("\n  }\n", source.indexOf(`function ${name}(`)));
-    const calls = body.split("\n").filter(line => line.includes("lazyImage("));
-    assert.ok(calls.length >= 1, name);
-    for (const call of calls) assert.match(call, /, card\);$/, call);
-  }
-});
-
-test("optional details parts are dropped, never shown as the text null", () => {
-  const source = read("play/app.js");
-  const start = source.indexOf("detailsBody.replaceChildren(");
-  assert.ok(start > 0);
-  assert.match(source.slice(start, start + 40), /replaceChildren\(\.\.\.\[/);
-  assert.match(source.slice(start, source.indexOf("lazyImage(picture, game, \"photo\")", start)), /\]\.filter\(Boolean\)\);/);
 });
