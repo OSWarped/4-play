@@ -272,6 +272,14 @@ Client V4 stays served as the fallback.
   spotlight panel (a band on top on upright phones). Seeded placeholder art,
   meaning SVGs that say "4-Play placeholder", is hidden in favour of the
   generated marquees.
+- Deployed on 2026-12-30 from the `play-lab-sort` branch (`7e9fa23`). It was
+  built in a box worktree, `~/src/4-play-lab`, into the shared target. The
+  previous binary was saved as
+  `~/4play-backups/control-plane-server-main-11ad4b9`. The service was
+  restarted at 15:02:58.
+- The panel then became a fact sheet: the arcade flyer (artwork image, full
+  size on tap), a spec list from the metadata and runtime profile, characters
+  from the player slots, and the control notes. The card repeats it for phones.
 - Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 

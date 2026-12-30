@@ -170,13 +170,66 @@
     for (const field of ART_FIELDS) if (drop.has(metadata[field])) metadata[field] = null;
     return { ...game, metadata };
   }
+  // ---- The fact sheet: everything the catalog knows about a game, in plain words ----
+  function plural(count, one, many = `${one}s`) {
+    return `${count} ${count === 1 ? one : many}`;
+  }
+  function text(value) {
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  }
+  function screenText(game) {
+    const { width, height, refresh_hz: hz, rotation_degrees: rotation } = profile(game);
+    const parts = [];
+    if (rotation === 90 || rotation === 270) parts.push("Vertical");
+    else if (rotation === 0 || rotation === 180) parts.push("Horizontal");
+    if (Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0) parts.push(`${width}×${height}`);
+    if (typeof hz === "number" && hz > 0) parts.push(`${Math.round(hz * 10) / 10}\u00a0Hz`);
+    return parts.length ? parts.join(" · ") : null;
+  }
+  function controlsText(game) {
+    const value = profile(game).buttons_per_player;
+    if (!Number.isInteger(value) || value < 0) return null;
+    return value ? `Joystick + ${plural(value, "button")}` : "Joystick";
+  }
+  function playsText(game) {
+    const plays = recentPlays(game);
+    return plays ? `${plural(plays, "time")} this month` : "Not yet this month";
+  }
+  // Label and value pairs for what is known; unknown facts are left out, not guessed.
+  function specRows(game) {
+    const metadata = game?.metadata || {};
+    const players = playerCount(game);
+    return [
+      ["Released", releaseYear(game) ? String(releaseYear(game)) : null],
+      ["Maker", text(metadata.manufacturer)],
+      ["Genre", text(metadata.genre)],
+      ["Players", players ? String(players) : null],
+      ["Controls", controlsText(game)],
+      ["Screen", screenText(game)],
+      ["Played", playsText(game)],
+    ].filter(([, value]) => value);
+  }
+  // Named characters from the player slots: "P1 Leonardo", in player order.
+  function characters(game) {
+    return (game?.metadata?.player_slots || [])
+      .filter(slot => text(slot?.character) && Number.isInteger(slot.player_number))
+      .sort((a, b) => a.player_number - b.player_number)
+      .map(slot => ({ player: slot.player_number, name: slot.character.trim() }));
+  }
+  // The flyer is the artwork image, unless it is only the screenshot again.
+  function flyerPath(game) {
+    const metadata = game?.metadata || {};
+    const path = text(metadata.artwork_path);
+    return path && path !== metadata.screenshot_path ? path : null;
+  }
   function playLink(id) {
     return `/client-v5?game=${encodeURIComponent(id)}`;
   }
 
   const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, aisleOf, aisles, shortTitle, playerCount, buttonCount, liveSessions,
     openSeats, takenSeats, liveText, facts, spotlightOrder, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
-    filterGames, demoSessions, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt };
+    filterGames, demoSessions, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText,
+    specRows, characters, flyerPath };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- Page --------------------------------------------------------------------------
@@ -230,7 +283,10 @@
       loading += 1;
       let url = null;
       cleanGame(job.game)
-        .then(game => new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, job.role))
+        .then(game => (job.role === "flyer"
+          ? new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(
+            { ...game, metadata: { artwork_path: flyerPath(game) } }, adapter.headers, value => { url = value; }, "photo")
+          : new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, job.role)))
         .catch(() => {})
         .finally(() => { loading -= 1; job.resolve(url); pump(); });
     }
@@ -290,8 +346,9 @@
       el("div", { className: "card-media" }, [photo, logo]),
       el("div", { className: "card-text" }, [
         heading,
-        facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
         live.length ? el("p", { className: "live-line", textContent: `● ${liveText(live)}` }) : null,
+        el("dl", { className: "specs card-specs" }, specRows(game).flatMap(([label, value]) => [el("dt", { textContent: label }), el("dd", { textContent: value })])),
+        characters(game).length ? el("p", { className: "muted card-cast", textContent: `Play as ${characters(game).map(({ player, name }) => `${name} (P${player})`).join(", ")}` }) : null,
         el("div", { className: "instructions" }, [
           el("h3", { textContent: "How to play" }),
           el("p", { textContent: how }),
@@ -300,6 +357,7 @@
         el("div", { className: "actions" }, [
           el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
           live.length ? el("a", { className: "ghost", href: playLink(game.id), textContent: "Watch" }) : null,
+          flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
           el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
         ]),
         el("p", { className: "muted small", textContent: "Mockup: Play opens the game in the arcade player (V5)." }),
@@ -338,7 +396,28 @@
 
   // ---- Input: touch, pointer, keyboard and gamepad -----------------------------------
 
-  function anyDialogOpen() { return card.open || search.open; }
+  // The flyer, full size: the original image, not the thumbnail the panel shows.
+  const flyer = $("#flyer");
+  let flyerUrl = null;
+  async function openFlyer(game) {
+    const path = flyerPath(game);
+    if (!flyer || !path) return;
+    const image = flyer.querySelector("img");
+    image.alt = `${shortTitle(game)} arcade flyer`;
+    image.removeAttribute("src");
+    flyer.querySelector(".flyer-title").textContent = `${shortTitle(game)} · arcade flyer`;
+    if (!flyer.open) flyer.showModal();
+    try {
+      const response = await adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers });
+      const blob = response.ok ? await response.blob() : null;
+      if (!blob?.type.startsWith("image/") || !flyer.open) return;
+      if (flyerUrl) root.URL.revokeObjectURL(flyerUrl);
+      flyerUrl = root.URL.createObjectURL(blob);
+      image.src = flyerUrl;
+    } catch { flyer.close(); }
+  }
+  flyer?.addEventListener("click", () => flyer.close());
+  function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open); }
   function noteInput() {
     state.lastInput = Date.now();
     document.body.classList.remove("attract");
@@ -375,7 +454,7 @@
         if (down && (!last || now - last.time > (last.repeat ? 140 : 380))) {
           padState.set(key, { time: now, repeat: Boolean(last) });
           noteInput();
-          if (name === "back") { if (search.open) search.close(); else if (card.open) card.close(); }
+          if (name === "back") { if (flyer?.open) flyer.close(); else if (search.open) search.close(); else if (card.open) card.close(); }
           else if (name === "search") { if (!anyDialogOpen()) openSearch(); }
           else if (name === "select" && card.open) card.querySelector(".coin")?.click();
           else if (!anyDialogOpen()) handlers[name]?.();
@@ -568,17 +647,42 @@
 
   // ---- The big game: logo, facts and Play, shared by the spotlight and arcade pages ----
 
-  function renderInfo(container, game, extra = []) {
+  // The arcade's panel: a flyer beside a spec list, the characters and the control notes.
+  function sheetParts(game) {
+    const path = flyerPath(game);
+    const image = path ? el("img", { className: "flyer-art", alt: "" }) : null;
+    const flyerButton = image ? el("button", {
+      type: "button", className: "flyer-thumb", hidden: true, "aria-label": `${shortTitle(game)} arcade flyer, full size`, onclick: () => openFlyer(game),
+    }, [image]) : null;
+    if (image) fill(image, game, "flyer", { urgent: true, missing: () => flyerButton.remove() });
+    image?.addEventListener("load", () => { flyerButton.hidden = false; });
+    const rows = specRows(game);
+    const cast = characters(game);
+    const notes = text(game.metadata?.control_notes);
+    return [
+      el("div", { className: `sheet${path ? " has-flyer" : ""}` }, [
+        flyerButton,
+        el("dl", { className: "specs" }, rows.flatMap(([label, value]) => [el("dt", { textContent: label }), el("dd", { textContent: value })])),
+      ]),
+      cast.length ? el("ul", { className: "cast", "aria-label": "Characters" }, cast.map(({ player, name }) =>
+        el("li", { className: `p${Math.min(player, 4)}` }, [el("span", { textContent: `P${player}` }), ` ${name}`]))) : null,
+      notes ? el("p", { className: "notes" }, [el("strong", { textContent: "Controls " }), notes]) : null,
+    ];
+  }
+  function renderInfo(container, game, extra = [], { sheet = false } = {}) {
     const live = liveFor(game.id);
     const joinable = live.some(session => openSeats(session) > 0);
     const logo = el("img", { className: "spot-logo", alt: shortTitle(game) });
     const title = el("h1", { className: "spot-title", textContent: shortTitle(game) });
     const description = game.metadata?.description?.trim();
+    const parts = sheet ? sheetParts(game) : [];
     container.replaceChildren(...[
       el("div", { className: "spot-brand" }, [logo, title]),
       facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
       live.length ? el("p", { className: "live-line", textContent: `● ${liveText(live)}` }) : null,
+      ...parts.slice(0, 2),
       description ? el("p", { className: "spot-description", textContent: description }) : null,
+      ...parts.slice(2),
       el("div", { className: "actions" }, [
         el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
         el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
@@ -754,7 +858,7 @@
       const node = cabinets()[index];
       node._load();
       node.scrollIntoView({ block: "nearest", inline: "center", behavior: behavior === "instant" || reducedMotion ? "auto" : "smooth" });
-      renderInfo(info, game);
+      renderInfo(info, game, [], { sheet: true });
       setBackdrop(game);
       for (const next of [list[index + 1], list[index - 1]]) if (next) art(next, "photo");
       const sortName = SORTS.find(option => option.id === sort)?.name;
@@ -804,7 +908,7 @@
         if (first || filter === "live") { setFilter(filter); return; }
         renderSigns();
         for (const node of cabinets()) plateMeta(node);
-        if (list[index]) renderInfo(info, list[index]);
+        if (list[index]) renderInfo(info, list[index], [], { sheet: true });
       },
     };
   }

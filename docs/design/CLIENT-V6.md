@@ -276,6 +276,25 @@ decides. The Alien vs. Predator, Altered Beast, Donkey Kong, Donkey Kong 3,
 Punisher, Simpsons, both Turtles and WrestleMania marquees are placeholders
 today.
 
+The panel is now a **fact sheet** built from whatever the catalog knows,
+leaving out what it does not:
+
+- the logo;
+- the arcade flyer (the `artwork_path` image, 66 of 72 games), tilted like a
+  pinned-up flyer, which opens full size;
+- beside the flyer, a spec list:
+  - Released, Maker, Genre and Players, from the metadata;
+  - Controls ("Joystick + 3 buttons") and Screen ("Vertical · 224×256 ·
+    60.6 Hz"), from the runtime profile;
+  - Played ("2 times this month"), from `recent_sessions`;
+- named characters from the player slots, as coloured P1–P4 chips (Simpsons
+  and both Turtles games today);
+- the description, the control notes, Play and How to play.
+
+The upright-phone band stays compact. There, the How to play card carries the
+same spec list, the characters and a View flyer button. Save-state support is
+in the profile but left out: players cannot use it from the page.
+
 Code: `control-plane/server/static/play/lab/`, tested by
 `tools/test-play-lab.cjs` and `play_lab_mockups_load_only_reviewed_scripts`.
 

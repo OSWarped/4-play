@@ -188,6 +188,50 @@ test("placeholder paths are taken out of a copy of the game, so fallbacks apply"
   assert.deepEqual(lab.withoutArt(original, []).metadata, original.metadata);
 });
 
+test("the fact sheet lists what is known, in order, and leaves out what is not", () => {
+  const known = game("tmnt", { title: "Teenage Mutant Ninja Turtles", year: 1989, maker: "Konami", genre: "Beat 'em up", players: 4 });
+  known.availability = [{ profile: { buttons_per_player: 2, width: 288, height: 224, refresh_hz: 59.17, rotation_degrees: 0 } }];
+  known.recent_sessions = 2;
+  assert.deepEqual(lab.specRows(known), [
+    ["Released", "1989"], ["Maker", "Konami"], ["Genre", "Beat 'em up"], ["Players", "4"],
+    ["Controls", "Joystick + 2 buttons"], ["Screen", "Horizontal · 288×224 · 59.2\u00a0Hz"], ["Played", "2 times this month"],
+  ]);
+  const bare = game("x", { maker: "  " });
+  assert.deepEqual(lab.specRows(bare), [["Played", "Not yet this month"]], "blank and missing facts are left out");
+});
+
+test("screen, controls and plays read naturally", () => {
+  const withProfile = profile => ({ availability: [{ profile }] });
+  assert.equal(lab.screenText(withProfile({ width: 224, height: 256, refresh_hz: 60.606, rotation_degrees: 270 })), "Vertical · 224×256 · 60.6\u00a0Hz");
+  assert.equal(lab.screenText(withProfile({ rotation_degrees: 90 })), "Vertical");
+  assert.equal(lab.screenText(withProfile({ width: 0, height: 224 })), null);
+  assert.equal(lab.screenText({}), null);
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 1 })), "Joystick + 1 button");
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 8 })), "Joystick + 8 buttons", "the sheet shows the real count, not the panel's six");
+  assert.equal(lab.controlsText(withProfile({ buttons_per_player: 0 })), "Joystick");
+  assert.equal(lab.controlsText({}), null);
+  assert.equal(lab.playsText({ recent_sessions: 1 }), "1 time this month");
+});
+
+test("characters come from named player slots, in player order", () => {
+  const simpsons = game("simpsons");
+  simpsons.metadata.player_slots = [
+    { player_number: 2, character: "Marge" }, { player_number: 1, character: " Homer " },
+    { player_number: 3, character: null, label: "Player 3" }, { player_number: "4", character: "Lisa" },
+  ];
+  assert.deepEqual(lab.characters(simpsons), [{ player: 1, name: "Homer" }, { player: 2, name: "Marge" }]);
+  assert.deepEqual(lab.characters(game("x")), []);
+});
+
+test("the flyer is the artwork, unless it repeats the screenshot", () => {
+  const g = game("ffight");
+  g.metadata.artwork_path = "media/ffight/artwork.jpg"; g.metadata.screenshot_path = "media/ffight/screenshot.jpg";
+  assert.equal(lab.flyerPath(g), "media/ffight/artwork.jpg");
+  g.metadata.artwork_path = "media/ffight/screenshot.jpg";
+  assert.equal(lab.flyerPath(g), null);
+  assert.equal(lab.flyerPath(game("none")), null);
+});
+
 test("Play hands off to V5 with the game id encoded", () => {
   assert.equal(lab.playLink("sf2"), "/client-v5?game=sf2");
   assert.equal(lab.playLink("a b&c"), "/client-v5?game=a%20b%26c");
@@ -222,7 +266,7 @@ test("both pages load the reviewed scripts in order and say which mockup they ar
   }
   assert.match(read("floor.html"), /id="track"/);
   assert.match(read("spotlight.html"), /id="strip"/);
-  for (const id of ["info", "signs", "row", "wall-toggle", "sort"]) assert.match(read("arcade.html"), new RegExp(`id="${id}"`), `arcade #${id}`);
+  for (const id of ["info", "signs", "row", "wall-toggle", "sort", "flyer"]) assert.match(read("arcade.html"), new RegExp(`id="${id}"`), `arcade #${id}`);
   assert.match(read("arcade.html"), /<select id="sort"[^>]*aria-label="Sort games"/);
   assert.match(read("arcade.html"), /id="wall-toggle"[^>]*aria-pressed="true">Row view</, "the wall is the main view");
 });

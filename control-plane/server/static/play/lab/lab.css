@@ -281,17 +281,46 @@ body.wall .row .cabinet[data-break]::before {
 /* The wall: every cabinet in the filter, several rows deep, beside a spotlight panel
    for the chosen game. Phones held upright put the panel on top as a short band. */
 body.wall .arcade {
-  --panel: clamp(230px, 24vw, 420px);
+  --panel: clamp(250px, 26vw, 470px);
   display: grid; grid-template-columns: var(--panel) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
   column-gap: clamp(1rem, 2.2vw, 2.4rem);
 }
 body.wall .arcade .info {
   grid-column: 1; grid-row: 1 / -1; align-self: center; margin: 0; max-width: none; padding-bottom: 1rem;
-  max-height: 100%; overflow: hidden;
+  max-height: 100%; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent;
 }
-body.wall .arcade .spot-logo { max-width: 100%; max-height: 32vh; }
+body.wall .arcade .spot-logo { max-width: 100%; max-height: 20vh; }
 body.wall .arcade .spot-title { font-size: clamp(1.6rem, 2.6vw, 2.6rem); }
-body.wall .arcade .spot-description { -webkit-line-clamp: 6; }
+body.wall .arcade .spot-description { -webkit-line-clamp: 5; font-size: .92rem; }
+
+/* The fact sheet: the flyer beside the specs, then the characters and control notes.
+   Only the wall's panel shows it; the row view and phones keep the one-line facts. */
+.sheet, .cast, .notes { display: none; }
+body.wall .arcade .info .facts { display: none; }
+body.wall .arcade .sheet { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-top: .9rem; align-items: start; }
+body.wall .arcade .sheet.has-flyer { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
+.flyer-thumb {
+  padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 6px; transform: rotate(-2deg);
+  box-shadow: 0 10px 28px rgb(0 0 0 / .65), 0 0 0 1px rgb(255 255 255 / .12); transition: transform .25s;
+}
+.flyer-thumb:hover, .flyer-thumb:focus-visible { transform: rotate(0) scale(1.03); }
+.flyer-art { width: 100%; max-height: 30vh; object-fit: cover; object-position: top; border-radius: 6px; }
+.specs { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .7rem; font-size: .9rem; }
+.specs dt { color: var(--muted); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; padding-top: .18rem; }
+.specs dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+body.wall .arcade .cast { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; margin: .8rem 0 0; padding: 0; }
+.cast li { padding: .2rem .6rem .2rem .25rem; border-radius: 999px; background: rgb(255 255 255 / .08); font-size: .82rem; font-weight: 600; }
+.cast li span { display: inline-block; padding: .05rem .4rem; border-radius: 999px; font-size: .7rem; color: #111; background: var(--p, #ccc); }
+.cast .p1 { --p: #ff5a5a; } .cast .p2 { --p: #5ab8ff; } .cast .p3 { --p: #ffd23f; } .cast .p4 { --p: #6bff8a; }
+body.wall .arcade .notes { display: block; margin: .7rem 0 0; font-size: .88rem; line-height: 1.4; color: #d8d2e4; }
+.notes strong { color: var(--coin); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; margin-right: .3rem; }
+/* The flyer, full size. */
+.flyer-view { padding: 0; border: 0; background: none; max-width: 96vw; max-height: 96dvh; cursor: zoom-out; text-align: center; }
+.flyer-view img { max-width: 96vw; max-height: calc(96dvh - 2rem); object-fit: contain; border-radius: 8px; box-shadow: 0 30px 80px rgb(0 0 0 / .8); margin: 0 auto; }
+.flyer-view img:not([src]) { width: min(60vw, 420px); aspect-ratio: 3 / 4; background: #15111f; }
+.flyer-view .flyer-title { margin: .5rem 0 0; }
+.card-specs { margin-top: .8rem; }
+.card-cast { margin: .6rem 0 0; font-size: .9rem; }
 body.wall .arcade #loading { grid-column: 2; grid-row: 2; }
 body.wall .filters { grid-column: 2; grid-row: 1; margin-top: .3rem; }
 body.wall .row {
@@ -312,6 +341,8 @@ body.wall .shade {
   body.wall .arcade .spot-title { font-size: 1.5rem; }
   body.wall .arcade .info .facts { margin-top: .35rem; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.wall .arcade .spot-description { display: none; }
+  body.wall .arcade .info .facts { display: block; }
+  body.wall .arcade .sheet, body.wall .arcade .cast, body.wall .arcade .notes { display: none; }
   body.wall .arcade .actions { margin-top: .5rem; }
   body.wall .arcade .coin, body.wall .arcade .ghost { min-height: 38px; padding: 0 1rem; }
   body.wall .row { --cab: calc((100vw - 3rem) / 3); }
@@ -383,6 +414,7 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
   body.wall .arcade .spot-logo { max-height: 22vh; }
   body.wall .arcade .spot-description { display: none; }
   body.wall .arcade .info { padding-bottom: .6rem; }
+  body.wall .arcade .sheet, body.wall .arcade .cast, body.wall .arcade .notes { display: none; }
   .hint { margin-bottom: .3rem; }
   .spot-logo { max-height: 26vh; }
   .spot-description { display: none; }
