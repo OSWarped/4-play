@@ -298,7 +298,18 @@ Client V4 stays served as the fallback.
   the arcade (see "Home rebuilt as the arcade" in `docs/design/CLIENT-V6.md`),
   and `/play/lab/` and its tests are gone. The edge already allows `/play` and
   its two assets, so deploying the control plane makes the arcade public.
-- Next: deploy it, then check `/play` through the public edge on a phone and
+- Deployed on 2026-12-30 from the branch at `b7973a6`. The previous binary
+  (built from `16c3931`, the same code as `603743b`) was saved as
+  `~/4play-backups/control-plane-server-main-603743b`. A release build, made in
+  a box worktree (`~/src/4-play-arcade`) into the shared target, passed a
+  loopback test-start on port 8091 against a copy of the database with
+  throwaway tokens. The service was restarted at 16:39:44 and runs sha256
+  `ed2612e1…`. On port 8080 and through the public edge, `/play` serves the
+  arcade and the new script, `/play/lab/*` returns 404 and `/client-v5` still
+  returns 200; the journal shows no errors. The branch merged as `a74f727`
+  (#74) with no code change after `b7973a6`, so the running binary matches
+  `main`; `~/src/4-play` is at `a74f727` and the build worktree was removed.
+- Next: check `/play` through the public edge on a phone over cellular and on
   a TV.
 
 ### Client V6 browse at `/play`

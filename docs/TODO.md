@@ -64,8 +64,10 @@ removed, moved, or checked off as decisions are made.
   `/play/lab/arcade`, combining them with a wall view.
 - [x] Rebuild the `/play` home as the arcade and remove the mockups
   (2026-12-30), after the owner tried it on a phone and a desktop.
-- [ ] Deploy the arcade home and check it through the public edge on a phone
-  and a TV.
+- [x] Deploy the arcade home (2026-12-30): live at `/play` through the public
+  edge.
+- [ ] Check the arcade home through the public edge on a phone over cellular
+  and on a TV.
 - [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
   Admin, so games stand in the right aisle.
 - [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV
