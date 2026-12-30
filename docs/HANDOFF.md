@@ -256,7 +256,13 @@ Client V4 stays served as the fallback.
 - The owner preferred the spotlight, liked the floor's genre aisles, and found
   the floor's space wasted. A third mockup, `/play/lab/arcade`, combines them:
   spotlight art on top, genre filters, a row of cabinets, and a wall view.
-  Next: the owner tries it, then the `/play` home is rebuilt to match and the
+- Deployed on 2026-12-30: the previous binary (built from `1a60c16`) was saved
+  as `~/4play-backups/control-plane-server-main-1a60c16`, a release build from
+  `11ad4b9` passed a loopback test-start on port 8091, and the service was
+  restarted at 11:11:41. `/play/lab/arcade` rendered from the live server on a
+  TV and on a phone held upright and sideways, in row and wall views; it
+  returns 404 through the public edge.
+- Next: the owner tries it, then the `/play` home is rebuilt to match and the
   mockups removed.
 
 ### Client V6 browse at `/play`
