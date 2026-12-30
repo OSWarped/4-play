@@ -96,6 +96,13 @@ DRAFT_ADMIN_BLOCK = b'''
     }
 '''
 
+# Client V6 browse (/play). Configs from before it lack exactly these lines.
+PLAY_BLOCK = b"""    location = /play { proxy_pass http://127.0.0.1:8080; }
+    location = /play/ { proxy_pass http://127.0.0.1:8080; }
+    location = /play/app.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/styles.css { proxy_pass http://127.0.0.1:8080; }
+"""
+
 LONG_LOGO = b"""    location = /client-v5/app-logo.png {
         proxy_read_timeout 5m;
         send_timeout 5m;
@@ -121,12 +128,12 @@ def replaced(config, old, new):
 
 def previous_candidates():
     """Earlier managed public configs, accepted only as upgrade sources."""
-    current = candidate()
-    before_admin = replaced(current, ADMIN_BLOCK, b"")
+    before_play = replaced(candidate(), PLAY_BLOCK, b"")
+    before_admin = replaced(before_play, ADMIN_BLOCK, b"")
     before_artwork = replaced(replaced(before_admin, LONG_LOGO, SHORT_LOGO), ARTWORK_ASSETS, b"")
-    admin_draft = replaced(current, ADMIN_BLOCK, DRAFT_ADMIN_BLOCK)
-    before_attract = replaced(current, ADMIN_BLOCK, PRE_ATTRACT_ADMIN_BLOCK)
-    return (before_admin, before_artwork, admin_draft, before_attract)
+    admin_draft = replaced(before_play, ADMIN_BLOCK, DRAFT_ADMIN_BLOCK)
+    before_attract = replaced(before_play, ADMIN_BLOCK, PRE_ATTRACT_ADMIN_BLOCK)
+    return (before_play, before_admin, before_artwork, admin_draft, before_attract)
 
 
 def preflight():
@@ -147,7 +154,7 @@ def preflight():
 def verify_public():
     wait_for_status(200)
     print("PASS: live protected client reached HTTP 200")
-    for path in ("/client-v4", "/client-v2/tester-access", "/client/app.js"):
+    for path in ("/client-v4", "/play", "/client-v2/tester-access", "/client/app.js"):
         edge.require(edge.request(443, path), 200)
         print(f"PASS: live asset {path} returned 200")
     for path in ("/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"):

@@ -121,6 +121,10 @@ host-only and `tools/check-local-wan-edge.py --run` passed in full. The template
 has since added `/api/v1/attract` to the Admin API allowlist, and `--apply`
 installed it on 2026-12-27 at 10:17:49 with the TURN services running: the gate
 passed, and `/api/v1/attract` then returned the remote gate's 401 through the
-edge. The phone browser check above is still outstanding. After running or rerunning activation, record
+edge. The template has since added the exact `/play` routes (Client V6
+browse); the site installed that day, sha256 `bf40e9f6...`, is an accepted
+upgrade source. Deploy a control plane that serves `/play` **before** rerunning
+`--apply`: the live post-check requires `/play` to return 200, and otherwise
+restores the previous site. The phone browser check above is still outstanding. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).

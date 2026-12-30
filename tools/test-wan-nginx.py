@@ -117,6 +117,15 @@ class NginxTests(unittest.TestCase):
         # The redirect target must itself be proxied, or the root would land on a 404.
         self.assertIn("location = /client-v5 { proxy_pass http://127.0.0.1:8080; }", config)
 
+    def test_v6_browse_is_proxied_by_exact_paths(self):
+        config = SOURCE.read_text(encoding="utf-8")
+        for path in ("/play", "/play/", "/play/app.js", "/play/styles.css"):
+            self.assertIn(f"location = {path} {{ proxy_pass http://127.0.0.1:8080; }}", config)
+        # Exact matches only: no prefix route may expose other /play paths.
+        self.assertNotRegex(config, r"location (\^~ |~ )?/play")
+        # The root still opens V5 until V6 can play.
+        self.assertIn("location = / { return 302 /client-v5; }", config)
+
     def test_live_isolated_tls_route_allowlist_and_edge_headers(self):
         nginx = shutil.which("nginx") or ("/usr/sbin/nginx" if Path("/usr/sbin/nginx").is_file() else None)
         openssl = shutil.which("openssl")
@@ -179,7 +188,7 @@ class NginxTests(unittest.TestCase):
                     except OSError:
                         if time.monotonic() >= deadline: self.fail("Isolated nginx failed to start")
                         time.sleep(.05)
-                for path in ["/client", "/client-v4/unknown", "/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"]:
+                for path in ["/client", "/client-v4/unknown", "/play/unknown", "/play/app.json", "/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"]:
                     with self.assertRaises(urllib.error.HTTPError) as error:
                         urllib.request.urlopen(f"https://127.0.0.1:{tls_port}{path}", context=context, timeout=3)
                     self.assertEqual(error.exception.code, 404)
@@ -218,7 +227,7 @@ class NginxTests(unittest.TestCase):
                         with self.assertRaises(urllib.error.HTTPError) as error:
                             urllib.request.urlopen(request, context=context, timeout=10)
                         self.assertEqual(error.exception.code, 413)
-                for path in ["/client-v4", "/client/app.js", "/client-v2/tester-access", "/client-v2/api/games"]:
+                for path in ["/client-v4", "/play", "/play/", "/play/app.js", "/play/styles.css", "/client/app.js", "/client-v2/tester-access", "/client-v2/api/games"]:
                     request = urllib.request.Request(f"https://127.0.0.1:{tls_port}{path}", headers={
                         "Authorization":"Bearer should-not-pass", "X-4Play-Edge-Key":"forged", "X-4Play-Client-IP":"8.8.8.8",
                         "Forwarded":"for=8.8.8.8", "X-Forwarded-For":"8.8.8.8", "X-4Play-Media-Profile":"wan"})

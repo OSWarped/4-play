@@ -330,6 +330,24 @@
     setInterval(loadSettings, 60000);
   }
 
+  // /client-v5?game=<id> opens that game's details once the library first loads,
+  // as if its card were tapped. /play hands Start, Join and Watch here until it
+  // has its own play screen. Only the first load is used; an unknown id is ignored.
+  const linkedGame = new URLSearchParams(location.search).get("game");
+  if (linkedGame && window.FourPlayV2) {
+    const coversBeforeLink = window.FourPlayV2.updateCovers;
+    let linkHandled = false;
+    window.FourPlayV2.updateCovers = (selection, cards) => {
+      const result = coversBeforeLink?.(selection, cards);
+      if (!linkHandled && cards.length) {
+        linkHandled = true;
+        const card = [...cards].find(candidate => candidate.dataset.gameId === linkedGame);
+        if (card) setTimeout(() => card.click(), 0);
+      }
+      return result;
+    };
+  }
+
   const originalClose = window.FourPlayV4?.closeForPlay;
   const originalRestore = window.FourPlayV4?.restoreBrowse;
   if (window.FourPlayV4) {
