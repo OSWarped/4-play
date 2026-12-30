@@ -91,6 +91,27 @@ test("demo sessions are marked, use multiplayer games, and leave one seat open i
   assert.deepEqual(lab.demoSessions([]), []);
 });
 
+test("arcade filters: Playing now first while anyone plays, then all games, then aisles with games", () => {
+  const games = [game("f1", { genre: "Fighting" }), game("f2", { genre: "Fighting" }), game("b1", { genre: "Beat 'em up" }), game("x")];
+  assert.deepEqual(lab.arcadeFilters(games, []).map(f => `${f.id}:${f.count}`), ["all:4", "fight:2", "brawl:1", "classics:1"]);
+  const live = lab.arcadeFilters(games, [session("b1", ["occupied"]), session("b1", ["occupied"]), session("gone", ["occupied"])]);
+  assert.deepEqual(live.slice(0, 2).map(f => `${f.id}:${f.count}`), ["live:1", "all:4"], "counts live games, not sessions, and only known games");
+  assert.equal(live[0].name, "Playing now");
+  assert.deepEqual(lab.arcadeFilters([], []).map(f => f.id), ["all"]);
+  assert.deepEqual(lab.arcadeFilters(games, [session("x", ["open"], "starting")])[0].id, "all", "a starting session is not live");
+});
+
+test("arcade lists keep the spotlight order inside each filter", () => {
+  const games = ["a", "b", "c", "d"].map(id => game(id, { genre: id < "c" ? "Fighting" : "Sports", logo: id === "d" ? "logos/d.png" : undefined }));
+  const sessions = [session("b", ["occupied"])];
+  const all = lab.filterGames(games, sessions, "all", "2026-12-30").map(g => g.id);
+  assert.deepEqual(all, lab.spotlightOrder(games, sessions, "2026-12-30").map(g => g.id));
+  assert.deepEqual(lab.filterGames(games, sessions, "fight", "2026-12-30").map(g => g.id), all.filter(id => id < "c"));
+  assert.deepEqual(lab.filterGames(games, sessions, "live", "2026-12-30").map(g => g.id), ["b"]);
+  assert.deepEqual(lab.filterGames(games, sessions, "sports", "2026-12-30").map(g => g.id)[0], "d", "logo first within a filter");
+  assert.deepEqual(lab.filterGames(games, [], "live", "2026-12-30"), []);
+});
+
 test("Play hands off to V5 with the game id encoded", () => {
   assert.equal(lab.playLink("sf2"), "/client-v5?game=sf2");
   assert.equal(lab.playLink("a b&c"), "/client-v5?game=a%20b%26c");
@@ -112,14 +133,19 @@ test("demo sessions appear only with ?demo=live and are labelled on screen", () 
 });
 
 test("both pages load the reviewed scripts in order and say which mockup they are", () => {
-  for (const [file, name] of [["floor.html", "floor"], ["spotlight.html", "spotlight"]]) {
+  for (const [file, name] of [["floor.html", "floor"], ["spotlight.html", "spotlight"], ["arcade.html", "arcade"]]) {
     const html = read(file);
     assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]), ["/client/carousel.js", "/client-v2/experience.js", "/play/lab/lab.js"]);
     assert.match(html, new RegExp(`<body data-client-version="2" data-lab="${name}">`));
     for (const id of ["notice", "card", "card-body", "search", "search-input", "search-results", "search-count", "search-open", "hint"]) {
       assert.match(html, new RegExp(`id="${id}"`), `${file} #${id}`);
     }
+    // Every mockup links to all three, marking itself as the current page.
+    const links = [...html.matchAll(/<a href="(\/play\/lab\/[a-z]+)"( aria-current="page")?>/g)].map(match => match[1] + (match[2] ? "*" : ""));
+    assert.deepEqual(links, ["floor", "spotlight", "arcade"].map(page => `/play/lab/${page}${page === name ? "*" : ""}`), file);
   }
   assert.match(read("floor.html"), /id="track"/);
   assert.match(read("spotlight.html"), /id="strip"/);
+  for (const id of ["info", "signs", "row", "wall-toggle"]) assert.match(read("arcade.html"), new RegExp(`id="${id}"`), `arcade #${id}`);
+  assert.match(read("arcade.html"), /id="wall-toggle"[^>]*aria-pressed="false"/);
 });

@@ -424,6 +424,7 @@ fn browser_router(
             // proxies only exact paths and does not list these, so they are LAN-only.
             .route("/play/lab/floor", get(lab_floor))
             .route("/play/lab/spotlight", get(lab_spotlight))
+            .route("/play/lab/arcade", get(lab_arcade))
             .route("/play/lab/lab.js", get(lab_script))
             .route("/play/lab/lab.css", get(lab_styles))
             .route("/client-v2/bootstrap", post(bootstrap))
@@ -688,6 +689,15 @@ async fn lab_spotlight() -> Response {
         (
             [("content-type", "text/html; charset=utf-8")],
             include_str!("../static/play/lab/spotlight.html"),
+        )
+            .into_response(),
+    )
+}
+async fn lab_arcade() -> Response {
+    protected_response(
+        (
+            [("content-type", "text/html; charset=utf-8")],
+            include_str!("../static/play/lab/arcade.html"),
         )
             .into_response(),
     )
@@ -2036,6 +2046,7 @@ mod tests {
         for (path, lab) in [
             ("/play/lab/floor", "floor"),
             ("/play/lab/spotlight", "spotlight"),
+            ("/play/lab/arcade", "arcade"),
         ] {
             let response = app
                 .clone()

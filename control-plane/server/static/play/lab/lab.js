@@ -1,6 +1,7 @@
 /* Client V6 lab: two clickable mockups of the arcade home, for the owner to compare.
    /play/lab/floor      the arcade floor is home: aisles of cabinets, walked one at a time
    /play/lab/spotlight  one big cabinet is home, with the floor one tap away
+   /play/lab/arcade     the spotlight with genre filters, a row of cabinets and a wall view
    Both use the V2 adapter for sign-in and API paths, like /play. Nothing here starts
    a game: Play and Join hand off to /client-v5?game=<id>. Add ?demo=live to show two
    pretend live sessions, so the "people first" parts can be seen on a quiet night. */
@@ -94,22 +95,40 @@
       })),
     }));
   }
+  // The arcade page's filters: "Playing now" first while anyone plays, then all games,
+  // then the aisles that have games.
+  function arcadeFilters(games, sessions) {
+    const live = new Set(liveSessions(sessions).map(session => session.game_id));
+    const playing = (games || []).filter(game => live.has(game.id)).length;
+    return [...(playing ? [{ id: "live", name: "Playing now", count: playing }] : []),
+      { id: "all", name: "All games", count: (games || []).length },
+      ...aisles(games).map(aisle => ({ id: aisle.id, name: aisle.name, count: aisle.games.length }))];
+  }
+  function filterGames(games, sessions, filter, day) {
+    const ordered = spotlightOrder(games, sessions, day);
+    if (filter === "live") {
+      const live = new Set(liveSessions(sessions).map(session => session.game_id));
+      return ordered.filter(game => live.has(game.id));
+    }
+    return filter === "all" ? ordered : ordered.filter(game => aisleOf(game) === filter);
+  }
   function playLink(id) {
     return `/client-v5?game=${encodeURIComponent(id)}`;
   }
 
   const api = { AISLES, IDLE_MS, ATTRACT_STEP_MS, aisleOf, aisles, shortTitle, playerCount, buttonCount, liveSessions,
-    openSeats, takenSeats, liveText, facts, spotlightOrder, demoSessions, playLink };
+    openSeats, takenSeats, liveText, facts, spotlightOrder, arcadeFilters, filterGames, demoSessions, playLink };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- Page --------------------------------------------------------------------------
 
   const lab = root.document?.body?.dataset.lab;
-  if (lab !== "floor" && lab !== "spotlight") return;
+  if (lab !== "floor" && lab !== "spotlight" && lab !== "arcade") return;
   const document = root.document, adapter = root.FourPlayV2;
   const reducedMotion = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const demo = new URLSearchParams(root.location.search).get("demo") === "live";
   const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0 };
+  const today = new Date().toISOString().slice(0, 10);
   const $ = selector => document.querySelector(selector);
 
   function el(tag, properties = {}, children = []) {
@@ -250,7 +269,8 @@
   let handlers = {};
   root.addEventListener("keydown", event => {
     if (search.open) return;
-    const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "select", " ": "select" }[event.key];
+    const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Enter: "select", " ": "select",
+      "[": "prevFilter", "]": "nextFilter", w: "toggle", W: "toggle" }[event.key];
     if (event.key === "/" && !anyDialogOpen()) { event.preventDefault(); openSearch(); return; }
     if (!name || card.open || event.target.closest?.("input, select, textarea")) return;
     if (name === "select" && event.target.closest?.("a, button:not(.cabinet):not(.thumb)")) return;
@@ -266,6 +286,7 @@
         up: pad.buttons[12]?.pressed || pad.axes[1] < -0.6, down: pad.buttons[13]?.pressed || pad.axes[1] > 0.6,
         left: pad.buttons[14]?.pressed || pad.axes[0] < -0.6, right: pad.buttons[15]?.pressed || pad.axes[0] > 0.6,
         select: pad.buttons[0]?.pressed, back: pad.buttons[1]?.pressed, search: pad.buttons[3]?.pressed,
+        toggle: pad.buttons[2]?.pressed, prevFilter: pad.buttons[4]?.pressed, nextFilter: pad.buttons[5]?.pressed,
       };
       for (const [name, down] of Object.entries(pressed)) {
         const key = `${pad.index}:${name}`, last = padState.get(key);
@@ -465,6 +486,32 @@
     };
   }
 
+  // ---- The big game: logo, facts and Play, shared by the spotlight and arcade pages ----
+
+  function renderInfo(container, game, extra = []) {
+    const live = liveFor(game.id);
+    const joinable = live.some(session => openSeats(session) > 0);
+    const logo = el("img", { className: "spot-logo", alt: shortTitle(game) });
+    const title = el("h1", { className: "spot-title", textContent: shortTitle(game) });
+    const description = game.metadata?.description?.trim();
+    container.replaceChildren(...[
+      el("div", { className: "spot-brand" }, [logo, title]),
+      facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
+      live.length ? el("p", { className: "live-line", textContent: `● ${liveText(live)}` }) : null,
+      description ? el("p", { className: "spot-description", textContent: description }) : null,
+      el("div", { className: "actions" }, [
+        el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
+        el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
+        ...extra,
+      ]),
+    ].filter(Boolean));
+    logo.addEventListener("load", () => title.classList.add("visually-hidden"));
+    fill(logo, game, "logo", { urgent: true, missing: () => logo.remove() });
+    container.classList.remove("enter");
+    void container.offsetWidth;
+    container.classList.add("enter");
+  }
+
   // ---- Spotlight-as-home --------------------------------------------------------------
 
   function startSpotlight() {
@@ -497,27 +544,7 @@
       index = (position + order.length) % order.length;
       const game = order[index];
       state.current = game;
-      const live = liveFor(game.id);
-      const joinable = live.some(session => openSeats(session) > 0);
-      const logo = el("img", { className: "spot-logo", alt: shortTitle(game) });
-      const title = el("h1", { className: "spot-title", textContent: shortTitle(game) });
-      const description = game.metadata?.description?.trim();
-      $("#info").replaceChildren(...[
-        el("div", { className: "spot-brand" }, [logo, title]),
-        facts(game) ? el("p", { className: "facts", textContent: facts(game) }) : null,
-        live.length ? el("p", { className: "live-line", textContent: `● ${liveText(live)}` }) : null,
-        description ? el("p", { className: "spot-description", textContent: description }) : null,
-        el("div", { className: "actions" }, [
-          el("a", { className: "coin", href: playLink(game.id), textContent: joinable ? "Join game" : "Play" }),
-          el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
-          el("a", { className: "ghost", href: "/play/lab/floor", textContent: "Explore the floor" }),
-        ]),
-      ].filter(Boolean));
-      logo.addEventListener("load", () => title.classList.add("visually-hidden"));
-      fill(logo, game, "logo", { urgent: true, missing: () => logo.remove() });
-      $("#info").classList.remove("enter");
-      void $("#info").offsetWidth;
-      $("#info").classList.add("enter");
+      renderInfo($("#info"), game, [el("a", { className: "ghost", href: "/play/lab/floor", textContent: "Explore the floor" })]);
       setBackdrop(game);
       [...strip.children].forEach((thumb, position) => {
         thumb.classList.toggle("current", position === index);
@@ -553,12 +580,122 @@
       render(first) {
         renderRibbon();
         if (first) {
-          order = spotlightOrder(state.games, state.sessions, new Date().toISOString().slice(0, 10));
+          order = spotlightOrder(state.games, state.sessions, today);
           renderStrip();
           show(0, "instant");
         } else {
           [...strip.children].forEach((thumb, position) => thumb.classList.toggle("live", liveFor(order[position].id).length > 0));
         }
+      },
+    };
+  }
+
+  // ---- Arcade: the spotlight, genre filters, a row of cabinets and a wall view --------
+
+  function startArcade() {
+    const signs = $("#signs"), row = $("#row"), info = $("#info"), toggle = $("#wall-toggle");
+    let filter = "all", list = [], index = 0, wall = false;
+    const watcher = root.IntersectionObserver
+      ? new root.IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) { watcher.unobserve(entry.target); entry.target._load(); }
+      }, { rootMargin: "240px" })
+      : null;
+    const cabinets = () => [...row.children];
+
+    function renderSigns() {
+      const options = arcadeFilters(state.games, state.sessions);
+      signs.replaceChildren(...options.map(option => el("button", {
+        type: "button", className: `sign${option.id === "live" ? " live" : ""}`, role: "tab",
+        "aria-selected": String(option.id === filter), onclick: () => setFilter(option.id),
+      }, [option.name, el("small", { textContent: ` ${option.count}` })])));
+      signs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    function setFilter(id) {
+      const current = list[index];
+      const options = arcadeFilters(state.games, state.sessions);
+      filter = options.some(option => option.id === id) ? id : "all";
+      renderSigns();
+      list = filterGames(state.games, state.sessions, filter, today);
+      watcher?.disconnect();
+      row.replaceChildren(...list.map((game, position) => {
+        const node = cabinet(game, position);
+        if (watcher) watcher.observe(node); else node._load();
+        return node;
+      }));
+      row.setAttribute("aria-label", options.find(option => option.id === filter)?.name || "Games");
+      const kept = current ? list.findIndex(game => game.id === current.id) : -1;
+      select(kept >= 0 ? kept : 0, "instant");
+    }
+    function stepFilter(direction) {
+      const options = arcadeFilters(state.games, state.sessions);
+      const at = options.findIndex(option => option.id === filter);
+      setFilter(options[(at + direction + options.length) % options.length].id);
+    }
+    function select(position, behavior) {
+      if (!list.length) return;
+      index = (position + list.length) % list.length;
+      const game = list[index];
+      state.current = game;
+      cabinets().forEach((node, at) => {
+        node.classList.toggle("focus", at === index);
+        node.tabIndex = at === index ? 0 : -1;
+        node.setAttribute("aria-current", at === index ? "true" : "false");
+      });
+      const node = cabinets()[index];
+      node._load();
+      node.scrollIntoView({ block: "nearest", inline: "center", behavior: behavior === "instant" || reducedMotion ? "auto" : "smooth" });
+      renderInfo(info, game);
+      setBackdrop(game);
+      for (const next of [list[index + 1], list[index - 1]]) if (next) art(next, "photo");
+      $("#hint").textContent = `${index + 1} of ${list.length}${wall ? " · tap the highlighted cabinet for details" : ""}`;
+    }
+    // Columns in the wall, for moving up and down.
+    function columns() {
+      const items = cabinets();
+      const top = items[0]?.offsetTop;
+      const count = items.findIndex(item => item.offsetTop !== top);
+      return count > 0 ? count : Math.max(items.length, 1);
+    }
+    function setWall(on) {
+      wall = on;
+      document.body.classList.toggle("wall", on);
+      toggle.setAttribute("aria-pressed", String(on));
+      toggle.textContent = on ? "Row view" : "Wall view";
+      root.requestAnimationFrame(() => select(index, "instant"));
+    }
+    toggle.addEventListener("click", () => setWall(!wall));
+    row.addEventListener("click", event => {
+      const node = event.target.closest(".cabinet");
+      if (!node) return;
+      const at = cabinets().indexOf(node);
+      if (at === index) openCard(list[at]); else select(at);
+    });
+
+    handlers = {
+      left: () => select(index - 1), right: () => select(index + 1),
+      up: () => (wall ? select(Math.max(0, index - columns())) : stepFilter(-1)),
+      down: () => (wall ? select(Math.min(list.length - 1, index + columns())) : stepFilter(1)),
+      prevFilter: () => stepFilter(-1), nextFilter: () => stepFilter(1),
+      toggle: () => setWall(!wall),
+      select: () => { if (list[index]) openCard(list[index]); },
+      attract: () => select(index + 1),
+    };
+    goTo = game => {
+      if (!list.some(candidate => candidate.id === game.id)) setFilter("all");
+      select(list.findIndex(candidate => candidate.id === game.id));
+    };
+
+    return {
+      render(first) {
+        if (first || filter === "live") { setFilter(filter); return; }
+        renderSigns();
+        for (const node of cabinets()) {
+          const live = liveFor(node.dataset.id);
+          node.classList.toggle("live", live.length > 0);
+          node.querySelector(".plate-meta").textContent = live.length ? `● ${liveText(live)}`
+            : [playerCount(node._game) ? `${playerCount(node._game)}P` : null, node._game.metadata?.release_year].filter(Boolean).join(" · ");
+        }
+        if (list[index]) renderInfo(info, list[index]);
       },
     };
   }
@@ -581,7 +718,7 @@
   }
 
   if (!adapter || !Carousel) { notice("This page could not start. Reload to try again."); return; }
-  const page = lab === "floor" ? startFloor() : startSpotlight();
+  const page = lab === "floor" ? startFloor() : lab === "spotlight" ? startSpotlight() : startArcade();
   let signature = "", started = false;
   async function load() {
     const first = !started;
