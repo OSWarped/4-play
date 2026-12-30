@@ -253,9 +253,16 @@ Client V4 stays served as the fallback.
   `/play` routes; the live site (`bf40e9f6...`) is an accepted upgrade source.
   `tools/check-local-wan-edge.py` checks they load and that `/play/unknown` is
   a 404.
-- Not yet live. Deploy the control plane first, then rerun
-  `sudo python3 deploy/nginx/activate-protected-edge.py --apply`; its
-  post-check requires `/play` to return 200.
+- The control plane serving `/play` was deployed on 2026-12-29: the previous
+  binary (built from `05e8cf3`) was saved as
+  `~/4play-backups/control-plane-server-main-05e8cf3`, a release build from
+  `e82996e` passed a loopback test-start on port 8091, and the service was
+  restarted at 18:44:50. `/play` returns 200 on port 8080.
+- The edge routes are not live yet. The first `--apply` that day rolled back:
+  its readiness wait polled `/client-v4`, which both configurations serve, so
+  an old nginx worker answered the `/play` check with 404. The wait now polls
+  `/play`. Pull that fix, then rerun
+  `sudo python3 deploy/nginx/activate-protected-edge.py --apply`.
 
 ### Configurable attract mode (#17, #37 to #47)
 
