@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const Input = require("../control-plane/server/static/play/input.js");
 const Touch = Input.TouchControls;
 
-function setup(touch = true, count = 2, layout = "fixed") {
+function setup(touch = true, count = 2, layout = "fixed", media = null) {
   const messages = [], listeners = new Map(), windowListeners = new Map(), focusListeners = new Map();
   let hit = null, buttons = [], tick;
   const doc = { hidden: false, hasFocus: () => true, activeElement: null,
@@ -33,6 +33,7 @@ function setup(touch = true, count = 2, layout = "fixed") {
     addEventListener: (name, fn) => focusListeners.set(name, fn), removeEventListener: (name) => focusListeners.delete(name) };
   doc.activeElement = panel;
   const env = { document: doc, navigator: { maxTouchPoints: touch ? 5 : 0 },
+    ...(media ? { matchMedia: (query) => ({ matches: Boolean(media[query]) }) } : {}),
     addEventListener: (name, fn) => windowListeners.set(name, fn), removeEventListener: (name) => windowListeners.delete(name),
     setInterval: (fn) => { tick = fn; return 1; }, clearInterval() {} };
   const channel = { readyState: "open", bufferedAmount: 0, send: (text) => messages.push(JSON.parse(text)) };
@@ -57,6 +58,48 @@ test("capability detection and exact game action counts including six-button lay
   }
   for (const invalid of [undefined, null, "", "oops", -1, 7, 1.5]) assert.equal(Touch.buttonCount(invalid), null);
   assert.match(Touch.markup(null), /count unavailable/);
+});
+
+test("the controls show at once only where touch is the main input", () => {
+  // A phone or tablet: the primary pointer is coarse.
+  assert.equal(Touch.primary({ navigator: { maxTouchPoints: 5 }, matchMedia: q => ({ matches: q === "(pointer: coarse)" }) }), true);
+  // A desktop that reports touch points but is driven by a mouse.
+  assert.equal(Touch.primary({ navigator: { maxTouchPoints: 10 }, matchMedia: () => ({ matches: false }) }), false);
+  assert.equal(Touch.primary({ navigator: { maxTouchPoints: 5 } }), true, "no matchMedia: touch points decide");
+  const phone = setup(true, 2, "fixed", { "(pointer: coarse)": true, "(any-pointer: coarse)": true });
+  assert.equal(phone.panel.hidden, false);
+  assert.equal(phone.input.touch.running, true);
+  phone.input.stop();
+});
+
+test("a touch-capable computer hides the controls until a finger touches the game", () => {
+  const s = setup(true, 2, "fixed", { "(pointer: coarse)": false, "(any-pointer: coarse)": false });
+  assert.equal(s.panel.hidden, true);
+  assert.equal(s.input.touch.running, false);
+  const first = s.focusListeners.get("pointerdown");
+  assert.equal(typeof first, "function", "waits for the first touch on the game");
+  first({ pointerType: "mouse" });
+  first({ pointerType: "pen" });
+  assert.equal(s.panel.hidden, true, "a mouse or pen never shows them");
+  first({ pointerType: "touch" });
+  assert.equal(s.panel.hidden, false);
+  assert.equal(s.input.touch.running, true);
+  assert.equal(s.focusListeners.has("pointerdown"), false, "stops waiting once shown");
+  s.input.stop();
+  assert.equal(s.panel.hidden, true);
+  // Leaving before any touch removes the wait too.
+  const left = setup(true, 2, "fixed", { "(pointer: coarse)": false });
+  assert.equal(left.focusListeners.has("pointerdown"), true);
+  left.input.stop();
+  assert.equal(left.focusListeners.has("pointerdown"), false);
+  assert.equal(left.panel.hidden, true);
+});
+
+test("a desktop without touch never shows or waits for the controls", () => {
+  const s = setup(false, 2, "fixed", { "(pointer: coarse)": false, "(any-pointer: coarse)": false });
+  assert.equal(s.panel.hidden, true);
+  assert.equal(s.focusListeners.has("pointerdown"), false);
+  s.input.stop();
 });
 
 test("held diagonal plus two attacks survives heartbeat and releases independently", () => {

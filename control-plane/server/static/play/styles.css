@@ -347,15 +347,24 @@ body.wall .shade {
 /* ---- Step up: the instruction card ---- */
 dialog { color: var(--ink); }
 dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
+/* The card always fits the screen: it is never taller than the window, the photo fills
+   its column without setting the height, and only the text scrolls, with the buttons
+   pinned below it. */
 .card {
-  width: min(940px, 94vw); max-height: 92vh; padding: 0; border: 0; border-radius: 22px; overflow: auto;
+  width: min(940px, 94vw); max-height: 92dvh; padding: 0; border: 0; border-radius: 22px; overflow: hidden;
   background: #120f1c; box-shadow: 0 30px 80px rgb(0 0 0 / .7);
 }
-.card-body { display: grid; grid-template-columns: 1.15fr 1fr; }
-.card-media { position: relative; background: #000; min-height: 100%; }
-.card-photo { width: 100%; height: 100%; object-fit: cover; aspect-ratio: 4 / 3; animation: pan 18s ease-in-out infinite alternate; }
+.card[open] { display: flex; flex-direction: column; }
+.card-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: minmax(0, 1fr); }
+.card-media { position: relative; min-height: min(380px, 52dvh); background: #000; overflow: hidden; }
+.card-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: pan 18s ease-in-out infinite alternate; }
 .card-logo { position: absolute; left: 6%; bottom: 6%; max-width: 70%; max-height: 32%; object-fit: contain; filter: drop-shadow(0 4px 12px rgb(0 0 0 / .85)); }
-.card-text { padding: 1.4rem 1.5rem 1.2rem; }
+.card-text { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.4rem 1.5rem 0; }
+.card-footer {
+  position: sticky; bottom: 0; margin-top: auto; padding: .2rem 0 1rem;
+  background: linear-gradient(180deg, rgb(18 15 28 / 0), #120f1c 1rem);
+}
+.card-footer .small { margin: .6rem 0 0; }
 .card-text h2 { margin: 0 0 .3rem; font-size: 1.7rem; }
 .card-text .facts { margin: 0; color: var(--muted); font-weight: 600; }
 .instructions { /* like the printed card on a real cabinet */
@@ -365,9 +374,21 @@ dialog::backdrop { background: rgb(4 3 8 / .72); backdrop-filter: blur(4px); }
 .instructions h3 { margin: 0 0 .35rem; font-size: .78rem; letter-spacing: .16em; text-transform: uppercase; color: #8a3b12; }
 .instructions p { margin: .3rem 0 0; line-height: 1.45; }
 .instructions .muted { color: #6b5b45; }
+/* A phone upright: the whole screen, the photo as a band across the top. */
 @media (max-width: 760px) {
   .card { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; margin: 0; }
-  .card-body { grid-template-columns: 1fr; }
+  .card-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .card-media { min-height: 0; height: min(30dvh, 56vw); }
+  .card-text { padding: 1rem 1.1rem 0; }
+}
+/* A phone sideways: the whole screen, photo beside the text, tighter type. */
+@media (max-height: 520px) and (min-width: 761px), (max-height: 520px) and (orientation: landscape) {
+  .card { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; margin: 0; }
+  .card-body { grid-template-columns: .8fr 1fr; grid-template-rows: minmax(0, 1fr); }
+  .card-media { min-height: 0; height: auto; }
+  .card-text { padding: .8rem 1rem 0; }
+  .card-text h2 { font-size: 1.3rem; }
+  .card-footer { padding-bottom: max(.6rem, env(safe-area-inset-bottom)); }
 }
 
 /* ---- Search ---- */
@@ -400,8 +421,8 @@ html.focus-mode { font-size: clamp(16px, calc(.55vw + 9.5px), 26px); }
   background: rgb(255 255 255 / .12); color: var(--ink); text-align: center; font-weight: 800;
 }
 .focus-mode .card { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-.focus-mode .card-body { min-height: 100%; }
-.focus-mode .card-text { padding: 2rem 2.4rem; }
+.focus-mode .card-text { padding: 2rem 2.4rem 0; }
+.focus-mode .card-footer { padding-bottom: 2rem; }
 .focus-mode .search { width: min(900px, 94vw); }
 .focus-mode .picker { display: grid; grid-template-columns: repeat(12, 1fr); gap: .35rem; margin: .8rem 0 .4rem; }
 .picker .key {

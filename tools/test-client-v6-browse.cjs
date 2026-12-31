@@ -493,3 +493,21 @@ test("the stylesheet keeps only the arcade", () => {
   assert.match(css, /\.cabinet\.joinable::after/);
   assert.doesNotMatch(css, /\.lab-switch|\.floor\b|\.spotlight\b|\.entrance|\.ribbon|\.live-strip/);
 });
+
+test("the details card fits the screen and keeps its buttons in view", () => {
+  const css = read("play/styles.css"), source = read("play/app.js");
+  // Never taller than the window, never scrolling as a whole.
+  assert.match(css, /\.card \{\n  width: min\(940px, 94vw\); max-height: 92dvh; [^\n]*overflow: hidden;/);
+  assert.match(css, /\.card\[open\] \{ display: flex; flex-direction: column; \}/);
+  assert.match(css, /\.card-body \{ flex: 1 1 auto; min-height: 0; [^}]*grid-template-rows: minmax\(0, 1fr\); \}/);
+  // The photo fills its column instead of setting the card's height.
+  assert.match(css, /\.card-photo \{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;/);
+  assert.doesNotMatch(css, /\.card-photo \{[^}]*aspect-ratio/);
+  // Only the text scrolls, with the buttons pinned below it.
+  assert.match(css, /\.card-text \{ display: flex; flex-direction: column; min-height: 0; overflow-y: auto;/);
+  assert.match(css, /\.card-footer \{\n  position: sticky; bottom: 0; margin-top: auto;/);
+  assert.match(source, /el\("div", \{ className: "card-footer" \}, \[\n\s+el\("div", \{ className: "actions" \}/);
+  // Phones get the whole screen in both orientations.
+  assert.match(css, /@media \(max-width: 760px\) \{\n  \.card \{ width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh;/);
+  assert.match(css, /@media \(max-height: 520px\)[^{]*\{\n  \.card \{ width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh;/);
+});

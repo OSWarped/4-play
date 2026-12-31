@@ -154,6 +154,14 @@
       return Boolean(env.navigator.maxTouchPoints > 0 || env.matchMedia?.("(any-pointer: coarse)").matches);
     }
 
+    // Touch is the main input (a phone or tablet): show the controls at once. A
+    // computer that only can take touch (a touch-screen laptop, or a desktop that
+    // reports touch points) keeps them hidden until a finger touches the game.
+    static primary(env) {
+      const query = env.matchMedia?.("(pointer: coarse)");
+      return query ? query.matches : env.navigator.maxTouchPoints > 0;
+    }
+
     static buttonCount(value) {
       if (value === null || value === undefined || value === "") return null;
       const count = Number(value);
@@ -196,10 +204,29 @@
         if (this.running && event.cancelable !== false) event.preventDefault();
       };
       this.guardEvents = ["dblclick", "selectstart", "dragstart", "contextmenu", "touchmove", "gesturestart", "gesturechange"];
+      this.waiting = false;
+      this.firstTouch = (event) => {
+        if (event.pointerType !== "touch") return;
+        this.stopWaiting();
+        this.show();
+      };
     }
 
     start() {
-      if (this.running || !TouchControls.supported(this.input.env)) return;
+      if (this.running || this.waiting || !TouchControls.supported(this.input.env)) return;
+      if (TouchControls.primary(this.input.env)) { this.show(); return; }
+      this.waiting = true;
+      this.input.surface.addEventListener("pointerdown", this.firstTouch);
+    }
+
+    stopWaiting() {
+      if (!this.waiting) return;
+      this.waiting = false;
+      this.input.surface.removeEventListener("pointerdown", this.firstTouch);
+    }
+
+    show() {
+      if (this.running) return;
       this.running = true;
       this.panel.innerHTML = TouchControls.markup(this.count, this.floating);
       this.panel.hidden = false;
@@ -296,6 +323,7 @@
     }
 
     stop() {
+      this.stopWaiting();
       this.reset();
       this.running = false;
       this.panel.hidden = true;
