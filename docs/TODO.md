@@ -1,6 +1,6 @@
 # 4-Play TODO
 
-Last updated: 2026-12-24
+Last updated: 2026-12-31
 
 This is the working execution backlog for 4-Play. Use
 [ROADMAP.md](ROADMAP.md) for milestone direction and [STATUS.md](STATUS.md) for
@@ -9,7 +9,7 @@ removed, moved, or checked off as decisions are made.
 
 ## Current
 
-### Touch controls (V5's floating layout, now used by `/play`)
+### Touch controls (the floating layout `/play` inherited from V5)
 
 - [ ] Validate the landscape layout on iOS Safari across representative phone
   sizes and safe-area/notch configurations.
@@ -28,87 +28,55 @@ removed, moved, or checked off as decisions are made.
 - [ ] Decide whether routine control visuals should remain persistent, dim while
   idle, or fade after players learn the layout.
 
-### Client V5 rollout
+### `/play` acceptance (the only browser client; no fallback page)
 
-- [x] V5 quick fixes from [CLIENT-V6.md](design/CLIENT-V6.md) (2026-12-27):
-  "1 player" wording, player count and LIVE chips on cards, a shorter search
-  placeholder, a caret for Filters, no shadow box beside Start, and the play
-  screen's heading and receiver statistics only with `?debug=1`.
-- [ ] Replace the placeholder Donkey Kong (US set 1) logo in Admin.
-- [x] ~~Keep Client V4 available as the fallback during V5 testing.~~
-  Superseded: V4 and V5 were removed on 2026-12-31 (ADR-0012).
-- [x] ~~Record V5 acceptance results and remaining usability issues.~~
-  Superseded by `/play` acceptance below.
-- [x] Decide whether V5 should replace V4 as the preferred client. On
-  2026-12-26 the public site root and the tester sign-in page were switched to
-  `/client-v5`; `/client-v4` is still served for older links.
-- [x] Add the `/client-v5` routes to the edge acceptance checks.
-  `tools/test-wan-nginx.py` checks that the root redirects to `/client-v5` and
-  that `/client-v5` is proxied; `tools/check-local-wan-edge.py` also checks
-  that V5 and its assets load, that the root redirects there, and that an
-  unknown V5 path is a 404.
-
-### Client V6 proposal
-
-- [ ] Review [CLIENT-V6.md](design/CLIENT-V6.md): one standalone page for
-  phones over WAN and for venue seats or TVs with a gamepad, with live
-  sessions first, player and live chips on cards, controller navigation and a
-  player-facing play screen. Decide its remaining open questions (focus mode
-  on desktop; an Admin touch flag). The address is decided: `/play`.
-- [x] Step 1, V6 browse at `/play` (2026-12-27): home rows, cards, details,
-  search and the edge routes; actions hand off to V5.
-- [x] Deploy V6 browse and activate its edge routes (2026-12-29).
-- [ ] Check `/play` on a phone over cellular (there is no hand-off to V5 any
-  more).
-- [x] Home mockups for comparison (2026-12-30): `/play/lab/floor` and
-  `/play/lab/spotlight`, LAN-only.
-- [x] Owner feedback on the floor and spotlight (2026-12-30): spotlight
-  preferred; keep the genre aisles; the floor wastes space. Added
-  `/play/lab/arcade`, combining them with a wall view.
-- [x] Rebuild the `/play` home as the arcade and remove the mockups
-  (2026-12-30), after the owner tried it on a phone and a desktop.
-- [x] Deploy the arcade home (2026-12-30): live at `/play` through the public
-  edge.
-- [ ] Check the arcade home through the public edge on a phone over cellular
-  and on a TV.
-- [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
-  Admin, so games stand in the right aisle.
-- [x] Step 2, focus mode (2026-12-30): `?mode=tv`, `?seat=` or the first
-  gamepad press; TV type sizes, full-screen card, D-pad navigation in dialogs,
-  Start to play, the search letter picker, and the seat passed on to V5.
-- [ ] Try focus mode with a real gamepad on a TV.
-- [ ] Consider letting browsers cache artwork (it is served `no-store`), so
-  reloads and other devices behind one address do not spend the public edge's
-  request allowance again; Admin uploads reuse paths, so it needs a version in
-  the URL or revalidation. A control-plane and ADR change.
-- [x] Step 3, play screen in `/play` (2026-12-30): Play, Join, Rejoin and
-  Watch run the game on the page, with the menu bar, the trouble banner,
-  `?debug=1` statistics and the portrait prompt; nothing hands off to V5.
-- [ ] Play a real game through `/play` over the public edge: start, join from
-  a second device, watch, switch from watching to playing, reconnect, leave;
-  on a phone (touch controls, portrait prompt) and with a gamepad (the
-  Guide or LT + RT menu).
-- [x] Remove every client page but Admin and `/play` (owner's decision,
-  2026-12-30; ADR-0012, 2026-12-31): `/client`, `/client-v2` to `/client-v5`
-  and `/webrtc-test` redirect to `/play` with their game, seat and TV mode;
-  the site root opens `/play`; the shared modules and the logo moved into
-  `/play/`. The owner chose to drop V5's attract mode rather than port it.
-- [x] Deploy the removal (2026-12-31, `main` at `9990b02`): control-plane
-  restart, then the edge `--apply` (see
-  [WAN-PROTECTED-EDGE-ACTIVATION.md](operations/WAN-PROTECTED-EDGE-ACTIVATION.md)).
-- [ ] Decide whether to delete the unused `attract_settings` table (left in
-  place by ADR-0012), and whether `/play`'s fixed 25-second idle period needs
-  a setting again (the requirement asks for a configurable one).
+- [ ] Try the 2026-12-31 changes: the details card on a desktop and on the
+  iPad, touch controls hidden on a desktop and shown on the iPad, and a real
+  TheGamesDB import in Admin (tick fields, "Use as" on images, Save, reload).
+- [ ] Play a real game through `/play` over the public edge on a phone over
+  cellular: start, join from a second device, watch, switch from watching to
+  playing, reconnect, leave; touch controls and the portrait prompt.
+- [ ] Try focus mode and play with a real gamepad on a TV (the Guide or
+  LT + RT menu).
+- [ ] Check iOS Safari and Android Chrome back and swipe-back,
+  background/foreground, rotation and back/forward-cache restore during play.
+- [ ] Record `/play` acceptance in [CLIENT-V6.md](design/CLIENT-V6.md) and
+  [HANDOFF.md](HANDOFF.md).
+- [ ] Decide CLIENT-V6's remaining open questions (focus mode on desktop; an
+  Admin touch flag).
 - [ ] Find why large-frame games run below full speed on the reference host
   for LAN seats (2026-12-31: Kid Niki 384×256 at 70.33%, Mortal Kombat
   400×254 at 81.04% by MAME's own average speed, with the audio clock
   reanchored hundreds of times; the same Mortal Kombat capped to 256×164 for a
-  WAN seat ran at 100%). Measure per-process CPU for MAME and both encoders
-  during such a session; meanwhile a per-game stream size in Admin limits LAN
-  seats too. See "First real games through `/play`" in
+  WAN seat ran at 100%). First recheck from the workstation after a reboot
+  (the owner suspects it); then measure per-process CPU for MAME and both
+  encoders during such a session. Meanwhile a per-game stream size in Admin
+  limits LAN seats too. See "First real games through `/play`" in
   [HANDOFF.md](HANDOFF.md).
+- [ ] Decide whether `/play`'s fixed 25-second attract idle period needs a
+  setting again (the requirement asks for a configurable one), and whether to
+  delete the unused `attract_settings` table (left in place by ADR-0012).
+- [ ] Consider letting browsers cache artwork (it is served `no-store`), so
+  reloads and other devices behind one address do not spend the public edge's
+  request allowance again; Admin uploads reuse paths, so it needs a version in
+  the URL or revalidation. A control-plane and ADR change.
 - [ ] Decide the future of `tools/webrtc-gst-test-pattern.py` and the
   experimental test-pattern API, whose `/webrtc-test` page is gone.
+
+### Library data
+
+- [ ] Fill in the 22 missing genres, so games stand in the right aisle.
+- [ ] Replace the placeholder Donkey Kong (US set 1) logo and marquees.
+
+### Decisions for the project owner
+
+- [ ] Accept or revise the deployed but *Proposed* ADRs:
+  [ADR-0006](adr/ADR-0006-browser-native-media.md) (browser media over
+  WebRTC, now how every browser seat plays),
+  [ADR-0007](adr/ADR-0007-session-reconciliation-and-presence-leases.md)
+  (session reconciliation and presence leases) and
+  [ADR-0008](adr/ADR-0008-remote-admin-through-protected-edge.md) (remote
+  Admin through the protected edge).
 
 ### Phase 3 closeout
 
@@ -153,8 +121,9 @@ removed, moved, or checked off as decisions are made.
   desktop and mobile browsers.
 - [ ] Continue the detailed Admin/Producer backlog in
   [ADMIN-PRODUCER-UI.md](design/ADMIN-PRODUCER-UI.md#outstanding-adminproducer-backlog).
-- [ ] Refresh [STATUS.md](STATUS.md) so it reflects the browser clients, WAN
-  enrollment, Admin redesign, and current Phase 3 state.
+- [ ] Upload validation: reject a file whose content does not match its
+  extension (a BMP renamed to `.gif` is accepted today).
+- [ ] Fix the Admin dialog's sticky close button overlapping text.
 
 ## Later
 
@@ -173,6 +142,20 @@ These measurements remain useful but do not currently block product work.
 - [ ] Measure rendered desktop-browser player CPU, GPU, and memory plateaus.
 
 ## Recently completed
+
+- [x] Refresh the planning documents (ROADMAP, STATUS, REQUIREMENTS, TODO and
+  the VISION evidence) against the vision (2026-12-31).
+- [x] `/play` (Client V6) built in three steps and deployed (2026-12-27 to
+  2026-12-31): the arcade home chosen from three mockups, focus mode for TVs
+  and gamepads, and the play screen; then every other client page removed and
+  redirected to `/play`, with V5's attract mode dropped (ADR-0012).
+- [x] The details card fits every screen; touch controls stay off desktops
+  (2026-12-31).
+- [x] Admin's library editor shows every image at once, and TheGamesDB
+  choices are saved with the game (2026-12-31).
+- [x] The protected edge is live at the public hostname with remote Admin;
+  the TURN relay's egress policy was fixed and it starts at boot (ADR-0009,
+  ADR-0010; 2026-12-27).
 
 - [x] Publish Client V5 through the protected WAN proxy and make it resilient
   on cellular WAN; fix mobile V5 control access.

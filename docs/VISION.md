@@ -35,13 +35,26 @@ The user may start a new game or join an existing game without needing to know w
 The project has demonstrated that a Linux runtime host can launch independent headless MAME sessions and send synchronized live audio/video to a remote Windows seat. Multiple simultaneous sessions, game-specific resolutions and refresh rates, CHD-backed content, and runtime-created Linux virtual controllers have also been validated.
 
 These results support the central thin-seat architecture, including direct
-remote controller delivery and isolated concurrent sessions. The complete user
-experience still requires automated session discovery and launch, joining,
-spectating, and player-slot workflows.
+remote controller delivery and isolated concurrent sessions.
 
-## Near-term product proof
+Since then (2026-12-31), the primary experience above works on the reference
+host: seats see games to start, live sessions to join or watch and their open
+player positions, and start, join or spectate without operator intervention
+(Phase 2). The same backend serves native Windows seats and the browser client
+`/play` on desktops, phones, tablets and TVs, on the home network and through
+an invitation-gated public edge. A standing against each product principle is
+kept in the [roadmap](ROADMAP.md#where-we-stand-against-the-vision-2026-12-31).
 
-The next meaningful product proof is a single remote seat that can:
+## Next product proof
+
+The flagship four-seat table has not yet been closed out: its physical
+checklist, a long family or party session and the closeout record remain
+(Phase 3), together with acceptance of `/play` on phones over cellular and
+with a gamepad on a TV.
+
+## Near-term product proof (achieved)
+
+The first product proof was a single remote seat that can:
 
 1. request or launch one approved game session
 2. send controller state to the runtime host
@@ -49,6 +62,7 @@ The next meaningful product proof is a single remote seat that can:
 4. play with practical latency validated through live use
 5. disconnect without leaving controls stuck
 
-That foundation is now repeatable. Phase 1C automates it through the control
-plane before development advances to the social discovery and shared-session
-experience that defines 4-Play.
+That foundation is repeatable. Phase 1C automated it through the control
+plane, and Phase 2 added the social discovery and shared-session experience
+that defines 4-Play. Item 4's latency was accepted through live use; the
+objective measurements were deferred.

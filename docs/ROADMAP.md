@@ -1,9 +1,33 @@
 # 4-Play Roadmap
 
-Last updated: 2026-12-24
+Last updated: 2026-12-31
 
 Current detail lives in [STATUS.md](STATUS.md) and the active backlog in
 [TODO.md](TODO.md).
+
+## Where we stand against the vision (2026-12-31)
+
+The [vision](VISION.md) asks for seats that show games to start, sessions to
+join, open player positions and sessions to watch, without the player knowing
+anything about emulators, ROMs or hosts. That experience works today on the
+reference host, from native seats and from the browser client `/play`, on the
+home network and through the protected public edge.
+
+| Product principle | Standing |
+| --- | --- |
+| 1. Social play over a large ROM list | Met. The `/play` home leads with live games, player counts and genre aisles. |
+| 2. Discover what is happening in the arcade | Met. Live sessions, open slots, still previews and spectating. |
+| 3. Feels close to local emulation | Partly. Play feels right in use, but button-to-photon latency is unmeasured, and on 2026-12-31 two large-frame games ran at 70–81% speed for a LAN seat. |
+| 4. Preserve game-specific arcade behavior | Mostly. Native refresh rates, rotation and button counts are kept; player positions are labels without gameplay meaning. |
+| 5. One backend, many client types | Met. Native Windows seats; `/play` on desktops, phones, tablets and TVs with touch, keyboard and gamepad. |
+| 6. Small, playable milestones | Met. |
+| 7. One repeatable runtime path for every session | Met. Concurrent isolation is proven. |
+| 8. Previews and spectators never cost players latency | Designed in, not proven under load until the large-frame slowdown is explained. |
+
+The gaps that matter most: the flagship four-seat table has not been through
+its Phase 3 closeout; `/play` has not been accepted on physical phones over
+cellular or with a gamepad on a TV; and the requirements still open are listed
+under *Current evidence* in [REQUIREMENTS.md](requirements/REQUIREMENTS.md).
 
 ## Milestones
 
@@ -157,12 +181,13 @@ see [the Phase 2 validation record](testing/PHASE-2-SHARED-SESSION-VALIDATION.md
 
 ## Phase 3 — Four-Seat Reference Table
 
-Status: **in progress**.
+Status: **in progress**. The software is in place; the physical-table
+checklist, a long party soak and the closeout record are not done.
 
 - four independent seat clients — **implemented with numbered Windows
   launchers; a packaged native seat UI with keyboard and gamepad input was
-  added ([ADR-0005](adr/ADR-0005-packaged-native-seat-client.md)), and browser
-  seats are available as an opt-in alternative (see below)**
+  added ([ADR-0005](adr/ADR-0005-packaged-native-seat-client.md)), and the
+  browser client `/play` is an alternative (see below)**
 - independent and shared play — **implemented and manually validated**
 - kiosk startup and recovery — **partially implemented with systemd services,
   launcher defaults, diagnostics, and stale-session cleanup**
@@ -186,21 +211,32 @@ them is a Phase 3 exit criterion.
 
 - **Browser-native media.** Runtime-host-owned WebRTC publishers stream real
   session media (VP8/Opus) to browsers, with gameplay input over the data
-  channel. It is opt-in, and
-  [ADR-0006](adr/ADR-0006-browser-native-media.md) is still *Proposed*; the
-  native FFplay path remains the default.
-- **Touch and mobile clients.** The
-  [client workflow](design/CLIENT-UI-WORKFLOW.md) placed these in a future
-  revision. Browser clients V2–V5 now exist with multi-touch controls; V4 is
-  the stable fallback, and V5 awaits validation on physical devices.
-- **WAN tester access.** Expiring invitations, a confined TURN relay, and a
-  fail-closed HTTPS edge are built and staged; internet media acceptance has
-  not been recorded.
+  channel. It is how every browser seat plays and is enabled on the reference
+  host, but [ADR-0006](adr/ADR-0006-browser-native-media.md) is still
+  *Proposed*; native seats keep the FFplay path.
+- **One browser client, `/play` (Client V6).** The
+  [client workflow](design/CLIENT-UI-WORKFLOW.md) placed touch and mobile
+  clients in a future revision. `/play` has an arcade home (live games, a
+  spotlight, genre aisles and a game wall), a details card that fits any
+  screen, a TV focus mode driven by a gamepad, and the play screen with touch
+  controls shown only on touch devices. The earlier pages `/client` and
+  V2–V5, and V5's configurable attract mode, were removed on 2026-12-31
+  ([ADR-0012](adr/ADR-0012-play-is-the-only-browser-client.md)); there is no
+  fallback page. An iPad played on the home network; phones over cellular and
+  a gamepad on a TV are not yet tried.
+- **WAN tester access.** Expiring invitations, a confined TURN relay that
+  starts at boot ([ADR-0009](adr/ADR-0009-turn-egress-owner-match.md),
+  [ADR-0010](adr/ADR-0010-turn-boot-start.md)), and a fail-closed HTTPS edge
+  are live at the public hostname, which opens `/play`. Internet (cellular)
+  media acceptance has not been recorded.
 - **Operator console (Phase 5).** The browser Admin/Producer console covers
-  sessions, library, access, and system views on the local network. Fleet
+  sessions, library, access, and system views, on the local network and
+  through the protected edge with a separate Admin token
+  ([ADR-0008](adr/ADR-0008-remote-admin-through-protected-edge.md)). Fleet
   health, remote maintenance, and role-based administration remain open.
 - **Import tools (Phase 4).** Admin imports audited ROM sets with BIOS and CHD
-  support and reviewed TheGamesDB metadata.
+  support, and its library editor shows every image of a game at once and
+  saves reviewed TheGamesDB fields and images with the game.
 
 ## Phase 4 — Multiple Runtime Hosts and Emulators
 

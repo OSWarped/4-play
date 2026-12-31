@@ -2,9 +2,21 @@
 
 ## Implementation status
 
-Last reviewed: 2026-12-24. Phases 1A–1C and Phase 2 (Product MVP shared
+Last reviewed: 2026-12-31. Phases 1A–1C and Phase 2 (Product MVP shared
 sessions) are accepted on the reference host; Phase 3, the four-seat reference
 table, is in progress. See [STATUS](../STATUS.md).
+
+Open against the requirements below, as of this review:
+
+- attract mode's idle period is not configurable, and native seats have none;
+- whether a slot position has gameplay meaning is not modeled;
+- browsing seats get still previews, not lower-cost preview streams;
+- large-frame games run below full speed for LAN browser seats on the
+  reference host (see *Media*);
+- operators cannot view registered seats or drain runtime hosts;
+- the Phase 1A latency measurements were deferred and not taken;
+- the two bearer credentials are not separately authorized, and LAN traffic
+  is plain HTTP.
 
 As of the completed Phase 1C implementation:
 
@@ -109,9 +121,18 @@ experiments.
 Since then: the runtime writes low-cost still previews that browsing seats see
 with stale and artwork fallbacks, and previews can be disabled without
 affecting gameplay. Spectators receive their own media through Rust MPEG-TS
-fan-out. Browser seats can instead receive VP8/Opus over WebRTC from a
-per-session publisher (opt-in). Distinct lower-bitrate preview streams are not
-built.
+fan-out. Browser seats (`/play`) receive VP8/Opus over WebRTC from a
+per-session publisher, enabled on the reference host; seats outside the LAN
+networks are capped to a 256-pixel-wide stream. Distinct lower-bitrate preview
+streams are not built.
+
+Open problem (2026-12-31): for LAN browser seats at native size, Kid Niki
+(384×256) ran at 70% and Mortal Kombat (400×254) at 81% of full speed by
+MAME's own measure, and the publisher reanchored the late audio clock hundreds
+of times; games at 320×224 or smaller ran at full speed, and the same Mortal
+Kombat capped for a WAN seat ran at 100%. Until the cause is found, a "playing
+seat shall receive synchronized video and audio" is not met for those games at
+native size; a per-game stream size in Admin is the workaround.
 
 ### Operations
 

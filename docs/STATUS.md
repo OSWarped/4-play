@@ -1,10 +1,14 @@
 # Current Implementation Status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-31
 
 Work through 2026-10-09 is itemized under *Working now* and *Phase 2
 accepted*. Later work is summarized under *Since 2026-10-09*, with links to
-the dated validation records. The active backlog is [TODO.md](TODO.md).
+the dated validation records. The active backlog is [TODO.md](TODO.md);
+the checkout-specific state, including what is deployed on the reference host,
+is in [HANDOFF.md](HANDOFF.md). Some Phase 2 lines below name pages that have
+since been removed (`/webrtc-test`, the V2–V5 clients); they are kept as
+history.
 
 ## Working now
 
@@ -248,14 +252,31 @@ the dated validation records. The active backlog is [TODO.md](TODO.md).
   Windows launchers was chosen for version one
   ([ADR-0005](adr/ADR-0005-packaged-native-seat-client.md),
   [validation](testing/NATIVE-SEAT-UI-VALIDATION.md))
-- browser clients: V2 cover flow ([validation](testing/CLIENT-V2-VALIDATION.md)),
-  V3 screenshot gallery ([record](testing/CLIENT-V3-GALLERY.md)), V4 minimal
-  catalog, the stable fallback ([record](testing/CLIENT-V4-MINIMAL.md)),
-  and V5, an experiment with floating landscape touch controls, logo-driven
-  presentation, and an idle attract mode
+- browser clients V2 to V5 were built in turn (cover flow, screenshot
+  gallery, a minimal catalog, and landscape touch controls with an idle
+  attract mode; records under `docs/testing/CLIENT-V*`), then replaced
+- `/play` (Client V6, [design](design/CLIENT-V6.md)) is the only browser
+  client since 2026-12-31
+  ([ADR-0012](adr/ADR-0012-play-is-the-only-browser-client.md)); the old
+  addresses redirect to it with their game, seat and TV mode. It has:
+  - an arcade home: live games first, a spotlight, genre aisles, a game wall,
+    search, sorting and recent play counts
+    ([ADR-0011](adr/ADR-0011-catalog-recent-session-counts.md));
+  - a details card that fits any screen without scrolling to its buttons;
+  - focus mode for TVs and venue seats (`?mode=tv`, `?seat=` or the first
+    gamepad press), with D-pad navigation and a letter picker;
+  - the play screen: start, join, rejoin and watch on the page, a menu bar,
+    a trouble banner, a portrait prompt, statistics only with `?debug=1`, and
+    an idle attract walk of the game wall after a fixed 25 seconds;
+  - touch controls only on touch-first devices (or after the first touch)
 - multi-touch, game-specific touch controls and suppression of browser
   gestures during gameplay ([record](testing/MOBILE-TOUCH-CONTROLS.md))
 - an explicit leave releases the seat's claim and stops a game nobody is left in
+- browser players hold a presence lease; the control plane reconciles
+  abandoned, stuck and unacknowledged sessions itself, and the reconnect grace
+  is configurable
+  ([ADR-0007](adr/ADR-0007-session-reconciliation-and-presence-leases.md));
+  native seats send no presence heartbeat yet
 
 ### WAN tester access
 
@@ -266,11 +287,22 @@ the dated validation records. The active backlog is [TODO.md](TODO.md).
   confinement and commissioned host-only behind an ingress guard, with
   application secrets delivered as systemd credentials
   ([record](testing/WAN-BROWSER-ACCESS.md))
-- a fail-closed HTTPS edge was staged, then made activatable with rollback; it
-  publishes invitation-gated client routes, including Client V5, and never the
-  raw API ([runbook](operations/WAN-PROTECTED-EDGE-ACTIVATION.md))
-- the dated records end at host-only TURN commissioning (2026-10-19); there is
-  no recorded acceptance of internet (cellular) media yet
+- a fail-closed HTTPS edge was staged, then activated with rollback; it
+  publishes the invitation-gated `/play` routes and the Admin page with only
+  the API routes Admin calls, and blocks runtime routes
+  ([runbook](operations/WAN-PROTECTED-EDGE-ACTIVATION.md)).
+  The public site root opens `/play`.
+- Admin is reachable through the edge only with a separate Admin token
+  ([ADR-0008](adr/ADR-0008-remote-admin-through-protected-edge.md))
+- the TURN egress policy matches the relay user positively, after the first
+  policy stalled host-wide TCP ([ADR-0009](adr/ADR-0009-turn-egress-owner-match.md)),
+  and the guarded relay starts at boot through its commissioning checks
+  ([ADR-0010](adr/ADR-0010-turn-boot-start.md)); the full local edge check
+  passed on 2026-12-27
+- browser seats outside the LAN networks are capped to a 256-pixel-wide
+  stream; an iPad on such a network played Mortal Kombat at full speed on
+  2026-12-31. There is still no recorded acceptance of internet (cellular)
+  media.
 
 ### Admin/Producer console
 
@@ -279,9 +311,11 @@ the dated validation records. The active backlog is [TODO.md](TODO.md).
   cover:
   - sessions: spectator grants, stop and stale-session cleanup, notes, and
     summary export;
-  - library: metadata and player-slot editing, artwork upload with previews
-    ([record](testing/ADMIN-ARTWORK-UPLOAD.md)), TheGamesDB search and
-    reviewed imports ([record](testing/THEGAMESDB-METADATA.md)), audited ROM
+  - library: metadata and player-slot editing; an image board showing the
+    screenshot, artwork, marquee and logo at once, each with upload, remove
+    and undo ([record](testing/ADMIN-ARTWORK-UPLOAD.md)); TheGamesDB search
+    whose ticked fields and chosen images are saved with the game
+    ([record](testing/THEGAMESDB-METADATA.md)); audited ROM
     imports with BIOS and CHD support ([record](testing/ADMIN-GAME-IMPORT.md)),
     and safe game deletion;
   - access: revocable tester invitations with lifetimes from 24 hours to one
@@ -295,32 +329,45 @@ the dated validation records. The active backlog is [TODO.md](TODO.md).
   exceptions for specific undumped chips, stabilized raw video geometry, and an
   automated first-boot reset for NARC
 
+## Known problems
+
+- large-frame games run below full speed for LAN browser seats on the
+  reference host (2026-12-31: Kid Niki at 384×256 ran at 70%, Mortal Kombat
+  at 400×254 at 81%, with the audio clock reanchored hundreds of times);
+  games at 320×224 or smaller ran at full speed. The cause is not yet known;
+  a per-game stream size in Admin is the workaround
+- `/play`'s attract idle period is fixed at 25 seconds, so the requirement
+  for a configurable one is not met; native seats have no attract mode
+- the upload check accepts a BMP file renamed to `.gif`
+- the `/api/v1` routes have no roles: either the seat or the runtime-host
+  token is accepted everywhere ([SECURITY](../SECURITY.md))
+
 ## In progress
 
+- `/play` acceptance on physical devices: a phone over cellular through the
+  public edge, a gamepad on a TV, iOS and Android back navigation, and
+  rejoining; there is no fallback browser client
 - Phase 3 closeout: physical-table observations, a longer family/party soak,
   and the closeout record
-- Client V5 validation on physical iOS and Android devices; Client V4 remains
-  the stable fallback
-- WAN acceptance: edge activation and recorded internet-media testing
+- WAN acceptance: recorded internet (cellular) media and remote Admin use
 
 ## Not started
 
 - lower-bitrate preview streams distinct from full-quality spectator media
 - a push channel (WebSocket or server-sent events); seats, Admin, and host
   agents currently poll
-- draining or disabling a runtime host from Admin, and latency/reliability
-  telemetry review
+- a registry of seats, draining or disabling a runtime host from Admin, and
+  latency/reliability telemetry review
+- a presence heartbeat for native seats (ADR-0007)
+- button-to-photon latency measurements (deferred since Phase 1A)
 - additional runtime hosts and emulators (Roadmap Phase 4)
 
 ## Next milestone
 
-Continue Phase 3 by hardening reference-table operations and recording final
-physical-table observations: control ergonomics, audio isolation, and recovery
-behavior during longer family/party use.
-Use `docs/testing/PHASE-3-PHYSICAL-CHECKLIST.md` for the final observation pass
-and `docs/testing/PHASE-3-CLOSEOUT-TEMPLATE.md` when marking Phase 3 complete.
-The packaged native seat is the accepted version-one client (ADR-0005).
-Browser seats over WebRTC are an opt-in alternative while ADR-0006 remains
-*Proposed*; client work follows `docs/design/CLIENT-UI-WORKFLOW.md`. Accept or
-retire Client V5 on physical devices before making it the preferred browser
-client.
+Accept `/play` on physical devices, then close Phase 3: record the final
+physical-table observations (control ergonomics, audio isolation, and recovery
+behavior during longer family/party use) with
+`docs/testing/PHASE-3-PHYSICAL-CHECKLIST.md`, and mark the phase complete with
+`docs/testing/PHASE-3-CLOSEOUT-TEMPLATE.md`. The packaged native seat is the
+accepted version-one client (ADR-0005). Browser seats play over WebRTC while
+ADR-0006 remains *Proposed*; accepting it is the project owner's decision.
