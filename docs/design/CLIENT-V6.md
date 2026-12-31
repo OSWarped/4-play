@@ -531,6 +531,8 @@ The same pass stopped the touch controls appearing on desktop browsers: they
 had shown wherever `maxTouchPoints > 0` or any pointer was coarse, which many
 Windows desktops report (see Play above).
 
+Merged as #82 and deployed on 2026-12-31 from `main` at `a70bbf7`.
+
 
 ## Plan
 

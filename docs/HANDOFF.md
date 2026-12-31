@@ -35,8 +35,8 @@ validation remain open.
 **All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
 requests #12 to #47; no pull request from that work is open. The GitHub CLI is
 installed on the Windows workstation. The Linux reference host (`blake-web`,
-`192.168.20.68`) runs the control plane built from `main` at `9990b02` (since
-2026-12-31 09:12:29), and the public site `https://arcade.blakemilam.com/`
+`192.168.20.68`) runs the control plane built from `main` at `a70bbf7` (since
+2026-12-31 13:59:10), and the public site `https://arcade.blakemilam.com/`
 opens `/play`; the old client pages redirect there (ADR-0012). Several merged
 changes still need validation on the reference host or on physical devices;
 see below.
@@ -412,6 +412,21 @@ Client V4 stays served as the fallback.
     example, CPU taken by the two encoders running beside MAME). Workaround:
     set a smaller stream width and height for those games in Admin; per-game
     stream size is applied before the WAN cap, so it also limits LAN seats.
+  - The owner believes the workstation itself was the problem and expects a
+    reboot to clear it; recheck there after one before chasing the host.
+- The details card and touch controls (#82) and the Admin image board and
+  TheGamesDB saving (#83), deployed 2026-12-31 from `main` at `a70bbf7`: the
+  running `9990b02` binary was saved as
+  `~/4play-backups/control-plane-server-remove-old-clients-9990b02`, a release
+  build passed a loopback test-start on port 8091 (a copy of the database,
+  throwaway tokens: the new `/play` card and touch code, `/admin/image-board.js`
+  and the import-on-save code served; `/play`, the redirects, bootstrap, the
+  76-game catalog, active sessions and media configuration answered; no log
+  errors), and the service was restarted at 13:59:10 (sha256 `88ddef27…`).
+  Through the public edge `/play`'s new stylesheet and `/admin/image-board.js`
+  are served without an edge change; the journal had no errors. Not yet tried
+  by the owner: the card on this PC and the iPad, and a real TheGamesDB import
+  through the new editor.
 
 ### Client V6 browse at `/play`
 
