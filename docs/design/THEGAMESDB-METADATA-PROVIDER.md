@@ -17,14 +17,23 @@ Do not guess the arcade platform ID or assume a console port matches a MAME set.
 
 1. Search a cleaned-up title; the visible ROM/catalog entry stays unchanged.
 2. Select an Arcade candidate and review its descriptive fields and artwork.
-3. Existing editor values default to unchecked. Empty descriptive fields may be
-   preselected; all images start unchecked. The operator chooses replacements.
-4. Optionally preview a chosen image through the authenticated server proxy.
-5. Apply approved choices to the editor. Only approved fields are staged;
-   downloaded images receive unique local filenames, never replacing existing files.
-6. Save metadata through the existing editor to publish the changes. Browsing and
-   cancellation do not publish metadata. If the editor changes during staging,
-   the returned values are not applied over the new edits.
+3. Ticking a value puts it in the editor at once; unticking puts the operator's
+   value back, unless they edited the field since. Existing values start
+   unticked; empty fields start ticked, so their values are in the editor
+   straight away. Every candidate image's thumbnail loads through the
+   authenticated server proxy, each with **Use as** Screenshot, Artwork,
+   Marquee or Logo; a chosen image shows on the editor's image board as pending.
+   One image per slot and one slot per image.
+4. **Save metadata** first stages the choices through the server (ticked values
+   still holding the provider's value, and the chosen images), puts the imported
+   image paths in the editor, then saves. There is no separate "apply" step:
+   before 2026-12-31 the choices only counted after an **Apply approved choices
+   to editor** click, and ticking then saving silently dropped them. Downloaded
+   images receive unique local filenames, never replacing existing files.
+5. Browsing and cancellation do not publish metadata. If an image path changes
+   while the import runs, or the import returns no path for a chosen image,
+   nothing is saved and the operator is told why. A value edited after ticking is
+   saved as typed, not re-imported.
 
 Allowed descriptive fields: sort title, description, genre, release year and
 manufacturer. The manufacturer suggestion comes from the provider's publisher
@@ -32,7 +41,8 @@ dictionary; operator review matters when developer/manufacturer/publisher differ
 Strings are limited to the existing metadata field byte limits at UTF-8 boundaries.
 Allowed image destinations: artwork, screenshot, marquee and logo. Boxart/fanart
 default to artwork, banner to marquee, screenshot/titlescreen to screenshot, and
-clearlogo to logo; the operator can choose a different destination.
+clearlogo to logo (that button is outlined as the suggestion); the operator can
+choose a different destination.
 
 Player-slot metadata, player count, control notes, game ID, ROM name, display name
 and runtime profiles are outside the import whitelist. Existing uploaded Aliens

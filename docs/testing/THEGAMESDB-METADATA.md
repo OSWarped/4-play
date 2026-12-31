@@ -40,16 +40,18 @@ the status says it is configured on the server.
 
 1. Search **Aliens**, choose an Arcade candidate, and inspect its title/year.
 2. Verify your existing description/artwork remains untouched and unchecked.
-3. Preview one provider image; verify the browser sends the request only to the
-   local authenticated `/api/v1/metadata/thegamesdb/image` route, not an API-key URL.
-4. Select only one descriptive field you actually wish to change, or a new image
-   for a chosen artwork field. Approve replacement of an existing editor value.
-5. Apply choices to editor. The catalog is unchanged until **Save metadata**.
-6. Save, refresh `/client`, and confirm the desired result in the carousel.
-   Player counts, controls and ROM/runtime identity must stay unchanged.
-7. Repeat the review for **Killer Instinct**, checking it is the arcade game, not
+3. The candidate images' thumbnails load by themselves; verify the browser sends
+   those requests only to the local authenticated
+   `/api/v1/metadata/thegamesdb/image` route, not an API-key URL.
+4. Tick only one descriptive field you actually wish to change (it appears in the
+   editor at once), or press **Use as** on a new image for one slot (it appears on
+   the image board as pending). The catalog is unchanged until **Save metadata**.
+5. Save, and confirm the result names what was imported. Refresh `/play` and
+   check the game. Player counts, controls and ROM/runtime identity must stay
+   unchanged.
+6. Repeat the review for **Killer Instinct**, checking it is the arcade game, not
    a console port. Existing uploaded artwork is not automatically replaced.
-8. Repeat a search/review to exercise caching. Test reopening the editor and
+7. Repeat a search/review to exercise caching. Test reopening the editor and
    entering a different game while a request is pending; late responses must
    not apply to the replacement editor.
 
