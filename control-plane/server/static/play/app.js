@@ -5,11 +5,11 @@
    one switch away. Touch, pointer, keyboard and standard gamepads all work, and left
    alone the page walks the wall by itself (attract mode).
    Play, Join and Watch run the game here, on the play screen (createPlayer below).
-   It reuses the V2 adapter (browser-seat sign-in, API paths), FourPlayCarousel's
-   artwork loader and the shared media, input and spectator modules in /client/. */
+   seat.js signs the browser in and maps API paths; carousel.js loads artwork;
+   input.js, media.js and spectator.js carry the game's input, media and menu. */
 (function (root) {
   "use strict";
-  const Carousel = root.FourPlayCarousel || (typeof require === "function" ? require("../client/carousel.js") : null);
+  const Carousel = root.FourPlayCarousel || (typeof require === "function" ? require("./carousel.js") : null);
 
   // ---- Pure helpers (tested in tools/test-client-v6-browse.cjs) ----------------------
 
@@ -293,7 +293,7 @@
   // Starts, joins or watches a game and runs its media, input and menus. Everything it
   // touches comes in through deps, so tools/test-client-v6-play.cjs runs it with fakes:
   //   env       timers, history, MediaStream and RTCPeerConnection;
-  //   Input     client/input.js; Monitor client/media.js; Spectator client/spectator.js;
+  //   Input     input.js; Monitor media.js; Spectator spectator.js;
   //   api       the browser-seat API (startGame, reservePlayerSlot, ... offer, post);
   //   ui        the screen (show, hide, status, problem, stats, controls, slots, attach,
   //             detach, play, video, screen, surface, bar, touch);
@@ -796,7 +796,7 @@
   // Standard-mapping gamepad buttons, by what they do here.
   const PAD = { select: 0, back: 1, toggle: 2, search: 3, prevFilter: 4, nextFilter: 5, sort: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
-  // On a touch screen the on-screen controls show at most six buttons (client/input.js).
+  // On a touch screen the on-screen controls show at most six buttons (input.js).
   function touchText(game) {
     const value = profile(game).buttons_per_player;
     if (!Number.isInteger(value) || value < 0) return null;
@@ -821,7 +821,7 @@
   // ---- The page ----------------------------------------------------------------------
 
   if (root.document?.body?.dataset.clientGeneration !== "6") return;
-  const document = root.document, adapter = root.FourPlayV2;
+  const document = root.document, adapter = root.FourPlaySeat;
   const reducedMotion = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const coarse = Boolean(root.matchMedia?.("(pointer: coarse)").matches);
   const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0, seat: null };
@@ -1462,7 +1462,7 @@
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 401 && result.code === "tester_access_required") root.location.replace("/client-v2/tester-access");
+      if (response.status === 401 && result.code === "tester_access_required") root.location.replace(adapter.TESTER_ACCESS);
       throw Error(errorText(response.status, result));
     }
     return result;
@@ -1588,7 +1588,7 @@
     const response = await root.fetch(adapter.apiUrl(path), { credentials: "same-origin", cache: "no-store", headers: adapter.headers });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 401 && body.code === "tester_access_required") root.location.replace("/client-v2/tester-access");
+      if (response.status === 401 && body.code === "tester_access_required") root.location.replace(adapter.TESTER_ACCESS);
       // The public edge refuses bursts with 429; the page tries again every 15 seconds.
       if (response.status === 429) throw Error("The arcade is busy. Trying again shortly…");
       throw Error(body.message || "The arcade could not be reached.");

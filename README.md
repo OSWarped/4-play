@@ -105,15 +105,16 @@ The control plane serves browser clients and the Admin/Producer console:
 
 ```text
 http://<control-plane-host>:8080/admin                 Admin/Producer console
-http://<control-plane-host>:8080/client                browser seat client
-http://<control-plane-host>:8080/client-v2 … /client-v5 browser seat variants
+http://<control-plane-host>:8080/play                  browser client (Client V6)
 ```
 
 The Admin console asks for the seat bearer token. Its Overview, Sessions,
 Library, Access, and System views cover health, runtime hosts, sessions and
 spectating, game metadata and artwork, ROM and metadata imports, and tester
-invitations. Client V5 is the latest browser client, and the public site root
-opens it; V4 is still served. V5 still awaits validation on physical devices.
+invitations. `/play` is the only browser client, and the public site root
+opens it. The earlier pages (`/client`, `/client-v2` to `/client-v5`,
+`/webrtc-test`) were removed on 2026-12-31 and redirect to `/play`
+(ADR-0012). `/play` still awaits validation on physical devices.
 
 The next milestone is Phase 3 closeout: final physical-table observations and a
 longer family/party run, plus Client V5 device validation.

@@ -67,20 +67,6 @@ document.querySelectorAll("[data-view], [data-go-view]").forEach((button) => {
 window.addEventListener("hashchange", () => showView(location.hash.slice(1) || "overview", false));
 showView(location.hash.slice(1) || "overview", false);
 renderOperationsRunbook();
-const attractSettings = FourPlayAttract.bind({
-  panel: document.querySelector("#attract-panel"),
-  games: () => state.games,
-  request: async (method, path, body) => {
-    const response = await fetch(path, {
-      method, cache: "no-store",
-      headers: { ...authHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(result.message || `${response.status} ${response.statusText}`);
-    return result;
-  },
-});
 loadGameImport = FourPlayGameImport.bind({
   panel: document.querySelector("#game-import-panel"), refreshed: refresh,
   request: async (path, body, method) => {
@@ -179,7 +165,6 @@ async function refresh() {
     renderHosts();
     renderActiveSessions();
     renderGames();
-    attractSettings.load();
     renderDiagnostics();
     renderSnapshot({ health, hosts, activeSessions, sessions, webrtcStatus });
     setConnected(true);
@@ -657,7 +642,6 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
       ${metadataInput("Manufacturer", "manufacturer", metadata.manufacturer)}
       ${metadataInput("Release year", "release_year", metadata.release_year, "number", "e.g. 1989")}
       ${metadataInput("Player count", "player_count", metadata.player_count, "number", "1-16")}
-      ${metadataInput("Attract priority", "attract_priority", metadata.attract_priority, "number", "1 shows first; blank follows the slide order")}
       ${metadataTextarea("Description", "description", metadata.description)}
       ${metadataTextarea("Control notes", "control_notes", metadata.control_notes)}
       <fieldset class="stream-profile-editor">
@@ -1076,7 +1060,7 @@ function metadataFromForm(form) {
       metadata[field] = value;
     }
   }
-  for (const field of ["release_year", "player_count", "stream_width", "stream_height", "attract_priority"]) {
+  for (const field of ["release_year", "player_count", "stream_width", "stream_height"]) {
     const value = String(data.get(field) || "").trim();
     if (value) {
       metadata[field] = Number(value);

@@ -30,7 +30,7 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
     add_header X-Frame-Options DENY always;
-    location = / { return 302 /client-v5; }
+    location = / { return 302 /play; }
 
     # These headers apply to all explicitly proxied client routes below. nginx
     # must overwrite incoming edge/client-IP headers, not append a proxy chain.
@@ -48,34 +48,33 @@ server {
     proxy_connect_timeout 3s;
     proxy_read_timeout 30s;
 
-    location = /client-v5 { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v5/ { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v5/experience.js { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v5/styles.css { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v5/app-logo.png {
-        proxy_read_timeout 5m;
-        send_timeout 5m;
-        proxy_pass http://127.0.0.1:8080;
-    }
+    # Client V6, the only player page, and its scripts.
     location = /play { proxy_pass http://127.0.0.1:8080; }
     location = /play/ { proxy_pass http://127.0.0.1:8080; }
     location = /play/app.js { proxy_pass http://127.0.0.1:8080; }
     location = /play/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /play/seat.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/input.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/media.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/spectator.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/carousel.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/app-logo.png {
+        proxy_read_timeout 5m;
+        send_timeout 5m;
+        proxy_pass http://127.0.0.1:8080;
+    }
+    # The earlier public pages; the control plane redirects them to /play with
+    # their game and seat.
+    location = /client-v5 { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/ { proxy_pass http://127.0.0.1:8080; }
     location = /client-v4 { proxy_pass http://127.0.0.1:8080; }
     location = /client-v4/ { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v4/experience.js { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v4/styles.css { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v3/experience.js { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v3/styles.css { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v2/experience.js { proxy_pass http://127.0.0.1:8080; }
-    location = /client-v2/styles.css { proxy_pass http://127.0.0.1:8080; }
+    # The browser-seat API and tester sign-up keep their /client-v2 paths.
     location = /client-v2/bootstrap { proxy_pass http://127.0.0.1:8080; }
     location = /client-v2/webrtc-config { proxy_pass http://127.0.0.1:8080; }
     location = /client-v2/tester-access { proxy_pass http://127.0.0.1:8080; }
     location = /client-v2/tester-access.js { proxy_pass http://127.0.0.1:8080; }
-    location ~ ^/client/(app\.js|input\.js|media\.js|spectator\.js|carousel\.js|styles\.css)$ {
-        proxy_pass http://127.0.0.1:8080;
-    }
+    location = /client-v2/tester-access.css { proxy_pass http://127.0.0.1:8080; }
     # The Rust facade authenticates, authorizes, and allowlists scoped operations.
     # This is NOT a proxy for the raw /api/v1 endpoints.
     # Artwork can be several megabytes. Cellular clients may legitimately take
@@ -98,7 +97,7 @@ server {
     # server-level ones, so the full set is repeated; keep both lists in step.
     # The edge headers mark the request as remote, and the control plane then
     # accepts only FOURPLAY_ADMIN_API_TOKEN (never the seat or runtime-host token).
-    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|attract|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
+    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
         proxy_set_header Host arcade.blakemilam.com;
         include /etc/nginx/snippets/4play-wan-edge-key.conf;
         proxy_set_header X-4Play-Client-IP $remote_addr;

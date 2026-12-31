@@ -453,7 +453,7 @@ html.focus-mode { font-size: clamp(16px, calc(.55vw + 9.5px), 26px); }
 
 /* ---- The play screen ------------------------------------------------------------------
    The game fills the screen. The menu bar slides in on a tap, the mouse or the gamepad
-   menu chord and hides itself (client/spectator.js adds .is-visible). Trouble shows a
+   menu chord and hides itself (spectator.js adds .is-visible). Trouble shows a
    banner; ?debug=1 adds the receiver statistics. */
 /* !important: the wall and focus layouts set display on the arcade with more specific rules. */
 body.playing > .stage, body.playing > header, body.playing > main, body.playing > .notice { display: none !important; }
@@ -499,7 +499,7 @@ body.debug .play-stats {
 }
 .focus-mode .play-bar button { min-height: 2.6em; }
 
-/* Touch controls float over the picture (client/input.js, floating layout). Empty
+/* Touch controls float over the picture (input.js, floating layout). Empty
    space never takes a tap. */
 .player .touch-controls {
   position: absolute; inset: auto 0 0 0; z-index: 2; display: grid; grid-template-columns: auto 1fr; align-items: end;

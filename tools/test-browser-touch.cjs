@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const Input = require("../control-plane/server/static/client/input.js");
+const Input = require("../control-plane/server/static/play/input.js");
 const Touch = Input.TouchControls;
 
 function setup(touch = true, count = 2, layout = "fixed") {

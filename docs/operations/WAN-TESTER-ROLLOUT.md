@@ -1,6 +1,7 @@
 # Browser-only WAN tester rollout
 
-Target: `https://arcade.blakemilam.com/client-v5` (the site root opens it too).
+Target: `https://arcade.blakemilam.com/play` (the site root opens it too; before
+2026-12-31 it was `/client-v5`, which now redirects to `/play`, ADR-0012).
 Testers use a normal browser, without installing a VPN or entering service API
 tokens.
 
@@ -28,7 +29,9 @@ protected configuration, which suggests the edge has been activated and tried
 from a cellular network. On 2026-12-26 the public edge was confirmed live: the
 site root redirects to `/client-v5`, which loads over HTTPS; the invitation page
 served there sends testers on to `/client-v5`; and `/client-v4` still loads for
-older links. No tester sign-in or gameplay was run for that check. Record the
+older links. No tester sign-in or gameplay was run for that check. Since
+2026-12-31 the root, `/client-v5` and `/client-v4` redirect to `/play`, and the
+invitation page sends testers to `/play` (ADR-0012). Record the
 activation, the router/firewall changes, and any internet media results in
 [browser access](../testing/WAN-BROWSER-ACCESS.md) before treating gates 2–7
 below as passed.

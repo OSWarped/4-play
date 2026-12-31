@@ -1,10 +1,10 @@
 /* The /play play screen: its pure helpers and createPlayer, run with deterministic
    browser and API fakes. These carry over the guarantees the earlier seat client's
-   lifecycle tests (test-browser-media-lifecycle.cjs) made for client/app.js. */
+   lifecycle tests made for the removed seat client (client/app.js). */
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const play = require("../control-plane/server/static/play/app.js");
-const Spectator = require("../control-plane/server/static/client/spectator.js");
+const Spectator = require("../control-plane/server/static/play/spectator.js");
 
 const OFFER = "/api/v1/sessions/game-1/webrtc/offer";
 const flush = async (rounds = 40) => { for (let n = 0; n < rounds; n++) await Promise.resolve(); };
@@ -180,8 +180,8 @@ test("the in-game menu chord uses only buttons the game never receives", () => {
   assert.deepEqual(play.menuChord(pad(6)), { guide: false, triggers: false });
   assert.deepEqual(play.menuChord(pad(8, 9)), { guide: false, triggers: false }, "Select + Start reach the game as coin and start");
   assert.deepEqual(play.menuChord(null), { guide: false, triggers: false });
-  // client/input.js sends buttons 0-5, 8 and 9 to the game; 6, 7 and 16 are not among them.
-  const input = require("fs").readFileSync("control-plane/server/static/client/input.js", "utf8");
+  // input.js sends buttons 0-5, 8 and 9 to the game; 6, 7 and 16 are not among them.
+  const input = require("fs").readFileSync("control-plane/server/static/play/input.js", "utf8");
   assert.match(input, /\[0, 1, 2, 3, 4, 5, 8, 9\]\.forEach/);
   assert.ok(play.MENU_HOLD_MS >= 300 && play.MENU_HOLD_MS <= 1500);
 });

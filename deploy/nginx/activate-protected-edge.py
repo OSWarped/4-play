@@ -49,7 +49,7 @@ ADMIN_BLOCK = b'''
     # server-level ones, so the full set is repeated; keep both lists in step.
     # The edge headers mark the request as remote, and the control plane then
     # accepts only FOURPLAY_ADMIN_API_TOKEN (never the seat or runtime-host token).
-    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|attract|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
+    location ~ ^/api/v1/(games(?:/[^/]+/metadata(?:/thegamesdb/stage)?)?|runtime-hosts|sessions|active-sessions|experimental/webrtc/status|sessions/cleanup-stale|sessions/[^/]+(?:/notes|/stop|/spectators(?:/[^/]+)?)?|admin/(?:tester-invitations(?:/[^/]+)?|game-imports(?:/.*)?|games/[^/]+/deletion)|metadata/thegamesdb/.*|assets/.*)$ {
         proxy_set_header Host arcade.blakemilam.com;
         include /etc/nginx/snippets/4play-wan-edge-key.conf;
         proxy_set_header X-4Play-Client-IP $remote_addr;
@@ -67,11 +67,12 @@ ADMIN_BLOCK = b'''
     }
 '''
 
-# The Admin block installed on the reference host on 2026-12-27, before the
-# allowlist gained /api/v1/attract (the attract-mode editor). Upgrade source only.
-PRE_ATTRACT_ADMIN_BLOCK = ADMIN_BLOCK.replace(b"|active-sessions|attract|", b"|active-sessions|")
-if PRE_ATTRACT_ADMIN_BLOCK == ADMIN_BLOCK:
-    raise RuntimeError("ADMIN_BLOCK no longer contains the attract route")
+# The Admin block while Client V5's attract editor existed: the allowlist also
+# held /api/v1/attract. The current block (without it) is byte for byte the
+# block installed on 2026-12-27, before attract was added. Upgrade source only.
+ATTRACT_ADMIN_BLOCK = ADMIN_BLOCK.replace(b"|active-sessions|", b"|active-sessions|attract|")
+if ATTRACT_ADMIN_BLOCK == ADMIN_BLOCK:
+    raise RuntimeError("ADMIN_BLOCK no longer names active-sessions")
 
 # An earlier unreleased draft of the Admin block. Its API location dropped the
 # server-level edge headers; accept it only so an edge running it can upgrade.
@@ -95,6 +96,68 @@ DRAFT_ADMIN_BLOCK = b'''
         proxy_pass http://127.0.0.1:8080;
     }
 '''
+
+# The site root and page routes before the old client pages were removed
+# (ADR-0012), and the same parts of the current template.
+ROOT_TO_V5 = b"    location = / { return 302 /client-v5; }\n"
+ROOT_TO_PLAY = b"    location = / { return 302 /play; }\n"
+PAGES_BLOCK = b"""    # Client V6, the only player page, and its scripts.
+    location = /play { proxy_pass http://127.0.0.1:8080; }
+    location = /play/ { proxy_pass http://127.0.0.1:8080; }
+    location = /play/app.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /play/seat.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/input.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/media.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/spectator.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/carousel.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/app-logo.png {
+        proxy_read_timeout 5m;
+        send_timeout 5m;
+        proxy_pass http://127.0.0.1:8080;
+    }
+    # The earlier public pages; the control plane redirects them to /play with
+    # their game and seat.
+    location = /client-v5 { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/ { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4 { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4/ { proxy_pass http://127.0.0.1:8080; }
+    # The browser-seat API and tester sign-up keep their /client-v2 paths.
+    location = /client-v2/bootstrap { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/webrtc-config { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/tester-access { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/tester-access.js { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/tester-access.css { proxy_pass http://127.0.0.1:8080; }
+"""
+OLD_PAGES_BLOCK = b"""    location = /client-v5 { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/ { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/experience.js { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v5/app-logo.png {
+        proxy_read_timeout 5m;
+        send_timeout 5m;
+        proxy_pass http://127.0.0.1:8080;
+    }
+    location = /play { proxy_pass http://127.0.0.1:8080; }
+    location = /play/ { proxy_pass http://127.0.0.1:8080; }
+    location = /play/app.js { proxy_pass http://127.0.0.1:8080; }
+    location = /play/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4 { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4/ { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4/experience.js { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v4/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v3/experience.js { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v3/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/experience.js { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/styles.css { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/bootstrap { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/webrtc-config { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/tester-access { proxy_pass http://127.0.0.1:8080; }
+    location = /client-v2/tester-access.js { proxy_pass http://127.0.0.1:8080; }
+    location ~ ^/client/(app\\.js|input\\.js|media\\.js|spectator\\.js|carousel\\.js|styles\\.css)$ {
+        proxy_pass http://127.0.0.1:8080;
+    }
+"""
 
 # Client V6 browse (/play). Configs from before it lack exactly these lines.
 PLAY_BLOCK = b"""    location = /play { proxy_pass http://127.0.0.1:8080; }
@@ -126,14 +189,22 @@ def replaced(config, old, new):
     return config.replace(old, new)
 
 
+def before_removal():
+    """The config live until the old client pages were removed (ADR-0012)."""
+    config = replaced(candidate(), ROOT_TO_PLAY, ROOT_TO_V5)
+    config = replaced(config, PAGES_BLOCK, OLD_PAGES_BLOCK)
+    return replaced(config, ADMIN_BLOCK, ATTRACT_ADMIN_BLOCK)
+
+
 def previous_candidates():
     """Earlier managed public configs, accepted only as upgrade sources."""
-    before_play = replaced(candidate(), PLAY_BLOCK, b"")
-    before_admin = replaced(before_play, ADMIN_BLOCK, b"")
+    removal = before_removal()
+    before_play = replaced(removal, PLAY_BLOCK, b"")
+    before_admin = replaced(before_play, ATTRACT_ADMIN_BLOCK, b"")
     before_artwork = replaced(replaced(before_admin, LONG_LOGO, SHORT_LOGO), ARTWORK_ASSETS, b"")
-    admin_draft = replaced(before_play, ADMIN_BLOCK, DRAFT_ADMIN_BLOCK)
-    before_attract = replaced(before_play, ADMIN_BLOCK, PRE_ATTRACT_ADMIN_BLOCK)
-    return (before_play, before_admin, before_artwork, admin_draft, before_attract)
+    admin_draft = replaced(before_play, ATTRACT_ADMIN_BLOCK, DRAFT_ADMIN_BLOCK)
+    before_attract = replaced(before_play, ATTRACT_ADMIN_BLOCK, ADMIN_BLOCK)
+    return (removal, before_play, before_admin, before_artwork, admin_draft, before_attract)
 
 
 def preflight():
@@ -153,21 +224,25 @@ def preflight():
 
 # The newest route in the template. Only the new configuration serves it, so
 # waiting for it shows nginx's new workers are answering.
-NEWEST_PUBLIC_PATH = "/play"
+NEWEST_PUBLIC_PATH = "/play/seat.js"
 
 
 def verify_public():
     wait_for_status(200, NEWEST_PUBLIC_PATH)
     print("PASS: live protected client reached HTTP 200")
-    for path in ("/client-v4", "/play", "/client-v2/tester-access", "/client/app.js"):
+    for path in ("/play", "/play/seat.js", "/play/app-logo.png", "/client-v2/tester-access"):
         edge.require(edge.request(443, path), 200)
         print(f"PASS: live asset {path} returned 200")
-    for path in ("/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
+    edge.require_play_redirect(edge.request(443, "/"))
+    edge.require_play_redirect(edge.request(443, "/client-v5?seat=lobby&game=tmnt"), "seat=lobby&game=tmnt")
+    print("PASS: the site root and the old V5 address redirect to /play")
+    for path in ("/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat",
+                 "/client/app.js", "/client-v5/experience.js", "/api/v1/attract"):
         edge.require(edge.request(443, path), 404)
         print(f"PASS: blocked route {path} returned 404")
     edge.require(edge.request(443, "/admin"), 200)
     print("PASS: live admin returned 200")
-    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract", "/api/v1/admin/tester-invitations"):
+    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
         edge.require(edge.request(443, path), 401, "authentication_required")
         print(f"PASS: protected admin API {path} returned 401")
     edge.reject_service_tokens(443, setup)
@@ -183,7 +258,7 @@ def verify_staging():
     print("PASS: public arcade HTTPS restored to staging 503")
 
 
-def wait_for_status(status, path="/client-v4"):
+def wait_for_status(status, path="/play"):
     # nginx reload is asynchronous; allow old workers a short handover window.
     # `path` must answer `status` only under the target configuration: a path
     # both configurations serve alike would pass while old workers still answer.

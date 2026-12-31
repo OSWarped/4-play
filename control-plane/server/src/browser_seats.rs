@@ -33,306 +33,16 @@ struct Seats {
     networks: Vec<IpNet>,
     origins: Vec<String>,
     wan: Option<WanGate>,
-    attract: AttractConfig,
-}
-
-/// Environment variable for Client V5's attract-mode idle period, in seconds.
-pub const ATTRACT_IDLE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_IDLE_SECONDS";
-/// Idle seconds before Client V5 enters attract mode when unset.
-pub const DEFAULT_ATTRACT_IDLE_SECONDS: u32 = 45;
-pub(crate) const MIN_ATTRACT_IDLE_SECONDS: u32 = 5;
-pub(crate) const MAX_ATTRACT_IDLE_SECONDS: u32 = 60 * 60;
-
-/// `0` (attract mode off) or 5..=3600 seconds; shared by the env var and Admin.
-pub(crate) fn valid_attract_idle_seconds(seconds: u32) -> bool {
-    seconds == 0 || (MIN_ATTRACT_IDLE_SECONDS..=MAX_ATTRACT_IDLE_SECONDS).contains(&seconds)
-}
-
-/// Parses the attract idle period: unset keeps the default, `0` disables attract
-/// mode, and otherwise whole seconds from 5 to 3600 are accepted.
-fn attract_idle_seconds(value: Option<&str>) -> Result<u32, String> {
-    let Some(value) = value else {
-        return Ok(DEFAULT_ATTRACT_IDLE_SECONDS);
-    };
-    let invalid = || {
-        format!(
-            "{ATTRACT_IDLE_ENVIRONMENT_VARIABLE} must be 0 (disabled) or whole seconds from \
-             {MIN_ATTRACT_IDLE_SECONDS} to {MAX_ATTRACT_IDLE_SECONDS}"
-        )
-    };
-    let seconds = value.trim().parse::<u32>().map_err(|_| invalid())?;
-    if !valid_attract_idle_seconds(seconds) {
-        return Err(invalid());
-    }
-    Ok(seconds)
-}
-
-/// Environment variable for how long each Client V5 attract slide shows, in seconds.
-pub const ATTRACT_SLIDE_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_SLIDE_SECONDS";
-/// Seconds each attract slide shows when unset.
-pub const DEFAULT_ATTRACT_SLIDE_SECONDS: u32 = 10;
-pub(crate) const MIN_ATTRACT_SLIDE_SECONDS: u32 = 3;
-pub(crate) const MAX_ATTRACT_SLIDE_SECONDS: u32 = 5 * 60;
-
-/// 3..=300 seconds; shared by the env var and Admin.
-pub(crate) fn valid_attract_slide_seconds(seconds: u32) -> bool {
-    (MIN_ATTRACT_SLIDE_SECONDS..=MAX_ATTRACT_SLIDE_SECONDS).contains(&seconds)
-}
-
-/// Parses the slide rotation interval: unset keeps the default, otherwise whole
-/// seconds from 3 to 300 are accepted.
-fn attract_slide_seconds(value: Option<&str>) -> Result<u32, String> {
-    let Some(value) = value else {
-        return Ok(DEFAULT_ATTRACT_SLIDE_SECONDS);
-    };
-    value
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|seconds| valid_attract_slide_seconds(*seconds))
-        .ok_or_else(|| {
-            format!(
-                "{ATTRACT_SLIDE_ENVIRONMENT_VARIABLE} must be whole seconds from \
-                 {MIN_ATTRACT_SLIDE_SECONDS} to {MAX_ATTRACT_SLIDE_SECONDS}"
-            )
-        })
-}
-
-/// Environment variable for how Client V5 changes from one attract slide to the next.
-pub const ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_TRANSITION";
-
-/// How one attract slide gives way to the next. Reduced-motion seats always cut.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum AttractTransition {
-    /// The artwork changes at once and the title and description rise in.
-    #[default]
-    Rise,
-    /// The artwork, title and description fade in together.
-    Fade,
-    /// Everything changes at once, with no animation.
-    Cut,
-}
-
-impl AttractTransition {
-    pub(crate) const NAMES: &str = "rise, fade or cut";
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Rise => "rise",
-            Self::Fade => "fade",
-            Self::Cut => "cut",
-        }
-    }
-}
-
-/// Parses the transition: unset keeps `rise`; names are case-insensitive.
-fn attract_transition(value: Option<&str>) -> Result<AttractTransition, String> {
-    let Some(value) = value else {
-        return Ok(AttractTransition::default());
-    };
-    match value.trim().to_ascii_lowercase().as_str() {
-        "rise" => Ok(AttractTransition::Rise),
-        "fade" => Ok(AttractTransition::Fade),
-        "cut" => Ok(AttractTransition::Cut),
-        _ => Err(format!(
-            "{ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE} must be {}",
-            AttractTransition::NAMES
-        )),
-    }
-}
-
-/// Environment variable for the slide transition's easing curve.
-pub const ATTRACT_EASING_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_EASING";
-
-/// The CSS easing a rise or fade transition uses. A fixed set of standard
-/// keywords, so nothing free-form reaches the stylesheet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum AttractEasing {
-    Ease,
-    EaseIn,
-    /// Fast start, gentle finish: what both transitions used before this setting.
-    #[default]
-    EaseOut,
-    EaseInOut,
-    Linear,
-}
-
-impl AttractEasing {
-    pub(crate) const NAMES: &str = "ease, ease-in, ease-out, ease-in-out or linear";
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Ease => "ease",
-            Self::EaseIn => "ease-in",
-            Self::EaseOut => "ease-out",
-            Self::EaseInOut => "ease-in-out",
-            Self::Linear => "linear",
-        }
-    }
-}
-
-/// Parses the easing: unset keeps `ease-out`; names are case-insensitive.
-fn attract_easing(value: Option<&str>) -> Result<AttractEasing, String> {
-    let Some(value) = value else {
-        return Ok(AttractEasing::default());
-    };
-    match value.trim().to_ascii_lowercase().as_str() {
-        "ease" => Ok(AttractEasing::Ease),
-        "ease-in" => Ok(AttractEasing::EaseIn),
-        "ease-out" => Ok(AttractEasing::EaseOut),
-        "ease-in-out" => Ok(AttractEasing::EaseInOut),
-        "linear" => Ok(AttractEasing::Linear),
-        _ => Err(format!(
-            "{ATTRACT_EASING_ENVIRONMENT_VARIABLE} must be {}",
-            AttractEasing::NAMES
-        )),
-    }
-}
-
-/// Environment variable for the order attract slides show in.
-pub const ATTRACT_ORDER_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_ORDER";
-
-/// The order attract slides show in. Games with a live session always come first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum AttractOrder {
-    /// Library order, or the order Admin chose the games in.
-    #[default]
-    Library,
-    /// By sort title, or by name when a game has none.
-    Alphabetical,
-    /// A new random order each time attract mode starts and each cycle.
-    Shuffle,
-}
-
-impl AttractOrder {
-    pub(crate) const NAMES: &str = "library, alphabetical or shuffle";
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Library => "library",
-            Self::Alphabetical => "alphabetical",
-            Self::Shuffle => "shuffle",
-        }
-    }
-}
-
-/// Parses the slide order: unset keeps `library`; names are case-insensitive.
-fn attract_order(value: Option<&str>) -> Result<AttractOrder, String> {
-    let Some(value) = value else {
-        return Ok(AttractOrder::default());
-    };
-    match value.trim().to_ascii_lowercase().as_str() {
-        "library" => Ok(AttractOrder::Library),
-        "alphabetical" => Ok(AttractOrder::Alphabetical),
-        "shuffle" => Ok(AttractOrder::Shuffle),
-        _ => Err(format!(
-            "{ATTRACT_ORDER_ENVIRONMENT_VARIABLE} must be {}",
-            AttractOrder::NAMES
-        )),
-    }
-}
-
-/// Environment variable for how long a slide transition animates, in milliseconds.
-pub const ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE: &str = "FOURPLAY_ATTRACT_TRANSITION_MS";
-pub(crate) const MIN_ATTRACT_TRANSITION_MS: u32 = 100;
-/// The shortest slide is 3 seconds, so a transition never outlasts its slide.
-pub(crate) const MAX_ATTRACT_TRANSITION_MS: u32 = 3_000;
-
-/// 100..=3000 milliseconds; shared by the env var and Admin.
-pub(crate) fn valid_attract_transition_ms(milliseconds: u32) -> bool {
-    (MIN_ATTRACT_TRANSITION_MS..=MAX_ATTRACT_TRANSITION_MS).contains(&milliseconds)
-}
-
-/// Parses the transition length. Unset keeps each style's own length
-/// (420 ms for rise, 700 ms for fade); cut has no animation to time.
-fn attract_transition_ms(value: Option<&str>) -> Result<Option<u32>, String> {
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    value
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|milliseconds| valid_attract_transition_ms(*milliseconds))
-        .map(Some)
-        .ok_or_else(|| {
-            format!(
-                "{ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE} must be whole milliseconds from \
-                 {MIN_ATTRACT_TRANSITION_MS} to {MAX_ATTRACT_TRANSITION_MS}"
-            )
-        })
-}
-
-/// Client V5 attract-mode server settings, validated once at startup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct AttractConfig {
-    idle_seconds: u32,
-    slide_seconds: u32,
-    transition: AttractTransition,
-    /// `None` keeps the transition style's own length.
-    transition_ms: Option<u32>,
-    easing: AttractEasing,
-    order: AttractOrder,
-}
-
-impl Default for AttractConfig {
-    fn default() -> Self {
-        Self {
-            idle_seconds: DEFAULT_ATTRACT_IDLE_SECONDS,
-            slide_seconds: DEFAULT_ATTRACT_SLIDE_SECONDS,
-            transition: AttractTransition::default(),
-            transition_ms: None,
-            easing: AttractEasing::default(),
-            order: AttractOrder::default(),
-        }
-    }
-}
-
-impl AttractConfig {
-    /// Reads each setting by its environment variable name through `lookup`.
-    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        Ok(Self {
-            idle_seconds: attract_idle_seconds(
-                lookup(ATTRACT_IDLE_ENVIRONMENT_VARIABLE).as_deref(),
-            )?,
-            slide_seconds: attract_slide_seconds(
-                lookup(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE).as_deref(),
-            )?,
-            transition: attract_transition(
-                lookup(ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE).as_deref(),
-            )?,
-            transition_ms: attract_transition_ms(
-                lookup(ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE).as_deref(),
-            )?,
-            easing: attract_easing(lookup(ATTRACT_EASING_ENVIRONMENT_VARIABLE).as_deref())?,
-            order: attract_order(lookup(ATTRACT_ORDER_ENVIRONMENT_VARIABLE).as_deref())?,
-        })
-    }
-
-    fn from_environment() -> Result<Self, String> {
-        Self::from_lookup(|name| std::env::var(name).ok())
-    }
 }
 
 /// Empty settings disable automatic enrollment. No forwarded headers are trusted.
-/// Uses the default attract timings.
 pub fn with_browser_seats(
     app: Router,
     secret: String,
     networks: &str,
     origins: &str,
 ) -> Result<Router, String> {
-    browser_router(
-        app,
-        secret,
-        networks,
-        origins,
-        None,
-        AttractConfig::default(),
-    )
+    browser_router(app, secret, networks, origins, None)
 }
 
 pub async fn with_wan_browser_seats(
@@ -342,14 +52,11 @@ pub async fn with_wan_browser_seats(
     origins: &str,
     config: Option<WanTesterConfig>,
 ) -> Result<Router, String> {
-    // Read here, beside the other browser-seat settings, so a bad value fails
-    // startup with the same error path.
-    let attract = AttractConfig::from_environment()?;
     let wan = match config {
         Some(config) => Some(WanGate::open(config).await?),
         None => None,
     };
-    browser_router(app, secret, networks, origins, wan, attract)
+    browser_router(app, secret, networks, origins, wan)
 }
 
 fn browser_router(
@@ -358,7 +65,6 @@ fn browser_router(
     networks: &str,
     origins: &str,
     wan: Option<WanGate>,
-    attract: AttractConfig,
 ) -> Result<Router, String> {
     let networks = networks
         .split(',')
@@ -395,31 +101,32 @@ fn browser_router(
         networks,
         origins,
         wan,
-        attract,
     };
     Ok(app.merge(
         Router::new()
-            .route("/client-v2", get(index))
-            .route("/client-v2/", get(index))
-            .route("/client-v2/experience.js", get(script))
-            .route("/client-v2/styles.css", get(styles))
-            .route("/client-v3", get(grid_index))
-            .route("/client-v3/", get(grid_index))
-            .route("/client-v3/experience.js", get(grid_script))
-            .route("/client-v3/styles.css", get(grid_styles))
-            .route("/client-v4", get(minimal_index))
-            .route("/client-v4/", get(minimal_index))
-            .route("/client-v4/experience.js", get(minimal_script))
-            .route("/client-v4/styles.css", get(minimal_styles))
-            .route("/client-v5", get(floating_index))
-            .route("/client-v5/", get(floating_index))
-            .route("/client-v5/experience.js", get(floating_script))
-            .route("/client-v5/styles.css", get(floating_styles))
-            .route("/client-v5/app-logo.png", get(floating_logo))
+            .route("/", get(to_play))
             .route("/play", get(play_index))
             .route("/play/", get(play_index))
             .route("/play/app.js", get(play_script))
             .route("/play/styles.css", get(play_styles))
+            .route("/play/seat.js", get(play_seat))
+            .route("/play/input.js", get(play_input))
+            .route("/play/media.js", get(play_media))
+            .route("/play/spectator.js", get(play_spectator))
+            .route("/play/carousel.js", get(play_carousel))
+            .route("/play/app-logo.png", get(play_logo))
+            .route("/client", get(to_play))
+            .route("/client/", get(to_play))
+            .route("/client-v2", get(to_play))
+            .route("/client-v2/", get(to_play))
+            .route("/client-v3", get(to_play))
+            .route("/client-v3/", get(to_play))
+            .route("/client-v4", get(to_play))
+            .route("/client-v4/", get(to_play))
+            .route("/client-v5", get(to_play))
+            .route("/client-v5/", get(to_play))
+            .route("/webrtc-test", get(to_play))
+            .route("/webrtc-test/", get(to_play))
             .route("/client-v2/bootstrap", post(bootstrap))
             .route("/client-v2/webrtc-config", get(media_config))
             .route(
@@ -427,6 +134,7 @@ fn browser_router(
                 get(tester_page).post(tester_enroll),
             )
             .route("/client-v2/tester-access.js", get(tester_script))
+            .route("/client-v2/tester-access.css", get(tester_styles))
             .route(
                 "/api/v1/admin/tester-invitations",
                 get(admin_list_invitations).post(admin_issue_invitation),
@@ -551,103 +259,52 @@ async fn admin_revoke_invitation(
     }
 }
 
-async fn index() -> Response {
-    protected_response(
-        (
-            [("content-type", "text/html; charset=utf-8")],
-            browser_html(),
-        )
-            .into_response(),
-    )
-}
-fn browser_html() -> String {
-    include_str!("../static/client/index.html")
-        .replace("<body>", "<body data-client-version=\"2\">")
-        .replace("</head>", "<link rel=\"stylesheet\" href=\"/client-v2/styles.css\" /></head>")
-        .replace("<script src=\"/client/app.js\"", "<script src=\"/client-v2/experience.js\" defer></script>\n<script src=\"/client/app.js\"")
-}
-async fn grid_index() -> Response {
-    protected_response(
-        ([("content-type", "text/html; charset=utf-8")], grid_html()).into_response(),
-    )
-}
-fn grid_html() -> String {
-    browser_html()
-        .replace("data-client-version=\"2\"", "data-client-version=\"2\" data-client-layout=\"grid\"")
-        .replace("<title>4-Play Seat Client</title>", "<title>4-Play Arcade | V3</title>")
-        .replace("</head>", "<link rel=\"stylesheet\" href=\"/client-v3/styles.css\" /></head>")
-        .replace("<script src=\"/client/app.js\"", "<script src=\"/client-v3/experience.js\" defer></script>\n<script src=\"/client/app.js\"")
-}
-fn minimal_html() -> String {
-    grid_html()
-        .replace("data-client-layout=\"grid\"", "data-client-layout=\"grid\" data-client-skin=\"minimal\"")
-        .replace("4-Play Arcade | V3", "4-Play Arcade | V4")
-        .replace("</head>", "<link rel=\"stylesheet\" href=\"/client-v4/styles.css\" /></head>")
-        .replace("<script src=\"/client/app.js\"", "<script src=\"/client-v4/experience.js\" defer></script>\n<script src=\"/client/app.js\"")
-}
-async fn minimal_index() -> Response {
-    let html = minimal_html();
-    protected_response(([("content-type", "text/html; charset=utf-8")], html).into_response())
-}
-async fn minimal_script() -> Response {
-    super::static_response(
-        "text/javascript; charset=utf-8",
-        include_str!("../static/client-v4/experience.js"),
-    )
-}
-async fn minimal_styles() -> Response {
-    super::static_response(
-        "text/css; charset=utf-8",
-        include_str!("../static/client-v4/styles.css"),
-    )
+/// The query keys an old page address may carry over to `/play`, each checked as
+/// `/play` checks it: a game ID, a seat name, or TV mode.
+fn carried_over(key: &str, value: &str) -> bool {
+    let id = |extra: &str, max: usize| {
+        (1..=max).contains(&value.len())
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c) || extra.contains(c))
+    };
+    match key {
+        "game" => id("", 64),
+        "seat" => id(" ", 64),
+        "mode" => value == "tv",
+        _ => false,
+    }
 }
 
-async fn floating_index(State(state): State<Seats>) -> Response {
-    let generation = format!(
-        "data-client-skin=\"minimal\" data-client-generation=\"5\" \
-         data-attract-idle-seconds=\"{}\" data-attract-slide-seconds=\"{}\" \
-         data-attract-transition=\"{}\" data-attract-transition-ms=\"{}\" \
-         data-attract-easing=\"{}\" data-attract-order=\"{}\"",
-        state.attract.idle_seconds,
-        state.attract.slide_seconds,
-        state.attract.transition.as_str(),
-        // Empty keeps the transition style's own length.
-        state
-            .attract
-            .transition_ms
-            .map_or_else(String::new, |milliseconds| milliseconds.to_string()),
-        state.attract.easing.as_str(),
-        state.attract.order.as_str()
-    );
-    let html = minimal_html()
-        .replace("data-client-skin=\"minimal\"", &generation)
-        .replace("4-Play Arcade | V4", "4-Play Arcade | V5")
-        .replace("</head>", "<link rel=\"stylesheet\" href=\"/client-v5/styles.css\" /></head>")
-        .replace("<script src=\"/client/app.js\"", "<script src=\"/client-v5/experience.js\" defer></script>\n<script src=\"/client/app.js\"");
-    protected_response(([("content-type", "text/html; charset=utf-8")], html).into_response())
+/// `/play` with the old address's game, seat and TV mode; anything else is dropped.
+fn play_location(query: Option<&str>) -> String {
+    let mut target = reqwest::Url::parse("http://play.invalid/play").expect("static URL");
+    if let Some(query) = query {
+        let old = reqwest::Url::parse(&format!("http://play.invalid/?{query}")).ok();
+        let mut seen = Vec::new();
+        for (key, value) in old.iter().flat_map(|url| url.query_pairs()) {
+            if !seen.contains(&key) && carried_over(&key, value.trim()) {
+                target.query_pairs_mut().append_pair(&key, value.trim());
+                seen.push(key);
+            }
+        }
+    }
+    match target.query() {
+        Some(query) if !query.is_empty() => format!("/play?{query}"),
+        _ => "/play".to_owned(),
+    }
 }
-async fn floating_script() -> Response {
-    super::static_response(
-        "text/javascript; charset=utf-8",
-        include_str!("../static/client-v5/experience.js"),
-    )
+
+/// The site root and the removed client pages (`/client`, `/client-v2` to
+/// `/client-v5`, `/webrtc-test`) send the browser to `/play`.
+async fn to_play(request: Request<Body>) -> Response {
+    let location = play_location(request.uri().query());
+    protected_response((StatusCode::FOUND, [("location", location)]).into_response())
 }
-async fn floating_styles() -> Response {
-    super::static_response(
-        "text/css; charset=utf-8",
-        include_str!("../static/client-v5/styles.css"),
-    )
-}
-async fn floating_logo() -> Response {
-    (
-        [("content-type", "image/png")],
-        Body::from(include_bytes!("../static/client-v5/app-logo.png").as_slice()),
-    )
-        .into_response()
-}
-// Client V6, a standalone page (no layering over the V1 markup): the arcade wall
-// beside a spotlight panel. It reuses the V2 adapter and /client/carousel.js, and
-// reads only the existing proxy routes.
+
+// Client V6, the only player page: the arcade wall beside a spotlight panel and
+// the play screen. seat.js signs the browser in; the other scripts are the
+// shared input, media, menu and artwork modules.
 async fn play_index() -> Response {
     protected_response(
         (
@@ -669,29 +326,38 @@ async fn play_styles() -> Response {
         include_str!("../static/play/styles.css"),
     )
 }
-async fn grid_script() -> Response {
+async fn play_seat() -> Response {
     super::static_response(
         "text/javascript; charset=utf-8",
-        include_str!("../static/client-v3/experience.js"),
+        include_str!("../static/play/seat.js"),
     )
 }
-async fn grid_styles() -> Response {
-    super::static_response(
-        "text/css; charset=utf-8",
-        include_str!("../static/client-v3/styles.css"),
-    )
-}
-async fn script() -> Response {
+async fn play_input() -> Response {
     super::static_response(
         "text/javascript; charset=utf-8",
-        include_str!("../static/client-v2/experience.js"),
+        include_str!("../static/play/input.js"),
     )
 }
-async fn styles() -> Response {
+async fn play_media() -> Response {
     super::static_response(
-        "text/css; charset=utf-8",
-        include_str!("../static/client-v2/styles.css"),
+        "text/javascript; charset=utf-8",
+        include_str!("../static/play/media.js"),
     )
+}
+async fn play_spectator() -> Response {
+    super::static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/play/spectator.js"),
+    )
+}
+async fn play_carousel() -> Response {
+    super::static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/play/carousel.js"),
+    )
+}
+async fn play_logo() -> Response {
+    ([("content-type", "image/png")], Body::from(super::APP_LOGO)).into_response()
 }
 
 fn fail(status: StatusCode, message: &str) -> Response {
@@ -789,6 +455,13 @@ async fn tester_script() -> Response {
     super::static_response(
         "text/javascript; charset=utf-8",
         include_str!("../static/client-v2/tester-access.js"),
+    )
+}
+
+async fn tester_styles() -> Response {
+    super::static_response(
+        "text/css; charset=utf-8",
+        include_str!("../static/client-v2/tester-access.css"),
     )
 }
 
@@ -1037,7 +710,7 @@ fn allowed(method: &Method, path: &str) -> bool {
     if method == Method::GET
         && (matches!(
             path,
-            "games" | "active-sessions" | "attract" | "experimental/webrtc/status"
+            "games" | "active-sessions" | "experimental/webrtc/status"
         ) || path.starts_with("assets/"))
     {
         return true;
@@ -1583,336 +1256,87 @@ mod tests {
     }
 
     #[test]
-    fn attract_idle_accepts_default_disabled_and_bounded_seconds() {
-        assert_eq!(attract_idle_seconds(None), Ok(DEFAULT_ATTRACT_IDLE_SECONDS));
-        assert_eq!(attract_idle_seconds(Some("0")), Ok(0));
-        assert_eq!(attract_idle_seconds(Some("5")), Ok(5));
-        assert_eq!(attract_idle_seconds(Some(" 120 ")), Ok(120));
-        assert_eq!(attract_idle_seconds(Some("3600")), Ok(3600));
-        for value in ["4", "3601", "-1", "1.5", "", "soon"] {
-            assert!(attract_idle_seconds(Some(value)).is_err(), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn attract_slides_accept_default_and_bounded_seconds() {
+    fn old_addresses_carry_only_a_valid_game_seat_and_tv_mode() {
+        assert_eq!(play_location(None), "/play");
+        assert_eq!(play_location(Some("")), "/play");
         assert_eq!(
-            attract_slide_seconds(None),
-            Ok(DEFAULT_ATTRACT_SLIDE_SECONDS)
-        );
-        assert_eq!(attract_slide_seconds(Some("3")), Ok(3));
-        assert_eq!(attract_slide_seconds(Some(" 25 ")), Ok(25));
-        assert_eq!(attract_slide_seconds(Some("300")), Ok(300));
-        for value in ["0", "2", "301", "-5", "7.5", "", "slow"] {
-            let error = attract_slide_seconds(Some(value)).unwrap_err();
-            assert!(
-                error.contains(ATTRACT_SLIDE_ENVIRONMENT_VARIABLE),
-                "{value:?}"
-            );
-        }
-    }
-
-    fn attract_config(settings: &[(&str, &str)]) -> Result<AttractConfig, String> {
-        AttractConfig::from_lookup(|name| {
-            settings
-                .iter()
-                .find(|(variable, _)| *variable == name)
-                .map(|(_, value)| (*value).to_owned())
-        })
-    }
-
-    #[test]
-    fn attract_timings_report_whichever_setting_is_bad() {
-        assert_eq!(attract_config(&[]), Ok(AttractConfig::default()));
-        assert_eq!(
-            attract_config(&[
-                (ATTRACT_IDLE_ENVIRONMENT_VARIABLE, "0"),
-                (ATTRACT_SLIDE_ENVIRONMENT_VARIABLE, "20"),
-                (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "fade"),
-                (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "1500"),
-                (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "linear"),
-                (ATTRACT_ORDER_ENVIRONMENT_VARIABLE, "shuffle"),
-            ]),
-            Ok(AttractConfig {
-                idle_seconds: 0,
-                slide_seconds: 20,
-                transition: AttractTransition::Fade,
-                transition_ms: Some(1500),
-                easing: AttractEasing::Linear,
-                order: AttractOrder::Shuffle,
-            })
-        );
-        for (variable, bad) in [
-            (ATTRACT_IDLE_ENVIRONMENT_VARIABLE, "2"),
-            (ATTRACT_SLIDE_ENVIRONMENT_VARIABLE, "1"),
-            (ATTRACT_TRANSITION_ENVIRONMENT_VARIABLE, "wipe"),
-            (ATTRACT_TRANSITION_MS_ENVIRONMENT_VARIABLE, "50"),
-            (ATTRACT_EASING_ENVIRONMENT_VARIABLE, "bounce"),
-            (ATTRACT_ORDER_ENVIRONMENT_VARIABLE, "random"),
-        ] {
-            let error = attract_config(&[(variable, bad)]).unwrap_err();
-            assert!(error.contains(variable), "{variable}");
-        }
-    }
-
-    #[test]
-    fn attract_order_accepts_known_names_in_any_case() {
-        assert_eq!(attract_order(None), Ok(AttractOrder::Library));
-        for (value, order) in [
-            ("library", AttractOrder::Library),
-            (" Alphabetical ", AttractOrder::Alphabetical),
-            ("SHUFFLE", AttractOrder::Shuffle),
-        ] {
-            assert_eq!(attract_order(Some(value)), Ok(order), "{value:?}");
-            assert_eq!(attract_order(Some(order.as_str())), Ok(order));
-        }
-        for value in ["", "random", "alpha", "chosen"] {
-            let error = attract_order(Some(value)).unwrap_err();
-            assert!(
-                error.contains("library, alphabetical or shuffle"),
-                "{value:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn attract_easing_accepts_css_keywords_in_any_case() {
-        assert_eq!(attract_easing(None), Ok(AttractEasing::EaseOut));
-        for (value, easing) in [
-            ("ease", AttractEasing::Ease),
-            ("ease-in", AttractEasing::EaseIn),
-            ("ease-out", AttractEasing::EaseOut),
-            (" Ease-In-Out ", AttractEasing::EaseInOut),
-            ("LINEAR", AttractEasing::Linear),
-        ] {
-            assert_eq!(attract_easing(Some(value)), Ok(easing), "{value:?}");
-            assert_eq!(attract_easing(Some(easing.as_str())), Ok(easing));
-        }
-        for value in [
-            "",
-            "ease_out",
-            "cubic-bezier(0, 0, 1, 1)",
-            "steps(4)",
-            "bounce",
-        ] {
-            let error = attract_easing(Some(value)).unwrap_err();
-            assert!(error.contains("ease-in-out or linear"), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn attract_transition_length_accepts_bounded_milliseconds() {
-        assert_eq!(attract_transition_ms(None), Ok(None));
-        assert_eq!(attract_transition_ms(Some("100")), Ok(Some(100)));
-        assert_eq!(attract_transition_ms(Some(" 900 ")), Ok(Some(900)));
-        assert_eq!(attract_transition_ms(Some("3000")), Ok(Some(3000)));
-        for value in ["0", "99", "3001", "-200", "0.5", "", "slow"] {
-            let error = attract_transition_ms(Some(value)).unwrap_err();
-            assert!(error.contains("100 to 3000"), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn attract_transition_accepts_known_names_in_any_case() {
-        assert_eq!(attract_transition(None), Ok(AttractTransition::Rise));
-        assert_eq!(
-            attract_transition(Some("rise")),
-            Ok(AttractTransition::Rise)
+            play_location(Some("seat=lobby&game=tmnt")),
+            "/play?seat=lobby&game=tmnt"
         );
         assert_eq!(
-            attract_transition(Some(" FADE ")),
-            Ok(AttractTransition::Fade)
+            play_location(Some("seat=Living+Room&mode=tv")),
+            "/play?seat=Living+Room&mode=tv"
         );
-        assert_eq!(attract_transition(Some("Cut")), Ok(AttractTransition::Cut));
-        for value in ["", "none", "wipe", "fade-in"] {
-            let error = attract_transition(Some(value)).unwrap_err();
-            assert!(error.contains("rise, fade or cut"), "{value:?}");
-        }
-    }
-
-    async fn v5_page(app: Router) -> String {
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/client-v5")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        String::from_utf8(
-            to_bytes(response.into_body(), 1024 * 1024)
-                .await
-                .unwrap()
-                .to_vec(),
-        )
-        .unwrap()
+        // Unknown keys, bad values, repeats and credentials are dropped.
+        assert_eq!(
+            play_location(Some("token=abc&game=../admin&seat=a%2Fb&mode=desktop")),
+            "/play"
+        );
+        assert_eq!(
+            play_location(Some("game=tmnt&game=sf2&debug=1")),
+            "/play?game=tmnt"
+        );
+        assert_eq!(
+            play_location(Some(&format!("game={}", "a".repeat(65)))),
+            "/play"
+        );
+        assert_eq!(play_location(Some("game=%20sf2%20")), "/play?game=sf2");
     }
 
     #[tokio::test]
-    async fn v5_page_carries_configured_attract_timings() {
-        let inner = Router::new().route("/api/v1/{*path}", get(echo));
-        let timings = AttractConfig {
-            idle_seconds: 120,
-            slide_seconds: 25,
-            transition: AttractTransition::Fade,
-            transition_ms: Some(1200),
-            easing: AttractEasing::EaseInOut,
-            order: AttractOrder::Alphabetical,
-        };
-        let configured = browser_router(
-            inner.clone(),
-            SECRET.into(),
-            "192.168.20.0/24",
-            ORIGIN,
-            None,
-            timings,
-        )
-        .unwrap();
-        let text = v5_page(configured).await;
-        assert!(text.contains(
-            "data-client-generation=\"5\" data-attract-idle-seconds=\"120\" \
-             data-attract-slide-seconds=\"25\" data-attract-transition=\"fade\" \
-             data-attract-transition-ms=\"1200\" data-attract-easing=\"ease-in-out\" \
-             data-attract-order=\"alphabetical\""
-        ));
-
-        let disabled = AttractConfig {
-            idle_seconds: 0,
-            ..AttractConfig::default()
-        };
-        let disabled = browser_router(
-            inner,
-            SECRET.into(),
-            "192.168.20.0/24",
-            ORIGIN,
-            None,
-            disabled,
-        )
-        .unwrap();
-        assert!(
-            v5_page(disabled)
-                .await
-                .contains("data-attract-idle-seconds=\"0\" data-attract-slide-seconds=\"10\"")
-        );
-
-        // V4 shares the page template but has no attract mode.
-        let v4 = fixture()
-            .oneshot(
-                Request::builder()
-                    .uri("/client-v4")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let v4 = to_bytes(v4.into_body(), 1024 * 1024).await.unwrap();
-        let v4 = String::from_utf8_lossy(&v4);
-        assert!(!v4.contains("data-attract-idle-seconds"));
-        assert!(!v4.contains("data-attract-slide-seconds"));
-        assert!(!v4.contains("data-attract-transition"));
-        assert!(!v4.contains("data-attract-easing"));
-        assert!(!v4.contains("data-attract-order"));
-    }
-
-    #[tokio::test]
-    async fn default_browser_seats_use_default_attract_timings() {
-        let text = v5_page(fixture()).await;
-        assert!(text.contains(&format!(
-            "data-attract-idle-seconds=\"{DEFAULT_ATTRACT_IDLE_SECONDS}\" \
-             data-attract-slide-seconds=\"{DEFAULT_ATTRACT_SLIDE_SECONDS}\" \
-             data-attract-transition=\"rise\" data-attract-transition-ms=\"\" \
-             data-attract-easing=\"ease-out\" data-attract-order=\"library\""
-        )));
-    }
-
-    #[tokio::test]
-    async fn v2_assets_are_separate_and_never_embed_server_credentials() {
+    async fn the_root_and_removed_client_pages_send_the_browser_to_play() {
         let app = fixture();
-        for path in [
-            "/client-v2",
-            "/client-v2/",
-            "/client-v2/experience.js",
-            "/client-v2/styles.css",
-            "/client-v3",
-            "/client-v3/",
-            "/client-v3/experience.js",
-            "/client-v3/styles.css",
-            "/client-v4",
-            "/client-v4/",
-            "/client-v4/experience.js",
-            "/client-v4/styles.css",
-            "/client-v5",
-            "/client-v5/",
-            "/client-v5/experience.js",
-            "/client-v5/styles.css",
-            "/client-v5/app-logo.png",
+        for (path, location) in [
+            ("/", "/play"),
+            ("/client", "/play"),
+            ("/client/", "/play"),
+            ("/client-v2", "/play"),
+            ("/client-v2/", "/play"),
+            ("/client-v3", "/play"),
+            ("/client-v4/", "/play"),
+            ("/client-v5", "/play"),
+            ("/client-v5/?seat=lobby", "/play?seat=lobby"),
+            (
+                "/client-v5?seat=lobby&game=tmnt",
+                "/play?seat=lobby&game=tmnt",
+            ),
+            ("/client?game=sf2&token=x", "/play?game=sf2"),
+            ("/webrtc-test", "/play"),
+            ("/webrtc-test/", "/play"),
         ] {
             let response = app
                 .clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let limit = if path.ends_with(".png") { 10 * 1024 * 1024 } else { 1024 * 1024 };
-            let bytes = to_bytes(response.into_body(), limit).await.unwrap();
-            if path.ends_with(".png") {
-                assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-                continue;
-            }
-            let text = String::from_utf8(bytes.to_vec()).unwrap();
-            assert!(!text.contains(SECRET));
-            if path == "/client-v5/styles.css" {
-                assert!(text.matches("grid-template-columns: auto 1fr").count() >= 2);
-                assert!(text.matches("grid-column: 1").count() >= 2);
-                assert!(text.matches("width: 8.5rem").count() >= 2);
-                assert!(text.matches("grid-template-columns: repeat(3").count() >= 3);
-                assert!(text.matches(".touch-system button").count() >= 2);
-                assert!(!text.contains("minmax(45%,1fr)"));
-                assert!(text.contains("grid-template-rows: auto minmax(0,1fr) auto"));
-            }
-            if path.ends_with("v2") || path.ends_with("v2/") {
-                assert!(text.contains("data-client-version=\"2\""));
-                assert!(
-                    text.find("/client-v2/experience.js").unwrap()
-                        < text.find("/client/app.js").unwrap()
-                );
-            }
-            if path.ends_with("v3") || path.ends_with("v3/") {
-                assert!(text.contains("data-client-layout=\"grid\""));
-                assert!(
-                    text.find("/client-v2/experience.js").unwrap()
-                        < text.find("/client-v3/experience.js").unwrap()
-                );
-                assert!(
-                    text.find("/client-v3/experience.js").unwrap()
-                        < text.find("/client/app.js").unwrap()
-                );
-            }
-            if path.ends_with("v4") || path.ends_with("v4/") {
-                assert!(text.contains("data-client-skin=\"minimal\""));
-                assert!(
-                    text.find("/client-v3/experience.js").unwrap()
-                        < text.find("/client-v4/experience.js").unwrap()
-                );
-                assert!(
-                    text.find("/client-v4/experience.js").unwrap()
-                        < text.find("/client/app.js").unwrap()
-                );
-            }
-            if path.ends_with("v5") || path.ends_with("v5/") {
-                assert!(text.contains("data-client-version=\"2\""));
-                assert!(text.contains("data-client-generation=\"5\""));
-                assert!(
-                    text.find("/client-v4/experience.js").unwrap()
-                        < text.find("/client-v5/experience.js").unwrap()
-                );
-                assert!(
-                    text.find("/client-v5/experience.js").unwrap()
-                        < text.find("/client/app.js").unwrap()
-                );
-            }
+            assert_eq!(response.status(), StatusCode::FOUND, "{path}");
+            assert_eq!(response.headers()["location"], location, "{path}");
+            assert_eq!(response.headers()["cache-control"], "no-store", "{path}");
+        }
+        // The old pages' own files are gone.
+        for path in [
+            "/client/app.js",
+            "/client/styles.css",
+            "/client/input.js",
+            "/client/media.js",
+            "/client/spectator.js",
+            "/client/carousel.js",
+            "/client-v2/experience.js",
+            "/client-v2/styles.css",
+            "/client-v3/experience.js",
+            "/client-v4/styles.css",
+            "/client-v5/experience.js",
+            "/client-v5/styles.css",
+            "/client-v5/app-logo.png",
+            "/webrtc-test/app.js",
+            "/webrtc-test/styles.css",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
         }
     }
 
@@ -1936,7 +1360,6 @@ mod tests {
             )
             .unwrap();
             assert!(!text.contains(SECRET));
-            assert!(text.contains("data-client-version=\"2\""));
             assert!(text.contains("data-client-generation=\"6\""));
             let scripts: Vec<_> = text
                 .match_indices("<script src=\"")
@@ -1945,18 +1368,18 @@ mod tests {
             assert_eq!(
                 scripts,
                 [
-                    "/client/input.js",
-                    "/client/media.js",
-                    "/client/spectator.js",
-                    "/client/carousel.js",
-                    "/client-v2/experience.js",
+                    "/play/input.js",
+                    "/play/media.js",
+                    "/play/spectator.js",
+                    "/play/carousel.js",
+                    "/play/seat.js",
                     "/play/app.js"
                 ]
             );
-            // No layering over the earlier clients' markup or scripts: the play
-            // screen uses only the shared media, input and spectator modules.
-            assert!(!text.contains("/client/app.js"));
-            assert!(!text.contains("client-v5/experience.js"));
+            // Everything the page loads is its own: no earlier client's files.
+            assert!(!text.contains("/client/"));
+            assert!(!text.contains("/client-v"));
+            assert!(text.contains("src=\"/play/app-logo.png\""));
             // The arcade: filters, sort, the wall, the flyer viewer, focus mode's
             // letter picker and the play screen.
             for id in [
@@ -1987,6 +1410,20 @@ mod tests {
                 "clientGeneration !== \"6\"",
             ),
             ("/play/styles.css", "text/css", ".cabinet.joinable::after"),
+            (
+                "/play/seat.js",
+                "text/javascript",
+                "root.FourPlaySeat = api",
+            ),
+            ("/play/input.js", "text/javascript", "FourPlayBrowserInput"),
+            (
+                "/play/media.js",
+                "text/javascript",
+                "FourPlayBrowserMediaMonitor",
+            ),
+            ("/play/spectator.js", "text/javascript", "FourPlaySpectator"),
+            ("/play/carousel.js", "text/javascript", "FourPlayCarousel"),
+            ("/client-v2/tester-access.css", "text/css", "Tester sign-up"),
         ] {
             let response = app
                 .clone()
@@ -2008,7 +1445,22 @@ mod tests {
             )
             .unwrap();
             assert!(text.contains(marker), "{path}");
+            assert!(!text.contains(SECRET), "{path}");
         }
+        let logo = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/play/app-logo.png")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logo.status(), StatusCode::OK);
+        assert_eq!(logo.headers()["content-type"], "image/png");
+        let bytes = to_bytes(logo.into_body(), 10 * 1024 * 1024).await.unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         for path in [
             "/play/unknown",
             "/play/lab/arcade",
@@ -2073,22 +1525,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn browser_cookies_can_read_but_not_change_attract_settings() {
+    async fn browser_cookies_cannot_reach_the_removed_attract_settings() {
         let app = fixture();
         let (cookie, _) = enroll(app.clone()).await;
-        let read = app
-            .clone()
-            .oneshot(request(
-                Method::GET,
-                "/client-v2/api/attract",
-                Some(&cookie),
-                "192.168.20.10",
-                ORIGIN,
-            ))
-            .await
-            .unwrap();
-        assert_eq!(read.status(), StatusCode::OK);
-        for method in [Method::PUT, Method::POST, Method::DELETE] {
+        for method in [Method::GET, Method::PUT, Method::POST, Method::DELETE] {
             let response = app
                 .clone()
                 .oneshot(request(
@@ -2100,7 +1540,12 @@ mod tests {
                 ))
                 .await
                 .unwrap();
+            // GET, POST and DELETE are refused as off the allow-list; PUT is
+            // not a facade method at all.
             assert!(!response.status().is_success(), "{method}");
+            if method == Method::GET {
+                assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            }
         }
     }
 
@@ -2314,7 +1759,6 @@ mod tests {
             networks: vec![],
             origins: vec![],
             wan: None,
-            attract: AttractConfig::default(),
         };
         let id = Uuid::new_v4();
         let issued = state.issue(id, 100, true);

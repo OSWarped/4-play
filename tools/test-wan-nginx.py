@@ -18,7 +18,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "deploy/nginx/arcade-public.conf.
 # Raw API paths the Admin console calls (static/admin/*.js); all must pass the edge.
 ADMIN_API_PATHS = [
     "/api/v1/games", "/api/v1/games/aliens/metadata", "/api/v1/games/aliens/metadata/thegamesdb/stage",
-    "/api/v1/runtime-hosts", "/api/v1/sessions", "/api/v1/active-sessions", "/api/v1/attract",
+    "/api/v1/runtime-hosts", "/api/v1/sessions", "/api/v1/active-sessions",
     "/api/v1/sessions/cleanup-stale",
     "/api/v1/experimental/webrtc/status", "/api/v1/sessions/s1", "/api/v1/sessions/s1/notes",
     "/api/v1/sessions/s1/stop", "/api/v1/sessions/s1/spectators", "/api/v1/sessions/s1/spectators/g1",
@@ -33,6 +33,8 @@ BLOCKED_API_PATHS = [
     "/api/v1/runtime-hosts/reference-linux/sessions/s1/state", "/api/v1/sessions/s1/webrtc/offer",
     "/api/v1/sessions/s1/player-slots/1/release", "/api/v1/experimental/webrtc/test-pattern/offer",
     "/api/v1/games/aliens", "/api/v1",
+    # Client V5's attract settings were removed with it (ADR-0012).
+    "/api/v1/attract",
 ]
 
 
@@ -97,7 +99,7 @@ class NginxTests(unittest.TestCase):
 
     def test_every_api_path_in_the_admin_console_passes_the_edge(self):
         # A route added to Admin without the allowlist would 404 only through the
-        # edge (as /api/v1/attract did), so read the paths from the console itself.
+        # edge (as /api/v1/attract once did), so read the paths from the console itself.
         config = SOURCE.read_text(encoding="utf-8")
         pattern = re.compile(next(match for match, _ in locations(config) if match.startswith("~ ^/api/v1/"))[2:])
         admin = Path(__file__).resolve().parents[1] / "control-plane/server/static/admin"
@@ -106,25 +108,30 @@ class NginxTests(unittest.TestCase):
             for literal in re.findall(r"[\"'`](/api/v1/[^\"'` ?]*)", script.read_text(encoding="utf-8")):
                 path = re.sub(r"\$\{[^}]*\}", "x", literal)
                 found.add(path + "x" if path.endswith("/") else path)
-        self.assertIn("/api/v1/attract", found)
+        self.assertNotIn("/api/v1/attract", found)
         self.assertGreater(len(found), 20)
         for path in sorted(found):
             self.assertRegex(path, pattern, f"Admin calls {path}, which the edge would block")
 
-    def test_root_opens_the_latest_client(self):
+    def test_root_opens_play(self):
         config = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("location = / { return 302 /client-v5; }", config)
+        self.assertIn("location = / { return 302 /play; }", config)
         # The redirect target must itself be proxied, or the root would land on a 404.
-        self.assertIn("location = /client-v5 { proxy_pass http://127.0.0.1:8080; }", config)
+        self.assertIn("location = /play { proxy_pass http://127.0.0.1:8080; }", config)
 
-    def test_v6_browse_is_proxied_by_exact_paths(self):
+    def test_play_is_proxied_by_exact_paths_and_the_old_pages_are_gone(self):
         config = SOURCE.read_text(encoding="utf-8")
-        for path in ("/play", "/play/", "/play/app.js", "/play/styles.css"):
+        for path in ("/play", "/play/", "/play/app.js", "/play/styles.css", "/play/seat.js", "/play/input.js",
+                     "/play/media.js", "/play/spectator.js", "/play/carousel.js"):
             self.assertIn(f"location = {path} {{ proxy_pass http://127.0.0.1:8080; }}", config)
+        self.assertIn("location = /play/app-logo.png {", config)
         # Exact matches only: no prefix route may expose other /play paths.
         self.assertNotRegex(config, r"location (\^~ |~ )?/play")
-        # The root still opens V5 until V6 can play.
-        self.assertIn("location = / { return 302 /client-v5; }", config)
+        # The old V4 and V5 addresses reach the control plane only to be redirected;
+        # no earlier client's files or the shared /client/ scripts are routed.
+        for path in ("/client-v5", "/client-v5/", "/client-v4", "/client-v4/"):
+            self.assertIn(f"location = {path} {{ proxy_pass http://127.0.0.1:8080; }}", config)
+        self.assertNotRegex(config, r"/client-v[2-5]/(experience\.js|styles\.css|app-logo\.png)|/client/|/client-v3|/webrtc-test")
 
     def test_live_isolated_tls_route_allowlist_and_edge_headers(self):
         nginx = shutil.which("nginx") or ("/usr/sbin/nginx" if Path("/usr/sbin/nginx").is_file() else None)
@@ -188,7 +195,8 @@ class NginxTests(unittest.TestCase):
                     except OSError:
                         if time.monotonic() >= deadline: self.fail("Isolated nginx failed to start")
                         time.sleep(.05)
-                for path in ["/client", "/client-v4/unknown", "/play/unknown", "/play/app.json", "/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"]:
+                for path in ["/client", "/client/app.js", "/client-v5/experience.js", "/webrtc-test", "/api/v1/attract",
+                             "/client-v4/unknown", "/play/unknown", "/play/app.json", "/sessions/123/offer", "/api/v1/runtime-hosts/reference-linux/heartbeat"]:
                     with self.assertRaises(urllib.error.HTTPError) as error:
                         urllib.request.urlopen(f"https://127.0.0.1:{tls_port}{path}", context=context, timeout=3)
                     self.assertEqual(error.exception.code, 404)
@@ -227,7 +235,8 @@ class NginxTests(unittest.TestCase):
                         with self.assertRaises(urllib.error.HTTPError) as error:
                             urllib.request.urlopen(request, context=context, timeout=10)
                         self.assertEqual(error.exception.code, 413)
-                for path in ["/client-v4", "/play", "/play/", "/play/app.js", "/play/styles.css", "/client/app.js", "/client-v2/tester-access", "/client-v2/api/games"]:
+                for path in ["/client-v4", "/client-v5", "/play", "/play/", "/play/app.js", "/play/styles.css", "/play/seat.js",
+                             "/play/app-logo.png", "/client-v2/tester-access", "/client-v2/tester-access.css", "/client-v2/api/games"]:
                     request = urllib.request.Request(f"https://127.0.0.1:{tls_port}{path}", headers={
                         "Authorization":"Bearer should-not-pass", "X-4Play-Edge-Key":"forged", "X-4Play-Client-IP":"8.8.8.8",
                         "Forwarded":"for=8.8.8.8", "X-Forwarded-For":"8.8.8.8", "X-4Play-Media-Profile":"wan"})

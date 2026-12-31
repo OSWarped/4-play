@@ -42,56 +42,6 @@
       <section class="admin-view" data-admin-view="library" hidden>
         <div class="library-toolbar"><input id="game-filter" type="search" placeholder="Search games" aria-label="Search games" /><button id="open-game-import" type="button">Add game</button></div>
         <section class="card library-catalog"><div class="section-heading"><div><p class="eyebrow">Catalog</p><h2>Games</h2></div><span class="muted">Select a game to edit its details</span></div><div id="games" class="game-grid muted">No games loaded.</div></section>
-        <section class="card" id="attract-panel">
-          <div class="section-heading"><div><p class="eyebrow">Client V5</p><h2>Attract mode</h2></div></div>
-          <form id="attract-form" class="metadata-form attract-form">
-            <p class="muted">Leave a setting blank to use the server setting: 45 seconds, 10 seconds and Rise unless the env file changes them. An idle time of 0 turns attract mode off. A blank transition length keeps each style's own (420 ms for Rise, 700 ms for Fade); Cut ignores both the length and the easing, which is Ease out unless the env file changes it.</p>
-            <div class="metadata-grid">
-              <label><span>Idle seconds before attract mode</span><input id="attract-idle" type="number" min="0" max="3600" step="1" inputmode="numeric" placeholder="Server setting" /></label>
-              <label><span>Seconds per slide</span><input id="attract-slide" type="number" min="3" max="300" step="1" inputmode="numeric" placeholder="Server setting" /></label>
-              <label><span>Slide transition</span><select id="attract-transition">
-                <option value="">Server setting</option>
-                <option value="rise">Rise: the title and description rise in</option>
-                <option value="fade">Fade: the whole slide fades in</option>
-                <option value="cut">Cut: change at once, no animation</option>
-              </select></label>
-              <label><span>Transition length (ms)</span><input id="attract-transition-ms" type="number" min="100" max="3000" step="1" inputmode="numeric" placeholder="Server setting" /></label>
-              <label><span>Transition easing</span><select id="attract-easing">
-                <option value="">Server setting</option>
-                <option value="ease-out">Ease out: fast start, gentle finish</option>
-                <option value="ease-in-out">Ease in and out: gentle start and finish</option>
-                <option value="ease-in">Ease in: gentle start, fast finish</option>
-                <option value="ease">Ease: quick middle, gentle finish</option>
-                <option value="linear">Linear: steady speed</option>
-              </select></label>
-              <label><span>Slide order</span><select id="attract-order">
-                <option value="">Server setting</option>
-                <option value="library">Library: library order, or the order chosen below</option>
-                <option value="alphabetical">Alphabetical: by sort title, or by name</option>
-                <option value="shuffle">Shuffle: a new random order each cycle</option>
-              </select></label>
-            </div>
-            <label class="attract-choose"><input id="attract-choose-games" type="checkbox" /><span>Show only chosen games, in this order</span></label>
-            <div id="attract-game-picker" hidden>
-              <ol id="attract-games" class="attract-games"></ol>
-              <div class="attract-add"><label><span>Add a game</span><select id="attract-game-choice"></select></label><button id="attract-add-game" class="secondary" type="button">Add</button></div>
-            </div>
-            <fieldset class="attract-seats">
-              <legend>Seat priorities</legend>
-              <p class="muted">Name a seat in its V5 address, such as <code>/client-v5?seat=lobby</code>. On that seat, the priorities below replace each game's own attract priority; other games keep theirs.</p>
-              <div id="attract-seat-list"></div>
-              <div class="attract-add"><label><span>New seat name</span><input id="attract-seat-name" type="text" maxlength="32" placeholder="lobby" autocomplete="off" spellcheck="false" /></label><button id="attract-add-seat" class="secondary" type="button">Add seat</button></div>
-            </fieldset>
-            <fieldset class="attract-seats">
-              <legend>Time priorities</legend>
-              <p class="muted">During a window, on each seat's own clock, its priorities replace each game's own; a seat's priorities above still win. A window runs from its start until its end, past midnight if it ends earlier, on the days it starts (none picked means every day). First and last dates, both included, limit the dates it may start on; leave either blank to leave that side open. For a holiday, tick Every year and give both as month and day, such as 12-24; a last day before the first, such as 12-20 to 01-02, runs over the new year. Where windows overlap, the higher one in the list wins.</p>
-              <div id="attract-window-list"></div>
-              <div><button id="attract-add-window" class="secondary" type="button">Add time window</button></div>
-            </fieldset>
-            <p class="muted">Games with a live session show first in every slide order, then games with an attract priority (set in each game's details, 1 first). Without chosen games, every game in the library shows. The slide order is Library unless the env file changes it.</p>
-            <div class="attract-actions"><button type="submit">Save attract settings</button><span id="attract-result" role="status" hidden></span></div>
-          </form>
-        </section>
       </section>
       <section class="admin-view" data-admin-view="access" hidden>
         <section class="card" id="user-token-panel"><div class="section-heading"><div><p class="eyebrow">Remote access</p><h2>User access</h2></div><button id="create-user-token" type="button">Create access</button></div><p class="muted">Issue revocable invitations for remote players. Secrets are shown once and never stored in readable form.</p><div id="new-user-token" class="token-result" hidden></div><div id="user-tokens" class="stack muted">Connect to load user access.</div></section>
@@ -111,5 +61,5 @@
 <dialog id="game-details-dialog" class="game-details-dialog"><section class="dialog-card game-details-shell" aria-label="Game details"><button id="close-game-details" class="icon-button game-details-close" type="button" aria-label="Close game details">×</button><div id="game-editor" class="metadata-editor"></div></section></dialog>
 <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 <template id="empty-template"><div class="empty-state"><strong>Nothing to show</strong><p>No matching items are available.</p></div></template>
-<script src="/admin/asset-upload.js" defer></script><script src="/admin/game-import.js" defer></script><script src="/admin/metadata-provider.js" defer></script><script src="/admin/attract.js" defer></script><script src="/admin/app.js" defer></script>
+<script src="/admin/asset-upload.js" defer></script><script src="/admin/game-import.js" defer></script><script src="/admin/metadata-provider.js" defer></script><script src="/admin/app.js" defer></script>
 </body></html>

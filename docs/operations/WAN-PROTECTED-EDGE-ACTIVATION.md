@@ -40,6 +40,28 @@ routes. Validation,
 reload or HTTP postcheck failure restores/reloads the previous known contents.
 Unknown/customized files or links are refused instead of overwritten.
 
+### Upgrading to the template without the old client pages (ADR-0012)
+
+This template drops the old client pages and routes `/play`'s own scripts. The
+running site and control plane must change together:
+
+1. Build the control plane that serves `/play/seat.js` and test-start it on
+   port 8091 as usual.
+2. Restart `4play-control-plane.service`. From here until step 3 finishes,
+   public `/play` cannot load its scripts: the old site does not route
+   `/play/seat.js`. LAN `/play` on port 8080 already works.
+3. Immediately run `sudo python3 deploy/nginx/activate-protected-edge.py
+   --apply`. Its gate runs the new template against the restarted control
+   plane, so it must come after step 2. If it fails, it restores the previous
+   site; then either fix and rerun it, or restore the previous control-plane
+   binary from `~/4play-backups/` and restart, so the old site and the old
+   `/play` match again.
+
+The live post-check then requires `/play`, `/play/seat.js`, `/play/app-logo.png`
+and the tester page to return 200, `/` and `/client-v5?seat=lobby&game=tmnt` to
+redirect to `/play` (the second keeping only `seat` and `game`), and the old
+files and `/api/v1/attract` to return 404.
+
 The managed filename stays `/etc/nginx/sites-available/4play-arcade-staging` and
 the existing enabled symlink stays in place. After activation, its **contents**
 are the protected candidate, not the staging page. Keeping one enabled entry
@@ -54,7 +76,7 @@ other sites retain their configurations. Check those sites normally afterward.
 
 On a phone with **Wi-Fi disabled**, visit:
 
-`https://arcade.blakemilam.com/client-v5`
+`https://arcade.blakemilam.com/play` (before ADR-0012, `/client-v5`)
 
 An uninvited browser should be sent to the invitation form. It must not see the
 game catalog until it redeems a valid invitation. `/admin` loads its sign-in page,
@@ -135,6 +157,10 @@ for `/play`. The wait now polls `/play`, which only the new configuration
 serves, for up to five seconds. Rerun with that fix, `--apply` installed the
 template at 19:08:35 the same day: `/play` and its assets returned 200 through
 the edge, `/play/unknown` returned 404, and the other routes behaved as before.
-The phone browser check above is still outstanding. After running or rerunning activation, record
+The phone browser check above is still outstanding. The template has since
+dropped the old client pages (ADR-0012); the site installed on 2026-12-29,
+sha256 `4b2e33e6...` (matched against `/etc/nginx/sites-available` on
+2026-12-31), is the newest accepted upgrade source. Upgrade it with the
+ordered steps above. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).

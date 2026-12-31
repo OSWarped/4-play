@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { SpectatorOverlay, acquirePlayer, joinableSlots } = require("../control-plane/server/static/client/spectator.js");
+const { SpectatorOverlay, acquirePlayer, joinableSlots } = require("../control-plane/server/static/play/spectator.js");
 
 function menu() {
   const keyListeners = new Map(), timers = new Map();

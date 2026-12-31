@@ -9,7 +9,7 @@ removed, moved, or checked off as decisions are made.
 
 ## Current
 
-### Client V5 mobile controls
+### Touch controls (V5's floating layout, now used by `/play`)
 
 - [ ] Validate the landscape layout on iOS Safari across representative phone
   sizes and safe-area/notch configurations.
@@ -35,8 +35,10 @@ removed, moved, or checked off as decisions are made.
   placeholder, a caret for Filters, no shadow box beside Start, and the play
   screen's heading and receiver statistics only with `?debug=1`.
 - [ ] Replace the placeholder Donkey Kong (US set 1) logo in Admin.
-- [ ] Keep Client V4 available as the fallback during V5 testing.
-- [ ] Record V5 acceptance results and remaining usability issues.
+- [x] ~~Keep Client V4 available as the fallback during V5 testing.~~
+  Superseded: V4 and V5 were removed on 2026-12-31 (ADR-0012).
+- [x] ~~Record V5 acceptance results and remaining usability issues.~~
+  Superseded by `/play` acceptance below.
 - [x] Decide whether V5 should replace V4 as the preferred client. On
   2026-12-26 the public site root and the tester sign-in page were switched to
   `/client-v5`; `/client-v4` is still served for older links.
@@ -56,7 +58,8 @@ removed, moved, or checked off as decisions are made.
 - [x] Step 1, V6 browse at `/play` (2026-12-27): home rows, cards, details,
   search and the edge routes; actions hand off to V5.
 - [x] Deploy V6 browse and activate its edge routes (2026-12-29).
-- [ ] Check `/play` on a phone over cellular, including the hand-off to V5.
+- [ ] Check `/play` on a phone over cellular (there is no hand-off to V5 any
+  more).
 - [x] Home mockups for comparison (2026-12-30): `/play/lab/floor` and
   `/play/lab/spotlight`, LAN-only.
 - [x] Owner feedback on the floor and spotlight (2026-12-30): spotlight
@@ -85,12 +88,19 @@ removed, moved, or checked off as decisions are made.
   a second device, watch, switch from watching to playing, reconnect, leave;
   on a phone (touch controls, portrait prompt) and with a gamepad (the
   Guide or LT + RT menu).
-- [ ] Remove every client page but Admin and `/play` (owner's decision,
-  2026-12-30): `/client`, `/client-v2` to `/client-v5` and `/webrtc-test`,
-  redirecting old addresses to `/play` with their game and seat, pointing the
-  site root at `/play`, and moving the shared modules and the logo the page
-  still loads. Decide first whether `/play` needs V5's Admin-driven attract
-  mode, which goes with V5.
+- [x] Remove every client page but Admin and `/play` (owner's decision,
+  2026-12-30; ADR-0012, 2026-12-31): `/client`, `/client-v2` to `/client-v5`
+  and `/webrtc-test` redirect to `/play` with their game, seat and TV mode;
+  the site root opens `/play`; the shared modules and the logo moved into
+  `/play/`. The owner chose to drop V5's attract mode rather than port it.
+- [ ] Deploy the removal: restart the control plane, then run the edge
+  `--apply` straight away (see
+  [WAN-PROTECTED-EDGE-ACTIVATION.md](operations/WAN-PROTECTED-EDGE-ACTIVATION.md)).
+- [ ] Decide whether to delete the unused `attract_settings` table (left in
+  place by ADR-0012), and whether `/play`'s fixed 25-second idle period needs
+  a setting again (the requirement asks for a configurable one).
+- [ ] Decide the future of `tools/webrtc-gst-test-pattern.py` and the
+  experimental test-pattern API, whose `/webrtc-test` page is gone.
 
 ### Phase 3 closeout
 

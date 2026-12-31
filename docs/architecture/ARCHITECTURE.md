@@ -185,15 +185,16 @@ Status: two seat families exist.
   start, join, or spectate sessions, play media in FFplay, send
   grant-authenticated controller state over UDP directly to the runtime, and
   return to browsing on stop or terminal state.
-- Browser seats (embedded `/client` and Client V2 to V5): the same flows over
-  WebRTC, with keyboard, gamepad, and touch input over the data channel,
-  enrolled per LAN network or by WAN tester invitation. Client V5 is the
-  latest browser client and the one the public edge opens at its root;
-  Client V4 is still served.
+- Browser seats (`/play`, Client V6): the same flows over WebRTC, with
+  keyboard, gamepad, and touch input over the data channel, enrolled per LAN
+  network or by WAN tester invitation. It is the only browser client and the
+  one the public edge opens at its root; the earlier pages (`/client`,
+  `/client-v2` to `/client-v5`) were removed and redirect to it (ADR-0012).
 
 Player slots, join, spectating, reconnect grace, and preview cards are
-implemented (Phase 2). Client V5 adds an idle attract mode, configured by
-server settings and the Admin console; the native seats have none.
+implemented (Phase 2). `/play` has an idle attract mode that walks the
+game wall, with a fixed idle period; V5's configurable attract and its Admin
+settings were removed with V5 (ADR-0012). The native seats have none.
 
 ### Operator client
 

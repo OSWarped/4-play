@@ -127,28 +127,35 @@ def reject_service_tokens(port, setup):
     print("PASS: seat and runtime-host tokens cannot use the Admin API through the edge")
 
 
-CLIENT_V5_PATHS = ("/client-v5", "/client-v5/", "/client-v5/experience.js", "/client-v5/styles.css",
-                   "/client-v5/app-logo.png")
-CLIENT_V6_PATHS = ("/play", "/play/", "/play/app.js", "/play/styles.css")
+CLIENT_V6_PATHS = ("/play", "/play/", "/play/app.js", "/play/styles.css", "/play/seat.js", "/play/input.js",
+                   "/play/media.js", "/play/spectator.js", "/play/carousel.js", "/play/app-logo.png")
+# Removed with the old client pages (ADR-0012): the edge no longer routes them.
+REMOVED_PATHS = ("/client", "/client/app.js", "/client/input.js", "/client-v2", "/client-v2/experience.js",
+                 "/client-v3/experience.js", "/client-v4/experience.js", "/client-v5/experience.js",
+                 "/client-v5/styles.css", "/client-v5/app-logo.png", "/webrtc-test", "/api/v1/attract")
 
 
-def require_root_redirect(result):
-    """The site root opens Client V5. nginx may add a test port to the absolute URL."""
+def require_play_redirect(result, query=""):
+    """A 302 to /play, with only the expected query. nginx may add a test port to an absolute URL."""
     require(result, 302)
     target = urllib.parse.urlsplit(result[1].get("location", ""))
-    if target.path != "/client-v5" or target.hostname not in (None, DOMAIN):
-        raise RuntimeError("The site root must redirect to /client-v5")
+    if target.path != "/play" or target.query != query or target.hostname not in (None, DOMAIN):
+        raise RuntimeError("Expected a redirect to /play")
 
 
 def checks(port, setup):
-    for path in (*CLIENT_V5_PATHS, *CLIENT_V6_PATHS, "/client-v4", "/client/app.js", "/client-v2/tester-access"):
+    for path in (*CLIENT_V6_PATHS, "/client-v2/tester-access", "/client-v2/tester-access.js",
+                 "/client-v2/tester-access.css"):
         require(request(port, path), 200)
-    require_root_redirect(request(port, "/"))
-    print("PASS: the site root opens Client V5, which is served with its assets; V6 browse (/play) and Client V4 are served")
+    require_play_redirect(request(port, "/"))
+    for path in ("/client-v5", "/client-v5/", "/client-v4", "/client-v4/"):
+        require_play_redirect(request(port, path))
+    require_play_redirect(request(port, "/client-v5?seat=lobby&game=tmnt&token=x"), "seat=lobby&game=tmnt")
+    print("PASS: /play is served with its scripts; the site root and the old V4/V5 addresses redirect to it")
     require(request(port, "/admin"), 200)
-    for path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract"):
+    for path in ("/api/v1/games", "/api/v1/sessions"):
         require(request(port, path), 401, "authentication_required")
-    for path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
+    for path in (*REMOVED_PATHS, "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown",
                  "/play/unknown", "/api/v1/runtime-hosts/reference-linux/heartbeat"):
         require(request(port, path), 404)
     print("PASS: actual candidate serves client/login and token-protected admin while blocking runtime APIs")

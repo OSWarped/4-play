@@ -7,16 +7,15 @@
     <link rel="stylesheet" href="/play/styles.css" />
   </head>
   <!-- Client V6: a wall of cabinets beside a spotlight panel, with genre filters, sorting
-       and a row view, and the play screen. data-client-version="2" turns on the V2
-       adapter: browser-seat sign-in and API paths. -->
-  <body data-client-version="2" data-client-generation="6">
+       and a row view, and the play screen. -->
+  <body data-client-generation="6">
     <div id="stage" class="stage">
       <div class="backdrop sharp" aria-hidden="true"></div>
       <div class="backdrop sharp" aria-hidden="true"></div>
       <div class="shade" aria-hidden="true"></div>
     </div>
     <header class="bar">
-      <a class="brand" href="/play"><img src="/client-v5/app-logo.png" alt="4-Play Arcade" /></a>
+      <a class="brand" href="/play"><img src="/play/app-logo.png" alt="4-Play Arcade" /></a>
       <button id="search-open" class="icon-button" type="button" aria-label="Search games">⌕</button>
     </header>
     <div id="notice" class="notice" role="alert" hidden></div>
@@ -83,11 +82,11 @@
       <p class="flyer-title muted small"></p>
     </dialog>
 
-    <script src="/client/input.js" defer></script>
-    <script src="/client/media.js" defer></script>
-    <script src="/client/spectator.js" defer></script>
-    <script src="/client/carousel.js" defer></script>
-    <script src="/client-v2/experience.js" defer></script>
+    <script src="/play/input.js" defer></script>
+    <script src="/play/media.js" defer></script>
+    <script src="/play/spectator.js" defer></script>
+    <script src="/play/carousel.js" defer></script>
+    <script src="/play/seat.js" defer></script>
     <script src="/play/app.js" defer></script>
   </body>
 </html>
