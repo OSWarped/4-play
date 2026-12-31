@@ -990,13 +990,16 @@
           el("p", { textContent: how }),
           metadata.description?.trim() ? el("p", { className: "muted", textContent: metadata.description.trim() }) : null,
         ]),
-        el("div", { className: "actions" }, [
-          el("button", { className: "coin", type: "button", textContent: playLabel(live, state.seat?.seat_id), onclick: () => playGame(game) }),
-          live.length ? el("button", { className: "ghost", type: "button", textContent: "Watch", onclick: () => watchGame(game) }) : null,
-          flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
-          el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
+        // The footer stays in view while the text above it scrolls (styles.css).
+        el("div", { className: "card-footer" }, [
+          el("div", { className: "actions" }, [
+            el("button", { className: "coin", type: "button", textContent: playLabel(live, state.seat?.seat_id), onclick: () => playGame(game) }),
+            live.length ? el("button", { className: "ghost", type: "button", textContent: "Watch", onclick: () => watchGame(game) }) : null,
+            flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
+            el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
+          ]),
+          el("p", { className: "muted small", textContent: "Leave, or Esc on a keyboard, brings you back here." }),
         ]),
-        el("p", { className: "muted small", textContent: "Leave, or Esc on a keyboard, brings you back here." }),
       ]),
     ].filter(Boolean));
     fill(photo, game, "photo", { urgent: true });

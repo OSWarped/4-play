@@ -119,7 +119,9 @@ input and hidden after a few seconds, holds *Leave* and *Fullscreen*.
 Connection trouble shows a banner with *Reconnect* only when it happens.
 Receiver diagnostics move behind `?debug=1`. On a phone held upright, a prompt
 suggests turning sideways. The touch layout uses the same 0–6 button controls
-as V5.
+as V5. They show at once only where touch is the main input (a phone or
+tablet, `(pointer: coarse)`); a computer that merely supports touch shows them
+after the first touch on the game, and a mouse-driven desktop never does.
 
 ### Attract
 
@@ -508,6 +510,26 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
 - **Deployed** on 2026-12-31 from `main` at `9990b02`: control plane at
   09:12:29, edge template at 09:12:34. Through the edge the root and the old
   pages redirect to `/play` and the old files answer 404.
+
+### The card fits every screen (2026-12-31)
+
+The owner found the instruction card needing a little scrolling to reach its
+buttons. Measured in headless Chrome, it scrolled at every size: about 20 px on
+desktops and tablets, because the photo was styled with both `height: 100%`
+and a 4:3 aspect ratio and grew past its column, and far more on phones (the
+whole card in one column). Now:
+
+- The card is a flex column never taller than the window (`92dvh`; the whole
+  screen on phones, upright or sideways, and in focus mode) and never scrolls
+  as a whole.
+- The photo fills its column (`position: absolute`, `object-fit: cover`)
+  instead of setting the height.
+- Only the text scrolls, and only when it does not fit; the buttons and the
+  "Leave, or Esc…" line sit in a footer pinned below it (`.card-footer`).
+
+The same pass stopped the touch controls appearing on desktop browsers: they
+had shown wherever `maxTouchPoints > 0` or any pointer was coarse, which many
+Windows desktops report (see Play above).
 
 
 ## Plan
