@@ -311,7 +311,7 @@ Client V4 stays served as the fallback.
   `main`; `~/src/4-play` is at `a74f727` and the build worktree was removed.
 - Next: check `/play` through the public edge on a phone over cellular and on
   a TV.
-- V6 step 2, focus mode, is on the `play-focus-mode` branch (see "Step 2 as
+- V6 step 2, focus mode, merged in #76 (see "Step 2 as
   built" in `docs/design/CLIENT-V6.md`): `?mode=tv`, a `?seat=` address or
   the first gamepad press switch to TV type sizes, a full-screen card, D-pad
   movement inside dialogs, Start to play and a letter picker for search; a
@@ -326,17 +326,30 @@ Client V4 stays served as the fallback.
   address, burst 120) and `no-store` artwork, with no retry in the page. The
   same branch now paces and retries artwork (see "Artwork and the edge's
   request limit" in `docs/design/CLIENT-V6.md`); that needs another deploy.
-- That fix (`83bda00`) was built on the box and passed a loopback test-start
-  on port 8091 on 2026-12-30; the running `49d1a08` binary was saved as
-  `~/4play-backups/control-plane-server-play-focus-mode-49d1a08`. The service
-  restart was still to do.
-- V6 step 3, the play screen, is on the `play-screen` branch, stacked on
-  `play-focus-mode` (see "Step 3 as built" in `docs/design/CLIENT-V6.md`):
-  Play, Join, Rejoin and Watch run the game on `/play` through an injectable
-  `createPlayer`, ported from the seat client's media path, with its lifecycle
-  guarantees in `tools/test-client-v6-play.cjs`. It needs no edge change. It
-  needs a deploy and a real game through the public edge on a phone and with
-  a gamepad.
+- Deployed on 2026-12-31 from that branch at `83bda00` (the artwork fix): the
+  running `49d1a08` binary was saved as
+  `~/4play-backups/control-plane-server-play-focus-mode-49d1a08`, a release
+  build passed a loopback test-start on port 8091, and the service was
+  restarted at 07:39:02 (sha256 `2bdfb11f…`). `/play` and its assets answered
+  200 on port 8080 and through the public edge; the journal had no errors.
+- V6 step 3, the play screen, merged in #77 (see "Step 3 as built" in
+  `docs/design/CLIENT-V6.md`): Play, Join, Rejoin and Watch run the game on
+  `/play` through an injectable `createPlayer`, ported from the seat client's
+  media path, with its lifecycle guarantees in `tools/test-client-v6-play.cjs`.
+  It needs no edge change.
+- Deployed on 2026-12-31 from `main` at `f4926b7` (#76 and #77 merged): the
+  running `83bda00` binary was saved as
+  `~/4play-backups/control-plane-server-play-artwork-pace-83bda00`, a release
+  build passed a loopback test-start on port 8091 (a copy of the database,
+  throwaway tokens; the page, scripts, browser-seat bootstrap, games, active
+  sessions and media configuration answered, no log errors), and the service
+  was restarted at 08:27:14 (sha256 `c05b16d3…`). On port 8080 and through
+  the public edge `/play` serves the play screen and the shared `/client/`
+  scripts; the journal had no errors. The first build went to
+  `~/src/4play-target`, but the unit runs
+  `~/src/4-play/target/release/control-plane-server`, so an 08:24:02 restart
+  came back on `83bda00`; build into `~/src/4-play/target`. No real game has
+  been played through the play screen yet.
 - Next, decided by the owner on 2026-12-30: remove every client page but
   Admin and `/play` (`/client`, `/client-v2` to `/client-v5`, `/webrtc-test`),
   redirect old addresses to `/play` with their game and seat, and point the
