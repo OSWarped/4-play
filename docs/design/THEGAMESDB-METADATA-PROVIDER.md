@@ -33,7 +33,8 @@ Do not guess the arcade platform ID or assume a console port matches a MAME set.
 5. Browsing and cancellation do not publish metadata. If an image path changes
    while the import runs, or the import returns no path for a chosen image,
    nothing is saved and the operator is told why. A value edited after ticking is
-   saved as typed, not re-imported.
+   saved as typed, not re-imported. (Merged as #83 and deployed on 2026-12-31
+   from `main` at `a70bbf7`; not yet used against the live provider.)
 
 Allowed descriptive fields: sort title, description, genre, release year and
 manufacturer. The manufacturer suggestion comes from the provider's publisher
