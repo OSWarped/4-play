@@ -317,6 +317,15 @@ Client V4 stays served as the fallback.
   movement inside dialogs, Start to play and a letter picker for search; a
   tap or click switches back. It needs a control-plane deploy and a check with
   a real gamepad on a TV.
+- Deployed on 2026-12-30 from that branch at `49d1a08`: the previous binary
+  (built from `b7973a6`, the same code as `a7f81a0`) was saved as
+  `~/4play-backups/control-plane-server-main-a7f81a0`, a release build passed
+  a loopback test-start on port 8091, and the service was restarted at
+  17:13:20 (sha256 `a67c5e7b…`). Through the public edge the owner then saw
+  artwork fail with 429 Too Many Requests: the edge's limit (10 a second per
+  address, burst 120) and `no-store` artwork, with no retry in the page. The
+  same branch now paces and retries artwork (see "Artwork and the edge's
+  request limit" in `docs/design/CLIENT-V6.md`); that needs another deploy.
 
 ### Client V6 browse at `/play`
 

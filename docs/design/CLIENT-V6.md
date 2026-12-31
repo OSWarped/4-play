@@ -383,6 +383,22 @@ a TV.
   scripted standard gamepad at 1920×1080: the card, flyer, search, row view,
   attract, Start's hand-off, a seat address, an unsafe seat name and leaving
   focus mode with a click. Phones are unchanged.
+- **Artwork and the edge's request limit.** Tried through the public edge,
+  the wall's artwork drew 429s: the edge allows 10 requests a second per
+  address (burst 120) for everything, artwork is served `no-store`, and every
+  reload, scroll and device behind the same address spends the same allowance.
+  A refused thumbnail also made the shared loader try the original at once,
+  and nothing retried, so those cabinets stayed blank. `/play` now sends all
+  artwork through one gate: paced at 6 a second after a burst of 30; after a
+  429 it pauses (the server's `Retry-After`, else 2 s doubling to 30 s) and
+  answers requests locally while paused, so the original fallback costs
+  nothing; refused images, placeholder checks and originals are retried rather
+  than remembered as missing. Urgent art (the panel) goes first, then the most
+  recent request, which is what is on screen. A refused catalog says "The
+  arcade is busy" and the 15-second refresh retries it. Reproduced in headless
+  Chrome with the edge's rule simulated: a load, a full-wall scroll and two
+  reloads went from 264 refusals and 23 permanently blank cabinets to none of
+  either. `client/carousel.js`, which V5 shares, is unchanged.
 - Still to do: try it with a real gamepad on a TV. The open question below
   (focus mode by default on desktop) is unchanged: today a desktop gets it
   only from a gamepad or `?mode=tv`.

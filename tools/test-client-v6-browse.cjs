@@ -332,6 +332,79 @@ test("search opens on the letter picker in focus mode, and keys typed on it stil
   assert.match(source, /const typed = event\.key\.length === 1 && event\.key !== " ";/, "Space presses the focused key");
 });
 
+test("artwork is paced under the public edge's limit", () => {
+  // deploy/nginx/arcade-public.conf.example: limit_req rate=10r/s burst=120.
+  const edge = fs.readFileSync(require.resolve("../deploy/nginx/arcade-public.conf.example"), "utf8");
+  const rate = Number(edge.match(/limit_req_zone[^;]*rate=(\d+)r\/s/)[1]);
+  const burst = Number(edge.match(/limit_req zone=fourplay_wan burst=(\d+)/)[1]);
+  assert.ok(play.ART_PACE.perSecond < rate, "leaves room for the page and a second device");
+  assert.ok(play.ART_PACE.burst <= burst / 2);
+  assert.ok(play.ART_PACE.burst >= 30, "a first screen of art loads at once");
+});
+
+test("the pacer lets a burst through, then spaces requests out, and refills over time", () => {
+  const pacer = play.createPacer({ burst: 3, perSecond: 2 }, 0);
+  assert.deepEqual([pacer.wait(0), pacer.wait(0), pacer.wait(0)], [0, 0, 0]);
+  assert.equal(pacer.wait(0), 500);
+  assert.equal(pacer.wait(0), 1000);
+  // Waiting refills it: after 5 s it holds a full burst again, never more.
+  const rested = play.createPacer({ burst: 3, perSecond: 2 }, 0);
+  for (let i = 0; i < 5; i++) rested.wait(0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 500);
+  const fresh = play.createPacer({ burst: 1, perSecond: 4 }, 1000);
+  assert.equal(fresh.wait(1000), 0);
+  assert.equal(fresh.wait(1100), 150);
+});
+
+test("after a 429 the page waits for Retry-After, or backs off from 2 s up to 30 s", () => {
+  assert.equal(play.retryDelay(1, null), 2000);
+  assert.equal(play.retryDelay(2, null), 4000);
+  assert.equal(play.retryDelay(3, undefined), 8000);
+  assert.equal(play.retryDelay(5, null), 30000);
+  assert.equal(play.retryDelay(40, null), 30000);
+  assert.equal(play.retryDelay(0, null), 2000);
+  assert.equal(play.retryDelay(1, "5"), 5000);
+  assert.equal(play.retryDelay(1, "0"), 0);
+  assert.equal(play.retryDelay(1, "600"), 60000);
+  assert.equal(play.retryDelay(2, ""), 4000);
+  assert.equal(play.retryDelay(2, "soon"), 4000);
+  assert.equal(play.retryDelay(2, "-3"), 4000);
+});
+
+test("artwork goes through one paced gate that pauses after a 429 and retries refused art", () => {
+  const source = read("play/app.js");
+  const gate = source.slice(source.indexOf("async function artFetch("), source.indexOf("const rateLimited"));
+  // Paused, a request is refused here before it waits for or spends a pacing token, and
+  // again if the pause began while it waited.
+  assert.equal((gate.match(/if \(Date\.now\(\) < pausedUntil\) return new Response\(null, \{ status: 429 \}\);/g) || []).length, 2);
+  assert.ok(gate.indexOf("pausedUntil) return") < gate.indexOf("pacer.wait("));
+  assert.match(gate, /const wait = pacer\.wait\(Date\.now\(\)\);\s*if \(wait\) await sleep\(wait\);/);
+  assert.match(gate, /retryDelay\(strikes, response\.headers\.get\("Retry-After"\)\)/);
+  assert.match(gate, /else if \(response\.ok\) strikes = 0;/);
+  // Every artwork fetch uses the gate: the loader's, the placeholder check and the originals.
+  assert.equal((source.match(/adapter\.artworkEnvironment\.fetch\(/g) || []).length, 1, "only artFetch calls the network");
+  assert.match(source, /fetch: \(path, options\) => artFetch\(path, options\)/);
+  assert.match(source, /placeholderChecks\.set\(path, artFetch\(/);
+  assert.match(source, /originals\.set\(path, artFetch\(/);
+  // Refused art is queued again, not remembered as missing; so are refused checks.
+  assert.match(source, /if \(!url && limited\) \(job\.urgent \? urgentQueue : queue\)\.push\(job\);\s*else job\.resolve\(url\);/);
+  assert.match(source, /placeholderChecks\.delete\(path\);\s*throw error;/);
+  assert.match(source, /cleaned\.set\(game\.id, check\.catch\(error => \{ cleaned\.delete\(game\.id\); throw error; \}\)\);/);
+  assert.match(source, /if \(response\.status === 429\) originals\.delete\(path\);/);
+  // Paused, the queue waits; urgent art first, then the most recent request.
+  assert.match(source, /if \(Date\.now\(\) < pausedUntil\) \{[^}]*pumpTimer = root\.setTimeout/);
+  assert.match(source, /const job = urgentQueue\.length \? urgentQueue\.shift\(\) : queue\.pop\(\);/);
+});
+
+test("a busy edge says so, and the page keeps trying", () => {
+  const source = read("play/app.js");
+  assert.match(source, /if \(response\.status === 429\) throw Error\("The arcade is busy\. Trying again shortly…"\);/);
+  assert.match(source, /root\.setInterval\(\(\) => \{ if \(!document\.hidden && !anyDialogOpen\(\)\) load\(\); \}, 15000\);/);
+});
+
 test("the page builds elements with DOM calls and never starts a game itself", () => {
   const source = read("play/app.js");
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);

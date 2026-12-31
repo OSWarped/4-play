@@ -253,6 +253,32 @@
     return best;
   }
 
+  // Artwork requests are paced to stay inside the public edge's request limit (nginx
+  // limit_req: 10 a second per client, burst 120, for every request), leaving room for
+  // the page itself and a second device behind the same address.
+  const ART_PACE = { burst: 30, perSecond: 6 };
+  // A token bucket: wait(now) takes a token and says how long to wait for it, in ms.
+  function createPacer({ burst, perSecond }, start = 0) {
+    let tokens = burst, at = start;
+    return {
+      wait(now) {
+        tokens = Math.min(burst, tokens + ((now - at) / 1000) * perSecond);
+        at = now;
+        tokens -= 1;
+        return tokens >= 0 ? 0 : Math.ceil((-tokens / perSecond) * 1000);
+      },
+    };
+  }
+  // After a 429: the server's Retry-After (in seconds, at most a minute), or 2 s
+  // doubling with each refusal in a row, up to 30 s.
+  function retryDelay(strikes, retryAfter) {
+    const seconds = Number(retryAfter);
+    if (retryAfter !== null && retryAfter !== undefined && String(retryAfter).trim() !== "" && Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds, 60) * 1000;
+    }
+    return Math.min(2000 * 2 ** Math.max(0, strikes - 1), 30000);
+  }
+
   // Standard-mapping gamepad buttons, by what they do here.
   const PAD = { select: 0, back: 1, toggle: 2, search: 3, prevFilter: 4, nextFilter: 5, sort: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
@@ -273,7 +299,8 @@
   const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, MAX_PANEL_BUTTONS, aisleOf, aisles, shortTitle, playerCount, buttonCount,
     liveSessions, openSeats, takenSeats, joinable, liveText, facts, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
     filterGames, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
-    characters, flyerPath, touchText, seatList, launchOptions, PICKER_KEYS, pickerApply, MAX_SEARCH, nearest, PAD };
+    characters, flyerPath, touchText, seatList, launchOptions, PICKER_KEYS, pickerApply, MAX_SEARCH, nearest, PAD,
+    ART_PACE, createPacer, retryDelay };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- The page ----------------------------------------------------------------------
@@ -300,16 +327,47 @@
     return node;
   }
 
-  // Artwork: one load per game and role, four at a time; urgent loads jump the queue.
-  const artwork = new Map(), queue = [];
-  let loading = 0;
-  // Each SVG path is read once to see whether it is a seeded placeholder.
+  // Artwork fetches go through one gate: paced (ART_PACE), and paused after a 429 until
+  // the edge lets us back in. While paused, requests are answered here with a 429
+  // instead of going out, so the loader's original-image fallback costs nothing.
+  const pacer = createPacer(ART_PACE, Date.now());
+  let pausedUntil = 0, strikes = 0;
+  const sleep = ms => new Promise(resolve => root.setTimeout(resolve, ms));
+  async function artFetch(path, options) {
+    if (Date.now() < pausedUntil) return new Response(null, { status: 429 });
+    const wait = pacer.wait(Date.now());
+    if (wait) await sleep(wait);
+    if (Date.now() < pausedUntil) return new Response(null, { status: 429 });
+    const response = await adapter.artworkEnvironment.fetch(path, options);
+    if (response.status === 429) {
+      strikes += 1;
+      pausedUntil = Math.max(pausedUntil, Date.now() + retryDelay(strikes, response.headers.get("Retry-After")));
+    } else if (response.ok) strikes = 0;
+    return response;
+  }
+  const rateLimited = Symbol("rate limited");
+
+  // Artwork: one load per game and role, four at a time. Urgent loads (the panel) go
+  // first, then the most recently asked for, which is what is on screen now.
+  const artwork = new Map(), urgentQueue = [], queue = [];
+  let loading = 0, pumpTimer = 0;
+  // Each SVG path is read once to see whether it is a seeded placeholder. A refused
+  // read is forgotten, so it is tried again.
   const placeholderChecks = new Map();
   function isPlaceholder(path) {
     if (!mayBePlaceholder(path)) return Promise.resolve(false);
     if (!placeholderChecks.has(path)) {
-      placeholderChecks.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
-        .then(response => (response.ok ? response.text() : "")).then(isPlaceholderSvg).catch(() => false));
+      placeholderChecks.set(path, artFetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => {
+          if (response.status === 429) throw rateLimited;
+          return response.ok ? response.text() : "";
+        })
+        .then(isPlaceholderSvg)
+        .catch(error => {
+          if (error !== rateLimited) return false;
+          placeholderChecks.delete(path);
+          throw error;
+        }));
     }
     return placeholderChecks.get(path);
   }
@@ -317,31 +375,47 @@
   function cleanGame(game) {
     if (!cleaned.has(game.id)) {
       const paths = ART_FIELDS.map(field => game.metadata?.[field]).filter(mayBePlaceholder);
-      cleaned.set(game.id, Promise.all(paths.map(path => isPlaceholder(path).then(fake => (fake ? path : null))))
-        .then(fakes => withoutArt(game, fakes.filter(Boolean))));
+      const check = Promise.all(paths.map(path => isPlaceholder(path).then(fake => (fake ? path : null))))
+        .then(fakes => withoutArt(game, fakes.filter(Boolean)));
+      cleaned.set(game.id, check.catch(error => { cleaned.delete(game.id); throw error; }));
     }
     return cleaned.get(game.id);
   }
   function pump() {
-    while (loading < 4 && queue.length) {
-      const job = queue.shift();
+    if (Date.now() < pausedUntil) {
+      // Wait out the pause, then carry on.
+      if (!pumpTimer) pumpTimer = root.setTimeout(() => { pumpTimer = 0; pump(); }, pausedUntil - Date.now() + 50);
+      return;
+    }
+    while (loading < 4 && (urgentQueue.length || queue.length)) {
+      const job = urgentQueue.length ? urgentQueue.shift() : queue.pop();
       loading += 1;
-      let url = null;
+      let url = null, limited = false;
+      const env = { ...adapter.artworkEnvironment, fetch: (path, options) => artFetch(path, options).then(response => {
+        if (response.status === 429) limited = true;
+        return response;
+      }) };
       cleanGame(job.game)
         .then(game => (job.role === "flyer"
-          ? new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(
+          ? new Carousel.ArtworkLoader(env).load(
             { ...game, metadata: { artwork_path: flyerPath(game) } }, adapter.headers, value => { url = value; }, "photo")
-          : new Carousel.ArtworkLoader(adapter.artworkEnvironment).load(game, adapter.headers, value => { url = value; }, job.role)))
-        .catch(() => {})
-        .finally(() => { loading -= 1; job.resolve(url); pump(); });
+          : new Carousel.ArtworkLoader(env).load(game, adapter.headers, value => { url = value; }, job.role)))
+        .catch(error => { if (error === rateLimited) limited = true; })
+        .finally(() => {
+          loading -= 1;
+          // Refused, not missing: back in the queue for after the pause.
+          if (!url && limited) (job.urgent ? urgentQueue : queue).push(job);
+          else job.resolve(url);
+          pump();
+        });
     }
   }
   function art(game, role, urgent = false) {
     const key = `${game.id}\n${role}`;
     if (!artwork.has(key)) {
       artwork.set(key, new Promise(resolve => {
-        const job = { game, role, resolve };
-        if (urgent) queue.unshift(job); else queue.push(job);
+        const job = { game, role, urgent, resolve };
+        (urgent ? urgentQueue : queue).push(job);
         pump();
       }));
     }
@@ -452,14 +526,18 @@
   // The flyer, full size: the original image, not the thumbnail the panel shows.
   const flyer = $("#flyer");
   // Originals are large (a flyer is often near 1 MB), so each is fetched once, only
-  // when shown big: in the viewer, or in the panel on a wide screen.
+  // when shown big: in the viewer, or in the panel on a wide screen. A refused fetch is
+  // forgotten, so the next look tries again.
   const originals = new Map();
   function originalArt(path) {
     if (!originals.has(path)) {
-      originals.set(path, adapter.artworkEnvironment.fetch(Carousel.assetUrl(path), { headers: adapter.headers })
-        .then(response => (response.ok ? response.blob() : null))
+      originals.set(path, artFetch(Carousel.assetUrl(path), { headers: adapter.headers })
+        .then(response => {
+          if (response.status === 429) originals.delete(path);
+          return response.ok ? response.blob() : null;
+        })
         .then(blob => (blob?.type.startsWith("image/") ? root.URL.createObjectURL(blob) : null))
-        .catch(() => null));
+        .catch(() => { originals.delete(path); return null; }));
     }
     return originals.get(path);
   }
@@ -849,6 +927,8 @@
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 401 && body.code === "tester_access_required") root.location.replace("/client-v2/tester-access");
+      // The public edge refuses bursts with 429; the page tries again every 15 seconds.
+      if (response.status === 429) throw Error("The arcade is busy. Trying again shortly…");
       throw Error(body.message || "The arcade could not be reached.");
     }
     return body;
