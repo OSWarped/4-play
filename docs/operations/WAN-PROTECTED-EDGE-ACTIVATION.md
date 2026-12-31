@@ -160,7 +160,13 @@ the edge, `/play/unknown` returned 404, and the other routes behaved as before.
 The phone browser check above is still outstanding. The template has since
 dropped the old client pages (ADR-0012); the site installed on 2026-12-29,
 sha256 `4b2e33e6...` (matched against `/etc/nginx/sites-available` on
-2026-12-31), is the newest accepted upgrade source. Upgrade it with the
-ordered steps above. After running or rerunning activation, record
+2026-12-31), is the newest accepted upgrade source. On 2026-12-31 the first
+`--apply` ran after a restart that had come back on the old control plane
+(the new build had not been made); its gate found `/play/seat.js` missing and
+it changed nothing. After the build at `9990b02`, the 09:12:29 restart and
+`--apply` installed the template at 09:12:34 (sha256 `ca4c7fdd...`, equal to
+the repository's). Through the edge `/` and the old pages answer `302` to
+`/play`, `/play` and its assets 200, and the old files and `/api/v1/attract`
+404. Build before restarting: `--apply` checks the running control plane. After running or rerunning activation, record
 the outcome of the browser check in
 [browser access](../testing/WAN-BROWSER-ACCESS.md).
