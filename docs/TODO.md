@@ -78,7 +78,19 @@ removed, moved, or checked off as decisions are made.
   reloads and other devices behind one address do not spend the public edge's
   request allowance again; Admin uploads reuse paths, so it needs a version in
   the URL or revalidation. A control-plane and ADR change.
-- [ ] Step 3, play screen in `/play`; then remove the V5 hand-off.
+- [x] Step 3, play screen in `/play` (2026-12-30): Play, Join, Rejoin and
+  Watch run the game on the page, with the menu bar, the trouble banner,
+  `?debug=1` statistics and the portrait prompt; nothing hands off to V5.
+- [ ] Play a real game through `/play` over the public edge: start, join from
+  a second device, watch, switch from watching to playing, reconnect, leave;
+  on a phone (touch controls, portrait prompt) and with a gamepad (the
+  Guide or LT + RT menu).
+- [ ] Remove every client page but Admin and `/play` (owner's decision,
+  2026-12-30): `/client`, `/client-v2` to `/client-v5` and `/webrtc-test`,
+  redirecting old addresses to `/play` with their game and seat, pointing the
+  site root at `/play`, and moving the shared modules and the logo the page
+  still loads. Decide first whether `/play` needs V5's Admin-driven attract
+  mode, which goes with V5.
 
 ### Phase 3 closeout
 

@@ -1945,16 +1945,20 @@ mod tests {
             assert_eq!(
                 scripts,
                 [
+                    "/client/input.js",
+                    "/client/media.js",
+                    "/client/spectator.js",
                     "/client/carousel.js",
                     "/client-v2/experience.js",
                     "/play/app.js"
                 ]
             );
-            // No layering over the earlier clients' markup or scripts.
+            // No layering over the earlier clients' markup or scripts: the play
+            // screen uses only the shared media, input and spectator modules.
             assert!(!text.contains("/client/app.js"));
             assert!(!text.contains("client-v5/experience.js"));
-            // The arcade: filters, sort, the wall, the flyer viewer and focus
-            // mode's letter picker.
+            // The arcade: filters, sort, the wall, the flyer viewer, focus mode's
+            // letter picker and the play screen.
             for id in [
                 "signs",
                 "sort",
@@ -1964,6 +1968,12 @@ mod tests {
                 "card",
                 "flyer",
                 "picker",
+                "player",
+                "play-video",
+                "touch-controls",
+                "play-bar",
+                "play-leave",
+                "play-problem",
             ] {
                 assert!(text.contains(&format!("id=\"{id}\"")), "{id}");
             }

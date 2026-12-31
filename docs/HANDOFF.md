@@ -326,6 +326,22 @@ Client V4 stays served as the fallback.
   address, burst 120) and `no-store` artwork, with no retry in the page. The
   same branch now paces and retries artwork (see "Artwork and the edge's
   request limit" in `docs/design/CLIENT-V6.md`); that needs another deploy.
+- That fix (`83bda00`) was built on the box and passed a loopback test-start
+  on port 8091 on 2026-12-30; the running `49d1a08` binary was saved as
+  `~/4play-backups/control-plane-server-play-focus-mode-49d1a08`. The service
+  restart was still to do.
+- V6 step 3, the play screen, is on the `play-screen` branch, stacked on
+  `play-focus-mode` (see "Step 3 as built" in `docs/design/CLIENT-V6.md`):
+  Play, Join, Rejoin and Watch run the game on `/play` through an injectable
+  `createPlayer`, ported from the seat client's media path, with its lifecycle
+  guarantees in `tools/test-client-v6-play.cjs`. It needs no edge change. It
+  needs a deploy and a real game through the public edge on a phone and with
+  a gamepad.
+- Next, decided by the owner on 2026-12-30: remove every client page but
+  Admin and `/play` (`/client`, `/client-v2` to `/client-v5`, `/webrtc-test`),
+  redirect old addresses to `/play` with their game and seat, and point the
+  site root at `/play`. V5's Admin-driven attract mode goes with it unless it
+  is ported first.
 
 ### Client V6 browse at `/play`
 
@@ -509,7 +525,8 @@ merged that day replaced the earlier list.
 3. Run the Client V5, attract mode and back-navigation checks on physical iOS
    and Android, and try the Admin attract priorities editors in a real browser.
    Client V6 browse is live at `/play` (2026-12-29); try it on a phone over
-   cellular. V6 step 2 (focus mode) is built; try it with a gamepad on a TV.
+   cellular. V6 steps 2 (focus mode) and 3 (the play screen) are built; try a
+   real game through `/play` on a phone and with a gamepad on a TV.
 4. Record V5 acceptance; keep Client V4 served until then.
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
