@@ -21,7 +21,7 @@ working state, not just the last completed milestone. Verify it with
 - browser-native WebRTC play, LAN/WAN browser enrollment, tester invitations,
   and one browser client, `/play` (Client V6), with touch, keyboard and
   gamepad play; the earlier client pages and V5's configurable attract mode
-  were removed on the `remove-old-clients` branch (ADR-0012);
+  were removed by #79 (ADR-0012);
 - native/terminal seat clients and Windows launchers;
 - an Admin/Producer UI for catalog metadata, artwork, imports, tester access,
   sessions, and system visibility;
@@ -35,9 +35,9 @@ validation remain open.
 **All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
 requests #12 to #47; no pull request from that work is open. The GitHub CLI is
 installed on the Windows workstation. The Linux reference host (`blake-web`,
-`192.168.20.68`) runs the control plane built from `main` at `f4926b7` (since
-2026-12-31 08:27:14), and the public site `https://arcade.blakemilam.com/`
-opens `/client-v5` until the old-page removal (ADR-0012) is deployed. Several merged
+`192.168.20.68`) runs the control plane built from `main` at `9990b02` (since
+2026-12-31 09:12:29), and the public site `https://arcade.blakemilam.com/`
+opens `/play`; the old client pages redirect there (ADR-0012). Several merged
 changes still need validation on the reference host or on physical devices;
 see below.
 
@@ -354,7 +354,7 @@ Client V4 stays served as the fallback.
   been played through the play screen yet.
 - Decided by the owner on 2026-12-30: remove every client page but Admin and
   `/play`. On 2026-12-31 they chose to drop V5's attract mode rather than
-  port it. Done on the `remove-old-clients` branch (ADR-0012, "The old client
+  port it. Done in #79 (ADR-0012, "The old client
   pages removed" in `docs/design/CLIENT-V6.md`):
   - `/`, `/client`, `/client-v2` to `/client-v5` and `/webrtc-test` answer
     `302` to `/play`, keeping only a valid `game`, `seat` and `mode=tv`; the
@@ -373,6 +373,25 @@ Client V4 stays served as the fallback.
   - **Deploy order:** restart the control plane, then run the edge `--apply`
     at once; public `/play` cannot load its scripts in between. See
     `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`.
+- Deployed on 2026-12-31 from `main` at `9990b02` (#79 merged). The first
+  attempt went wrong: the service was restarted at 09:04:27 before the new
+  build existed, so it came back on `f4926b7`, and the edge `--apply` refused
+  because the running control plane did not serve `/play/seat.js`; nothing
+  changed. Then the running `f4926b7` binary was saved as
+  `~/4play-backups/control-plane-server-play-screen-f4926b7`, a release build
+  into `~/src/4-play/target` passed a loopback test-start on port 8091 (a
+  copy of the database, throwaway tokens: `/play` and its assets 200, the
+  root and old pages `302` to `/play` with only `game`, `seat` and `mode=tv`,
+  old files 404, bootstrap, games, active sessions and media configuration
+  answered, the attract proxy 403, no log errors), the service was restarted
+  at 09:12:29 (sha256 `60c218bc…`) and the edge `--apply` installed the
+  template at 09:12:34 (sha256 `ca4c7fdd…`, equal to the repository's).
+  Through the public edge `/` and `/client-v5?seat=lobby&game=tmnt` answer
+  `302` to `/play` (keeping the seat and game), `/play` and its eight assets
+  200, and the old files and `/api/v1/attract` 404; the journal had no
+  errors. The previous site is not kept as a file in `sites-available`;
+  `before_removal()` in `activate-protected-edge.py` rebuilds it byte for
+  byte. No real game has been played through `/play` yet.
 
 ### Client V6 browse at `/play`
 
@@ -406,7 +425,7 @@ Client V4 stays served as the fallback.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
-Removed with V5 on the `remove-old-clients` branch; kept here as history.
+Removed with V5 by #79 (deployed 2026-12-31); kept here as history.
 Client V5's attract mode reads server settings from the page. Admin saves
 overrides through `/api/v1/attract` (the `attract_settings` table), and V5
 fetches them through the browser-seat proxy, `/client-v2/api/attract`, every
@@ -556,10 +575,9 @@ merged that day replaced the earlier list.
    check reports it inactive, read `sudo journalctl -b -u
    4play-turn-boot.service`. After pulling TURN tool changes, rerun
    `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
-3. Deploy the old-page removal (ADR-0012): control-plane restart, then the
-   edge `--apply` straight away. Then play a real game through `/play` on a
-   phone over cellular and with a gamepad on a TV, and check the
-   back-navigation and Rejoin paths.
+3. The old-page removal (ADR-0012) is deployed (2026-12-31). Play a real game
+   through `/play` on a phone over cellular and with a gamepad on a TV, and
+   check the back-navigation and Rejoin paths.
 4. Record `/play` acceptance (V4 and V5 are gone; there is no fallback page).
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).

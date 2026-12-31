@@ -505,6 +505,9 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
   control-plane restart and the edge `--apply` must run back to back, or
   public `/play` breaks in between (see
   `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`).
+- **Deployed** on 2026-12-31 from `main` at `9990b02`: control plane at
+  09:12:29, edge template at 09:12:34. Through the edge the root and the old
+  pages redirect to `/play` and the old files answer 404.
 
 
 ## Plan

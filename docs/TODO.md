@@ -93,8 +93,8 @@ removed, moved, or checked off as decisions are made.
   and `/webrtc-test` redirect to `/play` with their game, seat and TV mode;
   the site root opens `/play`; the shared modules and the logo moved into
   `/play/`. The owner chose to drop V5's attract mode rather than port it.
-- [ ] Deploy the removal: restart the control plane, then run the edge
-  `--apply` straight away (see
+- [x] Deploy the removal (2026-12-31, `main` at `9990b02`): control-plane
+  restart, then the edge `--apply` (see
   [WAN-PROTECTED-EDGE-ACTIVATION.md](operations/WAN-PROTECTED-EDGE-ACTIVATION.md)).
 - [ ] Decide whether to delete the unused `attract_settings` table (left in
   place by ADR-0012), and whether `/play`'s fixed 25-second idle period needs
