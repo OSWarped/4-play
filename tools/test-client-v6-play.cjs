@@ -674,8 +674,8 @@ test("the menu wakes on demand and focuses its first button for a gamepad player
 const source = require("fs").readFileSync("control-plane/server/static/play/app.js", "utf8");
 
 test("while a game runs the arcade's own input, attract and refresh stand aside", () => {
-  assert.match(source, /root\.addEventListener\("keydown", event => \{\n    if \(player\?\.active\(\)\) return;/);
-  assert.match(source, /function pollPads\(\) \{\n    \/\/ In a game the gamepad is the game's; only the menu chord is the page's\.\n    if \(player\?\.active\(\)\) \{/);
+  assert.match(source, /root\.addEventListener\("keydown", event => \{\r?\n    if \(player\?\.active\(\)\) return;/);
+  assert.match(source, /function pollPads\(\) \{\r?\n    \/\/ In a game the gamepad is the game's; only the menu chord is the page's\.\r?\n    if \(player\?\.active\(\)\) \{/);
   assert.match(source, /reducedMotion \|\| player\?\.active\(\)\) return;/);
   assert.match(source, /!anyDialogOpen\(\) && !player\?\.active\(\)\) load\(\);/);
 });
@@ -712,7 +712,7 @@ test("the stylesheet hides the arcade behind the play screen and keeps the menu 
   assert.match(css, /\.play-bar\.is-visible \{ opacity: 1; transform: none; pointer-events: auto; \}/);
   assert.match(css, /\.play-stats \{ display: none; \}/);
   assert.match(css, /body\.debug \.play-stats \{/);
-  assert.match(css, /@media \(orientation: portrait\) and \(pointer: coarse\) \{\n  body\.playing \.play-rotate \{/);
+  assert.match(css, /@media \(orientation: portrait\) and \(pointer: coarse\) \{\r?\n  body\.playing \.play-rotate \{/);
   assert.match(css, /\.player \.touch-controls \{[^}]*pointer-events: none;/);
   assert.match(css, /\.player \.touch-stick-zone \{[^}]*pointer-events: auto;/);
 });
