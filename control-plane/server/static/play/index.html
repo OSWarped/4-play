@@ -7,8 +7,8 @@
     <link rel="stylesheet" href="/play/styles.css" />
   </head>
   <!-- Client V6: a wall of cabinets beside a spotlight panel, with genre filters, sorting
-       and a row view. data-client-version="2" turns on the V2 adapter: browser-seat
-       sign-in and API paths. -->
+       and a row view, and the play screen. data-client-version="2" turns on the V2
+       adapter: browser-seat sign-in and API paths. -->
   <body data-client-version="2" data-client-generation="6">
     <div id="stage" class="stage">
       <div class="backdrop sharp" aria-hidden="true"></div>
@@ -41,6 +41,34 @@
       </p>
     </main>
 
+    <!-- The play screen: the game fills it. The menu bar shows on a tap, the mouse, or
+         for a gamepad player the Guide button or LT + RT held, and hides itself again. -->
+    <section id="player" class="player" aria-label="Game" hidden>
+      <div id="play-stage" class="play-stage">
+        <video id="play-video" tabindex="0" autoplay playsinline></video>
+        <div id="touch-controls" class="touch-controls" data-touch-layout="floating" tabindex="-1" role="group" aria-label="Touch game controller" hidden></div>
+      </div>
+      <nav id="play-bar" class="play-bar" aria-label="Game menu">
+        <span id="play-title" class="play-title"></span>
+        <span id="play-slot-status" class="play-slot-status" aria-live="polite"></span>
+        <span id="play-slots" class="play-slots"></span>
+        <span class="play-buttons">
+          <button id="play-fullscreen" class="ghost small" type="button">Fullscreen</button>
+          <button id="play-leave" class="coin small" type="button">Leave</button>
+        </span>
+        <span id="play-hint" class="play-hint"></span>
+      </nav>
+      <p id="play-status" class="play-status" role="status" hidden></p>
+      <div id="play-problem" class="play-problem" role="alert" hidden>
+        <span id="play-problem-text"></span>
+        <button id="play-problem-action" class="coin small" type="button" hidden></button>
+        <button id="play-problem-leave" class="ghost small" type="button">Leave</button>
+      </div>
+      <p class="play-rotate" aria-hidden="true">Turn your phone sideways for a bigger picture.</p>
+      <!-- ?debug=1 only. -->
+      <p id="play-stats" class="play-stats" aria-live="off"></p>
+    </section>
+
     <dialog id="card" class="card" aria-labelledby="card-title">
       <div id="card-body" class="card-body"></div>
     </dialog>
@@ -55,6 +83,9 @@
       <p class="flyer-title muted small"></p>
     </dialog>
 
+    <script src="/client/input.js" defer></script>
+    <script src="/client/media.js" defer></script>
+    <script src="/client/spectator.js" defer></script>
     <script src="/client/carousel.js" defer></script>
     <script src="/client-v2/experience.js" defer></script>
     <script src="/play/app.js" defer></script>

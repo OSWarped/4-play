@@ -4,9 +4,9 @@
    default, most played, newest, oldest, most players) narrow the wall; a row view is
    one switch away. Touch, pointer, keyboard and standard gamepads all work, and left
    alone the page walks the wall by itself (attract mode).
-   It reuses the V2 adapter (browser-seat sign-in, API paths) and FourPlayCarousel's
-   artwork loader. Nothing here starts a game: until the V6 play screen exists, Play,
-   Join and Watch hand off to Client V5 (/client-v5?game=<id>). */
+   Play, Join and Watch run the game here, on the play screen (createPlayer below).
+   It reuses the V2 adapter (browser-seat sign-in, API paths), FourPlayCarousel's
+   artwork loader and the shared media, input and spectator modules in /client/. */
 (function (root) {
   "use strict";
   const Carousel = root.FourPlayCarousel || (typeof require === "function" ? require("../client/carousel.js") : null);
@@ -204,20 +204,534 @@
     const path = text(metadata.artwork_path);
     return path && path !== metadata.screenshot_path ? path : null;
   }
-  // Play hands off to V5. A venue seat's name rides along, so V5 keeps its seat priorities.
-  function playLink(id, seat = null) {
-    return `/client-v5?game=${encodeURIComponent(id)}${seat ? `&seat=${encodeURIComponent(seat)}` : ""}`;
-  }
-
   // Focus mode: a visible focus ring, D-pad movement and TV type sizes. It starts with
   // ?mode=tv or a ?seat=<name> address (a venue seat) and otherwise with the first
   // gamepad press; any touch or click switches back. No user-agent sniffing.
-  const SEAT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/;
+  // ?game=<id> opens that game's card once the catalog has loaded.
+  const SEAT_NAME = /^[A-Za-z0-9 ._-]{1,64}$/, GAME_ID = /^[A-Za-z0-9_.-]{1,64}$/;
   function launchOptions(search) {
     const params = new URLSearchParams(search || "");
     const seat = (params.get("seat") ?? "").trim();
     const named = SEAT_NAME.test(seat) ? seat : null;
-    return { tv: params.get("mode") === "tv" || Boolean(named), seat: named };
+    const game = (params.get("game") ?? "").trim();
+    return { tv: params.get("mode") === "tv" || Boolean(named), seat: named, game: GAME_ID.test(game) ? game : null };
+  }
+
+  // ---- The play screen: pure parts ---------------------------------------------------
+
+  // The seat a Join takes. This browser's own slot comes first (a reload or a dropped
+  // connection leaves it reserved, disconnected or still occupied), and connects again
+  // without a new reservation. Otherwise the lowest open slot of the first live session.
+  const OWN_SLOT = ["reserved", "disconnected", "occupied"];
+  function joinChoice(sessions, seatId) {
+    const slots = session => [...(session?.player_slots || [])]
+      .filter(slot => Number.isInteger(slot?.player_number) && slot.player_number > 0)
+      .sort((a, b) => a.player_number - b.player_number);
+    for (const session of sessions || []) {
+      const own = slots(session).find(slot => seatId && slot.seat_id === seatId && OWN_SLOT.includes(slot.state));
+      if (own) return { session, player: own.player_number, rejoin: true };
+    }
+    for (const session of sessions || []) {
+      const open = slots(session).find(slot => slot.state === "open");
+      if (open) return { session, player: open.player_number, rejoin: false };
+    }
+    return null;
+  }
+  function playLabel(sessions, seatId) {
+    const choice = joinChoice(sessions, seatId);
+    return choice?.rejoin ? "Rejoin" : choice ? "Join game" : "Play";
+  }
+  // The session an offer path belongs to. Anything else is refused.
+  function offerSession(path) {
+    const match = /^\/api\/v1\/sessions\/([^/?#]+)\/webrtc\/offer$/.exec(typeof path === "string" ? path : "");
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+  function leasePath(offer, player) {
+    return `${offer.replace(/\/webrtc\/offer$/, "")}/player-slots/${player}/webrtc-input/lease`;
+  }
+  // A refused request, in words a player can act on.
+  function errorText(status, body) {
+    if (typeof body?.message === "string" && body.message.trim()) return body.message.trim();
+    if (status === 429) return "The arcade is busy. Try again in a moment.";
+    if (status === 409) return "That seat was just taken. Try again.";
+    if (status === 404) return "That game is no longer running.";
+    return `The arcade could not do that (error ${status}).`;
+  }
+  // Connection trouble, most serious first. The banner shows the worst one.
+  const TROUBLE = {
+    lost: { text: "The connection dropped.", action: "reconnect" },
+    controls: { text: "Your controls were disconnected.", action: "reconnect" },
+    blocked: { text: "The browser paused the game.", action: "resume" },
+    stalled: { text: "The picture has stopped.", action: "reconnect" },
+  };
+  function worstTrouble(kinds) {
+    return Object.keys(TROUBLE).find(kind => kinds.has(kind)) || null;
+  }
+  // Receiver statistics, shown only with ?debug=1.
+  function statsText(stats, video = {}) {
+    if (!stats) return "Receiver statistics unavailable in this browser.";
+    const rtt = stats.rttMs === null || stats.rttMs === undefined ? "unknown" : `${stats.rttMs.toFixed(1)} ms`;
+    return `${stats.stalled ? "stalled · " : ""}${stats.fps.toFixed(1)} fps · ${stats.decodeCounter ? stats.frames : "unknown"} decoded · `
+      + `${stats.dropped} dropped · ${stats.lost} lost packets · jitter ${stats.jitterMs.toFixed(1)} ms · RTT ${rtt} · `
+      + `surface ${video.videoWidth || 0}×${video.videoHeight || 0} · ${video.paused ? "paused" : "playing"}`;
+  }
+  function controlsHint(role, touch) {
+    if (role === "spectator") return "Watching. Choose a seat to join, or Leave.";
+    if (touch) return "Left thumb moves · numbered buttons fire · Coin adds credit · Start begins.";
+    return "W A S D move · J K L M , . fire · 1 coin · 2 start · Esc leaves · Gamepad: hold LT + RT for this menu.";
+  }
+  // While playing, every gamepad button that reaches the game is the game's. The menu
+  // opens with buttons the game never receives: the Guide button, or LT and RT held.
+  const MENU_HOLD_MS = 600;
+  function menuChord(pad) {
+    const down = index => Boolean(pad?.buttons?.[index]?.pressed);
+    return { guide: down(16), triggers: down(6) && down(7) };
+  }
+
+  // ---- The play screen: its controller ----------------------------------------------
+
+  // Starts, joins or watches a game and runs its media, input and menus. Everything it
+  // touches comes in through deps, so tools/test-client-v6-play.cjs runs it with fakes:
+  //   env       timers, history, MediaStream and RTCPeerConnection;
+  //   Input     client/input.js; Monitor client/media.js; Spectator client/spectator.js;
+  //   api       the browser-seat API (startGame, reservePlayerSlot, ... offer, post);
+  //   ui        the screen (show, hide, status, problem, stats, controls, slots, attach,
+  //             detach, play, video, screen, surface, bar, touch);
+  //   seat()    { seatId, destination } from the bootstrap.
+  // The seat is thin: the runtime host owns the game, and this only holds grants.
+  function createPlayer({ env, Input, Monitor, Spectator, api, ui, seat, onExit = () => {} }) {
+    const s = {
+      peer: null, stream: null, input: null, lease: null, monitor: null, renewal: null, overlay: null,
+      slotsTimer: null, slotsLoading: false, context: null, retry: null, negotiating: false, generation: 0,
+      exiting: false, joining: false, history: false, launch: null, trouble: new Set(),
+    };
+    const current = peer => s.peer === peer;
+
+    function showTrouble() {
+      const kind = worstTrouble(s.trouble);
+      if (kind) ui.problem(TROUBLE[kind].text, TROUBLE[kind].action);
+      else ui.problem(null);
+    }
+    function trouble(kind) { s.trouble.add(kind); showTrouble(); }
+    function clear(kind) { if (s.trouble.delete(kind)) showTrouble(); }
+
+    function enterHistory() {
+      if (s.history || !env.history?.pushState) return;
+      env.history.pushState({ fourplayPlayer: true }, "", env.location.href);
+      s.history = true;
+    }
+    function leaveHistory() {
+      if (!s.history) return;
+      s.history = false;
+      env.history.back();
+    }
+
+    function stopInput() {
+      if (s.lease !== null) env.clearInterval(s.lease);
+      s.lease = null;
+      s.input?.stop();
+      s.input = null;
+    }
+    function stopOverlay() {
+      if (s.slotsTimer !== null) env.clearInterval(s.slotsTimer);
+      s.slotsTimer = null;
+      s.overlay?.stop();
+      s.overlay = null;
+    }
+    // Ends media and input. The slot or grant is kept: leave() gives it back.
+    function stop() {
+      s.generation += 1;
+      s.negotiating = false;
+      s.renewal?.stop();
+      s.renewal = null;
+      stopOverlay();
+      s.monitor?.stop();
+      s.monitor = null;
+      s.retry = null;
+      stopInput();
+      if (s.peer) { s.peer.close(); s.peer = null; }
+      if (s.stream) { s.stream.getTracks().forEach(track => track.stop()); s.stream = null; }
+      ui.detach();
+      s.trouble.clear();
+      ui.problem(null);
+      s.context = null;
+    }
+
+    function renderSlots(session) {
+      const context = s.context;
+      if (context?.role !== "spectator") return;
+      const available = ["active", "ready"].includes(session?.state) ? Spectator.joinableSlots(session, context.seatId) : [];
+      ui.slots(available.map(slot => ({
+        player: slot.player_number,
+        label: `Join ${slot.presentation?.label || slot.label || `P${slot.player_number}`}`,
+      })), s.joining, !session ? "This game has ended. Leave to choose another."
+        : available.length ? "Choose a seat to join." : "Watching. No seats are open.");
+    }
+    async function refreshSlots(context) {
+      if (s.context !== context || s.joining || s.slotsLoading) return;
+      s.slotsLoading = true;
+      try {
+        const result = await api.loadActiveSessions();
+        if (s.context !== context || s.joining) return;
+        renderSlots((result.sessions || []).find(session => session.id === context.sessionId));
+      } catch {
+        if (s.context === context && !s.joining) ui.slots([], false, "Seats could not be checked. Watching continues.");
+      } finally {
+        s.slotsLoading = false;
+      }
+    }
+    function startOverlay(role, session) {
+      const context = s.context;
+      // A spectator's menu answers the arrows and the D-pad from the picture. A player's
+      // answers them only once it has focus, so the game keeps its controls.
+      s.overlay = new Spectator.SpectatorOverlay(role === "spectator" ? ui.screen : ui.bar, ui.bar, {
+        onShow: () => { if (role === "spectator") refreshSlots(context); },
+      });
+      s.overlay.start();
+      if (role === "spectator") {
+        renderSlots(session);
+        s.slotsTimer = env.setInterval(() => refreshSlots(context), 5000);
+      } else ui.slots([], false, "");
+    }
+
+    function waitForIce(peer, timeout) {
+      if (peer.iceGatheringState === "complete") return Promise.resolve();
+      return new Promise(resolve => {
+        const done = () => { env.clearTimeout(timer); peer.removeEventListener?.("icegatheringstatechange", changed); resolve(); };
+        const changed = () => { if (peer.iceGatheringState === "complete") done(); };
+        const timer = env.setTimeout(done, timeout);
+        peer.addEventListener("icegatheringstatechange", changed);
+      });
+    }
+
+    // Opens media for a slot or grant this seat already holds. retry carries what a
+    // reconnect needs: { url, role, player, grant, seat, buttons, title, session }.
+    async function open(retry) {
+      if (s.exiting || s.negotiating) return;
+      if (s.joining && !retry.promotion) return;
+      if (!env.RTCPeerConnection) { ui.problem("This browser cannot show games. Try a current Chrome, Edge, Firefox or Safari.", null); return; }
+      const sessionId = offerSession(retry.url);
+      if (!sessionId) { ui.problem("This game has no browser player.", null); return; }
+      stop();
+      const generation = s.generation;
+      s.retry = { ...retry };
+      s.negotiating = true;
+      s.context = { sessionId, seatId: retry.seat, role: retry.role, playerNumber: retry.player || 0, grantId: retry.grant };
+      enterHistory();
+      ui.status(retry.role === "player" ? "Connecting…" : "Connecting to watch…");
+      let configuration;
+      try {
+        configuration = await api.mediaConfiguration();
+      } catch (error) {
+        if (s.generation !== generation) return;
+        s.negotiating = false;
+        ui.status(null);
+        ui.problem(`The game could not connect: ${error.message || error}`, "reconnect");
+        return;
+      }
+      if (s.generation !== generation) return;
+      const peer = new env.RTCPeerConnection(configuration);
+      let stream = new env.MediaStream();
+      s.peer = peer;
+      s.stream = stream;
+      startOverlay(retry.role, retry.session);
+      s.monitor = new Monitor(peer, stats => {
+        if (!current(peer)) return;
+        ui.stats(statsText(stats, ui.video));
+        if (stats?.stalled) trouble("stalled"); else clear("stalled");
+      });
+      s.monitor.start();
+      peer.addTransceiver("video", { direction: "recvonly" });
+      peer.addTransceiver("audio", { direction: "recvonly" });
+      ui.controls(controlsHint(retry.role, false));
+      if (retry.role === "player") {
+        const channel = peer.createDataChannel("4play-input", { ordered: false, maxRetransmits: 0 });
+        const input = new Input(channel, ui.surface);
+        input.bindTouch(ui.touch, retry.buttons);
+        s.input = input;
+        channel.addEventListener("open", () => {
+          if (!current(peer)) return;
+          if (peer.connectionState === "connected") input.start();
+          ui.video.focus();
+          clear("controls");
+          ui.controls(controlsHint("player", Boolean(input.touch?.running)));
+        });
+        channel.addEventListener("close", () => {
+          input.stop();
+          if (current(peer)) { stopInput(); trouble("controls"); }
+        });
+      }
+      peer.addEventListener("track", event => {
+        if (!current(peer)) return;
+        stream.addTrack(event.track);
+        // Attach a fresh stream with every track: some WebKit versions never refresh an
+        // attachment that started empty or audio-only.
+        stream = new env.MediaStream(stream.getTracks());
+        s.stream = stream;
+        ui.attach(stream).then(() => {
+          if (!current(peer)) return;
+          ui.status(null);
+          clear("blocked");
+        }).catch(error => {
+          if (!current(peer) || error?.name === "AbortError") return;
+          ui.status(null);
+          trouble("blocked");
+        });
+      });
+      peer.addEventListener("connectionstatechange", () => {
+        if (!current(peer)) return;
+        if (["failed", "disconnected", "closed"].includes(peer.connectionState)) { s.input?.stop(); trouble("lost"); }
+        else if (peer.connectionState === "connected") { s.input?.start(); clear("lost"); }
+      });
+      peer.addEventListener("iceconnectionstatechange", () => {
+        if (!current(peer)) return;
+        if (["failed", "disconnected"].includes(peer.iceConnectionState)) { s.input?.stop(); trouble("lost"); }
+        else if (["connected", "completed"].includes(peer.iceConnectionState) && peer.connectionState === "connected") {
+          s.input?.start();
+          clear("lost");
+        }
+      });
+
+      try {
+        const offer = await peer.createOffer();
+        if (!current(peer)) return;
+        await peer.setLocalDescription(offer);
+        await waitForIce(peer, 2000);
+        if (!current(peer)) return;
+        const body = { seat_id: s.context.seatId, role: retry.role, sdp_offer: peer.localDescription?.sdp || offer.sdp };
+        if (retry.player) body.player_number = retry.player;
+        if (retry.grant) body.spectator_grant_id = retry.grant;
+        const answer = await api.offer(retry.url, body);
+        if (!current(peer)) return;
+        await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp_answer });
+        if (!current(peer)) return;
+        if (answer.input_peer_id && body.player_number) {
+          const path = leasePath(retry.url, body.player_number);
+          s.lease = env.setInterval(async () => {
+            if (!current(peer)) return;
+            try { await api.post(path, { seat_id: body.seat_id, peer_id: answer.input_peer_id }); }
+            catch {
+              if (!current(peer)) return;
+              stopInput();
+              trouble("controls");
+            }
+          }, 20000);
+        }
+        if (Monitor.CredentialRenewal) {
+          s.renewal = new Monitor.CredentialRenewal(configuration.credential_renew_after_ms, () => {
+            if (!current(peer) || s.exiting || !s.retry) return;
+            if (s.negotiating || s.joining) return false;
+            open({ ...s.retry }).catch(() => trouble("lost"));
+          });
+          s.renewal.start();
+        }
+      } catch (error) {
+        if (!current(peer)) return;
+        ui.status(null);
+        ui.problem(`The game could not connect: ${error.message || error}`, "reconnect");
+        peer.close();
+        stopInput();
+        s.monitor?.stop();
+        s.monitor = null;
+        stream.getTracks().forEach(track => track.stop());
+        ui.detach();
+        s.peer = null;
+        s.stream = null;
+      } finally {
+        if (s.generation === generation) s.negotiating = false;
+      }
+    }
+
+    // Start, Join and Watch first claim a slot or a grant, then open media. Leave can
+    // cancel at any point; whatever was claimed is given back.
+    async function launch(title, claim) {
+      if (s.launch || s.context || s.exiting) return;
+      const token = { cancelled: false, claimed: null };
+      s.launch = token;
+      enterHistory();
+      ui.show(title);
+      ui.problem(null);
+      ui.status(`Starting ${title}…`);
+      try {
+        const retry = await claim(token);
+        if (token.cancelled) return;
+        s.launch = null;
+        await open({ ...retry, title });
+      } catch (error) {
+        if (token.cancelled) return;
+        ui.status(null);
+        ui.problem(error.message || String(error), null);
+      }
+    }
+    // Waits for the runtime to publish media; the pause ends early if Leave cancels.
+    function ready(session, token) {
+      return api.waitForSession(session, ms => new Promise((resolve, reject) => env.setTimeout(() => {
+        if (token.cancelled) reject(Error("Cancelled.")); else resolve();
+      }, ms)));
+    }
+    async function giveBack(claimed) {
+      if (!claimed) return;
+      if (claimed.player) await api.releasePlayerSlot(claimed.sessionId, claimed.player, claimed.seatId);
+      else if (claimed.grant) await api.releaseSpectatorGrant(claimed.sessionId, claimed.grant, claimed.seatId);
+    }
+    async function claimed(token, claim) {
+      token.claimed = claim;
+      // Leave was pressed while the request was on its way: hand it straight back.
+      if (token.cancelled) { await giveBack(claim).catch(() => {}); throw Error("Cancelled."); }
+    }
+    function playerRetry(session, player, seatId) {
+      const path = session.connection_grant?.webrtc_signaling?.offer_path;
+      if (!path) throw Error("This game has no browser player.");
+      return { url: path, role: "player", player, seat: seatId, buttons: String(session.runtime_profile?.buttons_per_player ?? "") };
+    }
+
+    function play(game, title) {
+      return launch(title, async token => {
+        const { seatId, destination } = seat();
+        const session = await api.startGame(game.id, seatId, destination);
+        await claimed(token, { sessionId: session.id, player: 1, seatId });
+        ui.status("Getting the screen and controls ready…");
+        return playerRetry(await ready(session, token), 1, seatId);
+      });
+    }
+    function join(session, player, rejoin, title) {
+      return launch(title, async token => {
+        const { seatId } = seat();
+        if (!rejoin) await api.reservePlayerSlot(session.id, player, seatId);
+        let connected;
+        try { connected = await api.connectPlayerSlot(session.id, player, seatId); }
+        catch (error) {
+          // A reservation that never connected is let go at once, not left to expire.
+          if (!rejoin) await api.disconnectPlayerSlot(session.id, player, seatId).catch(() => {});
+          throw error;
+        }
+        await claimed(token, { sessionId: session.id, player, seatId });
+        ui.status("Getting the screen and controls ready…");
+        return playerRetry(await ready(connected, token), player, seatId);
+      });
+    }
+    function watch(session, title) {
+      return launch(title, async token => {
+        const { seatId, destination } = seat();
+        const grant = await api.spectate(session.id, seatId, destination);
+        await claimed(token, { sessionId: session.id, grant: grant.id, seatId });
+        if (!grant.webrtc_signaling?.offer_path) throw Error("Watching is not ready for this game.");
+        return { url: grant.webrtc_signaling.offer_path, role: "spectator", grant: grant.id, seat: seatId, session };
+      });
+    }
+
+    // A spectator takes an open seat: the slot is claimed first, then media switches over
+    // and the old grant is given back. A failure keeps the spectator watching.
+    async function joinFromWatch(player) {
+      const context = s.context;
+      if (context?.role !== "spectator" || s.joining || s.negotiating) return;
+      s.joining = true;
+      s.overlay?.setBusy(true);
+      ui.slots(null, true, `Joining player ${player}…`);
+      let acquired = false, handedOff = false;
+      try {
+        const session = await Spectator.acquirePlayer(api, context, player, () => s.context === context && !s.exiting);
+        if (!session) return;
+        acquired = true;
+        const retry = playerRetry(session, player, context.seatId);
+        handedOff = true;
+        await open({ ...retry, title: s.retry?.title, promotion: true, ...(context.grantId ? { grant: context.grantId } : {}) });
+        if (s.retry?.promotion) delete s.retry.promotion;
+        if (context.grantId) {
+          try {
+            await api.releaseSpectatorGrant(context.sessionId, context.grantId, context.seatId);
+            if (s.context?.role === "player" && s.context.sessionId === context.sessionId && s.context.grantId === context.grantId) {
+              s.context.grantId = undefined;
+              if (s.retry) delete s.retry.grant;
+            }
+          } catch { /* The grant expires on its own. */ }
+        }
+      } catch (error) {
+        if (acquired && !handedOff) {
+          try { await api.disconnectPlayerSlot(context.sessionId, player, context.seatId); }
+          catch { error = Error(`${error.message} The seat could not be let go; it frees itself shortly.`); }
+        }
+        if (s.context === context) ui.slots(null, false, `Could not join: ${error.message} You are still watching.`);
+      } finally {
+        s.joining = false;
+        s.overlay?.setBusy(false);
+        if (s.context === context) ui.slots(undefined, false);
+      }
+    }
+
+    // Leave ends media, gives back the slot or grant and returns to the arcade. A failed
+    // release keeps the screen, so Leave can be pressed again.
+    async function leave(fromHistory = false) {
+      if (s.exiting) return;
+      if (fromHistory) s.history = false;
+      const pending = s.launch;
+      if (pending) {
+        pending.cancelled = true;
+        s.launch = null;
+        s.exiting = true;
+        try { await giveBack(pending.claimed); }
+        catch { /* The server's lease frees a seat that was never used. */ }
+        finally { s.exiting = false; }
+        finish();
+        return;
+      }
+      const context = s.context;
+      if (!context) { finish(); return; }
+      s.exiting = true;
+      stop();
+      try {
+        await ui.exitFullscreen?.();
+        if (context.role === "player" && context.playerNumber > 0) {
+          await api.releasePlayerSlot(context.sessionId, context.playerNumber, context.seatId);
+          if (context.grantId) await api.releaseSpectatorGrant(context.sessionId, context.grantId, context.seatId);
+        } else if (context.grantId) {
+          await api.releaseSpectatorGrant(context.sessionId, context.grantId, context.seatId);
+        }
+        finish();
+      } catch (error) {
+        s.context = context;
+        ui.problem(`Leaving did not finish: ${error.message || error}. Press Leave to try again.`, null);
+      } finally {
+        s.exiting = false;
+      }
+    }
+    function finish() {
+      ui.status(null);
+      ui.problem(null);
+      ui.hide();
+      leaveHistory();
+      onExit();
+    }
+
+    // pagehide cannot wait. keepalive requests give back the seat at once; the server's
+    // browser lease is the fallback when even they are lost.
+    function pagehide() {
+      const context = s.context;
+      const claim = s.launch?.claimed;
+      if (context?.role === "player" && context.playerNumber > 0) api.keepalive(`/api/v1/sessions/${context.sessionId}/player-slots/${context.playerNumber}/release`, "POST", context.seatId);
+      if (context?.grantId) api.keepalive(`/api/v1/sessions/${context.sessionId}/spectators/${context.grantId}`, "DELETE", context.seatId);
+      if (claim?.player) api.keepalive(`/api/v1/sessions/${claim.sessionId}/player-slots/${claim.player}/release`, "POST", claim.seatId);
+      if (claim?.grant) api.keepalive(`/api/v1/sessions/${claim.sessionId}/spectators/${claim.grant}`, "DELETE", claim.seatId);
+      stop();
+    }
+
+    return {
+      play, join, watch, joinFromWatch, leave, pagehide, open, stop,
+      reconnect() { if (s.retry && !s.negotiating) open({ ...s.retry }); },
+      resume() {
+        const peer = s.peer;
+        if (!peer) return;
+        ui.play().then(() => { if (current(peer)) { clear("blocked"); ui.video.focus(); } })
+          .catch(() => { if (current(peer)) trouble("blocked"); });
+      },
+      // The menu: shown on a tap or the mouse, and for a gamepad player by menuChord.
+      wake() { s.overlay?.show(); },
+      menu() { s.overlay?.show(); ui.bar.querySelector("button:not(:disabled)")?.focus(); },
+      release() { s.input?.release(); },
+      active: () => Boolean(s.launch || s.context),
+      role: () => s.context?.role || null,
+      state: s,
+    };
   }
 
   // The on-screen letter picker for search, since a TV has no keyboard.
@@ -298,9 +812,10 @@
 
   const api = { AISLES, SORTS, IDLE_MS, ATTRACT_STEP_MS, MAX_PANEL_BUTTONS, aisleOf, aisles, shortTitle, playerCount, buttonCount,
     liveSessions, openSeats, takenSeats, joinable, liveText, facts, arcadeFilters, sortGames, undatedFrom, sortId, recentPlays,
-    filterGames, playLink, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
+    filterGames, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
     characters, flyerPath, touchText, seatList, launchOptions, PICKER_KEYS, pickerApply, MAX_SEARCH, nearest, PAD,
-    ART_PACE, createPacer, retryDelay };
+    ART_PACE, createPacer, retryDelay, joinChoice, playLabel, offerSession, leasePath, errorText, TROUBLE, worstTrouble,
+    statsText, controlsHint, MENU_HOLD_MS, menuChord, createPlayer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- The page ----------------------------------------------------------------------
@@ -309,10 +824,10 @@
   const document = root.document, adapter = root.FourPlayV2;
   const reducedMotion = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const coarse = Boolean(root.matchMedia?.("(pointer: coarse)").matches);
-  const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0 };
+  const state = { games: [], sessions: [], byId: new Map(), lastInput: Date.now(), lastStep: 0, seat: null };
   const $ = selector => document.querySelector(selector);
   const launch = launchOptions(root.location?.search);
-  const playHref = id => playLink(id, launch.seat);
+  let player = null; // The play screen, created once the page has started.
 
 
   function el(tag, properties = {}, children = []) {
@@ -476,12 +991,12 @@
           metadata.description?.trim() ? el("p", { className: "muted", textContent: metadata.description.trim() }) : null,
         ]),
         el("div", { className: "actions" }, [
-          el("a", { className: "coin", href: playHref(game.id), textContent: canJoin ? "Join game" : "Play" }),
-          live.length ? el("a", { className: "ghost", href: playHref(game.id), textContent: "Watch" }) : null,
+          el("button", { className: "coin", type: "button", textContent: playLabel(live, state.seat?.seat_id), onclick: () => playGame(game) }),
+          live.length ? el("button", { className: "ghost", type: "button", textContent: "Watch", onclick: () => watchGame(game) }) : null,
           flyerPath(game) && flyer ? el("button", { className: "ghost", type: "button", textContent: "View flyer", onclick: () => openFlyer(game) }) : null,
           el("button", { className: "ghost", type: "button", textContent: "Back", onclick: () => card.close() }),
         ]),
-        el("p", { className: "muted small", textContent: "Play opens the game in the arcade player." }),
+        el("p", { className: "muted small", textContent: "Leave, or Esc on a keyboard, brings you back here." }),
       ]),
     ].filter(Boolean));
     fill(photo, game, "photo", { urgent: true });
@@ -599,6 +1114,7 @@
   let handlers = {};
   const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
   root.addEventListener("keydown", event => {
+    if (player?.active()) return;
     if (search.open) {
       const inInput = event.target === searchInput;
       // Typing on a picker key still types: the text goes to the search box. Space and
@@ -636,12 +1152,29 @@
       return;
     }
     if (name === "search") openSearch();
-    else if (name === "start") { if (state.current) root.location.assign(playHref(state.current.id)); }
+    else if (name === "start") { if (state.current) playGame(state.current); }
     else handlers[name]?.();
   }
   // Standard-mapping gamepads: d-pad or left stick moves, A selects, B backs out.
   const padState = new Map();
+  let chordSince = null;
   function pollPads() {
+    // In a game the gamepad is the game's; only the menu chord is the page's.
+    if (player?.active()) {
+      padState.clear();
+      const pad = [...(root.navigator.getGamepads?.() || [])].find(item => item?.mapping === "standard");
+      const chord = menuChord(pad);
+      const now = performance.now();
+      if (chord.guide || chord.triggers) {
+        chordSince ??= now;
+        if (chord.guide || now - chordSince >= MENU_HOLD_MS) { if (chordSince !== -1) player.menu(); chordSince = -1; }
+      } else chordSince = null;
+      // B in the menu goes back to the game.
+      if (pad?.buttons?.[PAD.back]?.pressed && $("#play-bar")?.contains(document.activeElement)) $("#play-video")?.focus();
+      root.requestAnimationFrame(pollPads);
+      return;
+    }
+    chordSince = null;
     for (const pad of root.navigator.getGamepads?.() || []) {
       if (!pad) continue;
       const button = name => Boolean(pad.buttons[PAD[name]]?.pressed);
@@ -666,7 +1199,7 @@
 
   // Attract: left alone, the page walks the floor by itself.
   function attractTick() {
-    if (anyDialogOpen() || document.hidden || reducedMotion) return;
+    if (anyDialogOpen() || document.hidden || reducedMotion || player?.active()) return;
     const now = Date.now();
     if (now - state.lastInput < IDLE_MS) return;
     document.body.classList.add("attract");
@@ -762,7 +1295,7 @@
       description ? el("p", { className: "spot-description", textContent: description }) : null,
       ...parts.slice(2),
       el("div", { className: "actions" }, [
-        el("a", { className: "coin", href: playHref(game.id), textContent: canJoin ? "Join game" : "Play" }),
+        el("button", { className: "coin", type: "button", textContent: playLabel(live, state.seat?.seat_id), onclick: () => playGame(game) }),
         el("button", { className: "ghost", type: "button", textContent: "How to play", onclick: () => openCard(game) }),
         ...extra,
       ]),
@@ -920,6 +1453,135 @@
     };
   }
 
+  // ---- Playing: the screen around createPlayer -----------------------------------------
+
+  async function send(path, body, method = "POST") {
+    const response = await root.fetch(adapter.apiUrl(path), {
+      method, credentials: "same-origin", cache: "no-store",
+      headers: { ...adapter.headers, "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401 && result.code === "tester_access_required") root.location.replace("/client-v2/tester-access");
+      throw Error(errorText(response.status, result));
+    }
+    return result;
+  }
+  const seatApi = {
+    loadActiveSessions: () => getJson("/api/v1/active-sessions"),
+    session: id => getJson(`/api/v1/sessions/${encodeURIComponent(id)}`),
+    startGame: (gameId, seatId, destination) => send("/api/v1/sessions", { game_id: gameId, seat_id: seatId, destination_address: destination }),
+    reservePlayerSlot: (id, player, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/reserve`, { seat_id: seatId }),
+    connectPlayerSlot: (id, player, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/connect`, { seat_id: seatId }),
+    disconnectPlayerSlot: (id, player, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/disconnect`, { seat_id: seatId }),
+    releasePlayerSlot: (id, player, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/release`, { seat_id: seatId }),
+    spectate: (id, seatId, destination) => send(`/api/v1/sessions/${encodeURIComponent(id)}/spectators`, { seat_id: seatId, destination_address: destination }),
+    releaseSpectatorGrant: (id, grant, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/spectators/${encodeURIComponent(grant)}`, { seat_id: seatId }, "DELETE"),
+    offer: (path, body) => send(path, body),
+    post: (path, body) => send(path, body),
+    mediaConfiguration: () => adapter.mediaConfiguration(),
+    waitForSession: (session, pause) => adapter.waitForSession(session, id => seatApi.session(id), pause),
+    keepalive(path, method, seatId) {
+      root.fetch(adapter.apiUrl(path), {
+        method, credentials: "same-origin", keepalive: true,
+        headers: { ...adapter.headers, "Content-Type": "application/json" }, body: JSON.stringify({ seat_id: seatId }),
+      }).catch(() => {});
+    },
+  };
+
+  function startPlayer() {
+    const screen = $("#player"), video = $("#play-video"), bar = $("#play-bar"), slots = $("#play-slots");
+    const problem = $("#play-problem"), problemText = $("#play-problem-text"), problemAction = $("#play-problem-action");
+    const Input = root.FourPlayBrowserInput, Monitor = root.FourPlayBrowserMediaMonitor, Spectator = root.FourPlaySpectator;
+    if (!screen || !Input || !Monitor || !Spectator) return null;
+    if (new URLSearchParams(root.location.search).get("debug") === "1") document.body.classList.add("debug");
+    const actions = { reconnect: "Reconnect", resume: "Resume" };
+    let slotMessage = "";
+    const ui = {
+      screen, video, bar, surface: $("#play-stage"), touch: $("#touch-controls"),
+      show(title) {
+        for (const dialog of [card, search, flyer]) if (dialog?.open) dialog.close();
+        $("#play-title").textContent = title;
+        ui.controls("");
+        ui.slots([], false, "");
+        ui.stats("");
+        screen.hidden = false;
+        document.body.classList.add("playing");
+        // The menu stays up until the game connects, so Leave is always in reach.
+        bar.classList.add("is-visible");
+        bar.inert = false;
+        bar.setAttribute("aria-hidden", "false");
+        $("#play-leave").focus({ preventScroll: true });
+      },
+      hide() {
+        screen.hidden = true;
+        document.body.classList.remove("playing");
+      },
+      status(text) { const node = $("#play-status"); node.textContent = text || ""; node.hidden = !text; },
+      problem(text, action) {
+        problem.hidden = !text;
+        problemText.textContent = text || "";
+        problemAction.hidden = !actions[action];
+        problemAction.textContent = actions[action] || "";
+        problemAction.dataset.action = action || "";
+      },
+      stats(text) { $("#play-stats").textContent = text; },
+      controls(text) { $("#play-hint").textContent = text; },
+      // list: buttons to show (null keeps the current ones); busy disables them.
+      slots(list, busy, message) {
+        if (message !== undefined) slotMessage = message;
+        if (Array.isArray(list)) {
+          const focused = slots.contains(document.activeElement) ? document.activeElement.dataset.player : null;
+          const buttons = list.map(slot => el("button", { type: "button", textContent: slot.label, dataset: { player: String(slot.player) },
+            onclick: () => player.joinFromWatch(slot.player) }));
+          slots.replaceChildren(...buttons);
+          if (focused) (buttons.find(button => button.dataset.player === focused) || video).focus();
+        }
+        for (const button of slots.querySelectorAll("button")) button.disabled = busy;
+        $("#play-slot-status").textContent = slotMessage;
+      },
+      attach(stream) { video.srcObject = stream; return video.play(); },
+      play: () => video.play(),
+      detach() { video.pause(); video.srcObject = null; },
+      async exitFullscreen() { if (document.fullscreenElement) await document.exitFullscreen(); },
+    };
+    const controller = createPlayer({
+      env: root, Input, Monitor, Spectator, api: seatApi, ui,
+      seat: () => ({ seatId: state.seat?.seat_id, destination: state.seat?.destination_address }),
+      onExit: () => { load(); root.requestAnimationFrame(() => handlers.refocus?.()); },
+    });
+    $("#play-leave").addEventListener("click", () => controller.leave());
+    $("#play-fullscreen").addEventListener("click", async () => {
+      try { await screen.requestFullscreen(); video.focus(); }
+      catch { ui.problem("Fullscreen is not available here.", null); }
+    });
+    problemAction.addEventListener("click", () => {
+      if (problemAction.dataset.action === "reconnect") controller.reconnect();
+      else if (problemAction.dataset.action === "resume") controller.resume();
+    });
+    $("#play-problem-leave").addEventListener("click", () => controller.leave());
+    // A tap or the mouse brings the menu back, except on the touch controls themselves.
+    for (const type of ["pointermove", "pointerdown"]) screen.addEventListener(type, event => {
+      if (!ui.touch.contains(event.target)) controller.wake();
+    });
+    video.addEventListener("click", () => video.focus());
+    Input.bindEscape(screen, () => controller.leave(), () => controller.release());
+    root.addEventListener("popstate", () => { if (controller.state.history) controller.leave(true); });
+    root.addEventListener("pagehide", () => controller.pagehide());
+    return controller;
+  }
+  function playGame(game) {
+    if (!game || !player || player.active()) return;
+    const live = liveFor(game.id), title = shortTitle(game);
+    const choice = joinChoice(live, state.seat?.seat_id);
+    if (choice) player.join(choice.session, choice.player, choice.rejoin, title);
+    else player.play(game, title);
+  }
+  function watchGame(game) {
+    const session = game && liveFor(game.id)[0];
+    if (session && player && !player.active()) player.watch(session, shortTitle(game));
+  }
+
   // ---- Loading ------------------------------------------------------------------------
 
   async function getJson(path) {
@@ -942,6 +1604,7 @@
 
   if (!adapter || !Carousel) { notice("This page could not start. Reload to try again."); return; }
   const page = startArcade();
+  player = startPlayer();
   let signature = "", started = false;
   async function load() {
     const first = !started;
@@ -960,6 +1623,12 @@
       $("#loading")?.remove();
       page.render(first);
       started = true;
+      // ?game=<id> opens that game's card, once.
+      if (first && launch.game && state.byId.has(launch.game)) {
+        const game = state.byId.get(launch.game);
+        goTo(game);
+        openCard(game);
+      }
     } catch (error) {
       failed(error.message || "The arcade could not be reached.");
     }
@@ -969,7 +1638,8 @@
     notice(message);
     $("#loading")?.remove();
   }
-  adapter.bootstrap().then(load).catch(error => failed(error.message || "This seat could not connect."));
-  root.setInterval(() => { if (!document.hidden && !anyDialogOpen()) load(); }, 15000);
+  adapter.bootstrap().then(seat => { state.seat = seat; return load(); })
+    .catch(error => failed(error.message || "This seat could not connect."));
+  root.setInterval(() => { if (!document.hidden && !anyDialogOpen() && !player?.active()) load(); }, 15000);
   root.setInterval(attractTick, 1000);
 })(typeof window !== "undefined" ? window : globalThis);

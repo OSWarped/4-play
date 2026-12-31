@@ -217,11 +217,6 @@ test("a game is joinable while any live session has an open seat", () => {
   assert.equal(play.joinable(undefined), false);
 });
 
-test("Play hands off to V5 with the game id encoded", () => {
-  assert.equal(play.playLink("sf2"), "/client-v5?game=sf2");
-  assert.equal(play.playLink("a b&c"), "/client-v5?game=a%20b%26c");
-});
-
 test("a touch screen is told whether the on-screen controls are enough", () => {
   assert.equal(play.touchText(game("a", { buttons: 6 })), "On-screen controls work");
   assert.equal(play.touchText(game("a", { buttons: 0 })), "On-screen controls work");
@@ -237,22 +232,32 @@ test("seats of a live session read in player order, open or playing", () => {
   assert.deepEqual(play.seatList(null), []);
 });
 
-test("Play keeps a venue seat's name for V5", () => {
-  assert.equal(play.playLink("sf2", "Lobby 1"), "/client-v5?game=sf2&seat=Lobby%201");
-  assert.equal(play.playLink("sf2", null), "/client-v5?game=sf2");
+test("focus mode starts with ?mode=tv or a seat address; unsafe seat names are ignored", () => {
+  const options = (tv, seat, game = null) => ({ tv, seat, game });
+  assert.deepEqual(play.launchOptions(""), options(false, null));
+  assert.deepEqual(play.launchOptions("?mode=tv"), options(true, null));
+  assert.deepEqual(play.launchOptions("?mode=TV"), options(false, null));
+  assert.deepEqual(play.launchOptions("?seat=Lobby%201"), options(true, "Lobby 1"));
+  assert.deepEqual(play.launchOptions("?seat=%20bar-2_a.b%20"), options(true, "bar-2_a.b"));
+  assert.deepEqual(play.launchOptions("?seat="), options(false, null));
+  assert.deepEqual(play.launchOptions("?seat=%3Cscript%3E"), options(false, null));
+  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(65)}`), options(false, null));
+  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(64)}`), options(true, "a".repeat(64)));
+  assert.deepEqual(play.launchOptions("?seat=%3Cx%3E&mode=tv"), options(true, null));
 });
 
-test("focus mode starts with ?mode=tv or a seat address; unsafe seat names are ignored", () => {
-  assert.deepEqual(play.launchOptions(""), { tv: false, seat: null });
-  assert.deepEqual(play.launchOptions("?mode=tv"), { tv: true, seat: null });
-  assert.deepEqual(play.launchOptions("?mode=TV"), { tv: false, seat: null });
-  assert.deepEqual(play.launchOptions("?seat=Lobby%201"), { tv: true, seat: "Lobby 1" });
-  assert.deepEqual(play.launchOptions("?seat=%20bar-2_a.b%20"), { tv: true, seat: "bar-2_a.b" });
-  assert.deepEqual(play.launchOptions("?seat="), { tv: false, seat: null });
-  assert.deepEqual(play.launchOptions("?seat=%3Cscript%3E"), { tv: false, seat: null });
-  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(65)}`), { tv: false, seat: null });
-  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(64)}`), { tv: true, seat: "a".repeat(64) });
-  assert.deepEqual(play.launchOptions("?seat=%3Cx%3E&mode=tv"), { tv: true, seat: null });
+test("?game=<id> names a game to open; anything unsafe is ignored", () => {
+  assert.equal(play.launchOptions("?game=sf2").game, "sf2");
+  assert.equal(play.launchOptions("?game=%20ddragon2u%20&seat=Lobby").game, "ddragon2u");
+  assert.equal(play.launchOptions("?game=tmnt_2p.v1-a").game, "tmnt_2p.v1-a");
+  assert.equal(play.launchOptions("?game=").game, null);
+  assert.equal(play.launchOptions("?game=a%20b").game, null);
+  assert.equal(play.launchOptions("?game=%3Cscript%3E").game, null);
+  assert.equal(play.launchOptions("?game=../x").game, null);
+  assert.equal(play.launchOptions(`?game=${"a".repeat(65)}`).game, null);
+  assert.equal(play.launchOptions(`?game=${"a".repeat(64)}`).game, "a".repeat(64));
+  // A game alone does not switch on focus mode.
+  assert.equal(play.launchOptions("?game=sf2").tv, false);
 });
 
 test("the letter picker types, spaces once, deletes, clears and stops at the limit", () => {
@@ -306,9 +311,10 @@ test("focus mode turns on with any gamepad button and off with a tap or click", 
   assert.match(source, /pad\.buttons\.some\(item => item\.pressed\)[^\n]*\{ noteInput\(\); setFocusMode\(true\); \}/);
   assert.match(source, /classList\.toggle\("focus-mode", on\)/);
   assert.match(source, /on \? "Press any button" : "Attract mode · touch to browse"/);
-  // Every Play link carries the seat.
-  assert.doesNotMatch(source, /href: playLink\(/);
-  assert.equal((source.match(/href: playHref\(game\.id\)/g) || []).length, 3);
+  // Play, Join and Watch are buttons on this page, not links to another client.
+  assert.doesNotMatch(source, /playHref|playLink|client-v5/);
+  assert.equal((source.match(/onclick: \(\) => playGame\(game\)/g) || []).length, 2);
+  assert.equal((source.match(/onclick: \(\) => watchGame\(game\)/g) || []).length, 1);
 });
 
 test("in a dialog the gamepad moves between controls, A presses, B closes, Start plays", () => {
@@ -319,7 +325,7 @@ test("in a dialog the gamepad moves between controls, A presses, B closes, Start
   assert.match(body, /\["up", "down", "left", "right"\]\.includes\(name\)\) moveIn\(dialog, name\)/);
   assert.match(body, /name === "select"\) pressIn\(dialog\)/);
   assert.match(body, /name === "start" && dialog === card\) card\.querySelector\("\.coin"\)\?\.click\(\)/);
-  assert.match(body, /root\.location\.assign\(playHref\(state\.current\.id\)\)/);
+  assert.match(body, /name === "start"\) \{ if \(state\.current\) playGame\(state\.current\); \}/);
   // Filters, sort and views do not act behind an open dialog.
   assert.ok(body.indexOf("if (dialog) {") < body.indexOf("handlers[name]?.()"));
 });
@@ -402,15 +408,31 @@ test("artwork goes through one paced gate that pauses after a 429 and retries re
 test("a busy edge says so, and the page keeps trying", () => {
   const source = read("play/app.js");
   assert.match(source, /if \(response\.status === 429\) throw Error\("The arcade is busy\. Trying again shortly…"\);/);
-  assert.match(source, /root\.setInterval\(\(\) => \{ if \(!document\.hidden && !anyDialogOpen\(\)\) load\(\); \}, 15000\);/);
+  assert.match(source, /root\.setInterval\(\(\) => \{ if \(!document\.hidden && !anyDialogOpen\(\) && !player\?\.active\(\)\) load\(\); \}, 15000\);/);
 });
 
-test("the page builds elements with DOM calls and never starts a game itself", () => {
+test("the page builds elements with DOM calls and calls only the browser-seat API", () => {
   const source = read("play/app.js");
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
-  // No session or seat actions: the only API calls are the two reads.
-  assert.deepEqual([...source.matchAll(/getJson\("([^"]+)"\)/g)].map(match => match[1]).sort(), ["/api/v1/active-sessions", "/api/v1/games"]);
-  assert.doesNotMatch(source, /method:\s*"(POST|PUT|DELETE)"/);
+  // Reads: the catalog, live sessions and one session while it starts.
+  assert.deepEqual([...new Set([...source.matchAll(/getJson\("([^"]+)"\)/g)].map(match => match[1]))].sort(), ["/api/v1/active-sessions", "/api/v1/games"]);
+  assert.match(source, /session: id => getJson\(`\/api\/v1\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/);
+  // Writes: only the seat's own session, slot and spectator actions, and every one goes
+  // through the adapter's /client-v2/api facade (adapter.apiUrl), never a raw path.
+  const writes = [...source.matchAll(/send\(`([^`]+)`/g), ...source.matchAll(/send\("([^"]+)"/g)].map(match => match[1]).sort();
+  assert.deepEqual(writes, [
+    "/api/v1/sessions",
+    "/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/connect",
+    "/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/disconnect",
+    "/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/release",
+    "/api/v1/sessions/${encodeURIComponent(id)}/player-slots/${player}/reserve",
+    "/api/v1/sessions/${encodeURIComponent(id)}/spectators",
+    "/api/v1/sessions/${encodeURIComponent(id)}/spectators/${encodeURIComponent(grant)}",
+  ]);
+  assert.equal((source.match(/root\.fetch\(/g) || []).length, 3, "getJson, send and keepalive");
+  assert.equal((source.match(/root\.fetch\(adapter\.apiUrl\(/g) || []).length, 3);
+  // No credentials in the page: the seat cookie is HttpOnly and sent same-origin.
+  assert.doesNotMatch(source, /Authorization|Bearer|localStorage\.setItem\("fourplay\.clientToken/);
   assert.match(source, /clientGeneration !== "6"\) return;/);
   // The mockups' demo sessions and other pages are gone.
   assert.doesNotMatch(source, /demo|startFloor|startSpotlight|\/play\/lab|4play\.lab/);
@@ -419,12 +441,15 @@ test("the page builds elements with DOM calls and never starts a game itself", (
 test("the page loads the reviewed scripts in order and none of the earlier clients' layers", () => {
   const html = read("play/index.html");
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(scripts, ["/client/carousel.js", "/client-v2/experience.js", "/play/app.js"]);
+  assert.deepEqual(scripts, ["/client/input.js", "/client/media.js", "/client/spectator.js", "/client/carousel.js",
+    "/client-v2/experience.js", "/play/app.js"]);
   assert.match(html, /<body data-client-version="2" data-client-generation="6">/);
   assert.match(html, /<link rel="stylesheet" href="\/play\/styles\.css" \/>/);
   assert.doesNotMatch(html, /\/client\/app\.js|client-v[345]\/experience\.js|\/play\/lab\//);
   for (const id of ["notice", "info", "signs", "sort", "row", "wall-toggle", "hint", "card", "card-body", "search", "search-input",
-    "search-results", "search-count", "search-open", "flyer", "picker"]) {
+    "search-results", "search-count", "search-open", "flyer", "picker", "player", "play-stage", "play-video", "touch-controls",
+    "play-bar", "play-title", "play-slots", "play-slot-status", "play-hint", "play-fullscreen", "play-leave", "play-status",
+    "play-problem", "play-problem-text", "play-problem-action", "play-problem-leave", "play-stats"]) {
     assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
   }
   assert.match(html, /<select id="sort"[^>]*aria-label="Sort games"/);
@@ -447,7 +472,7 @@ test("a failed load replaces the loading line with the notice", () => {
   const start = source.indexOf("function failed(");
   assert.match(source.slice(start, source.indexOf("\n  }\n", start)), /notice\(message\);\s*\$\("#loading"\)\?\.remove\(\);/);
   assert.match(source, /catch \(error\) \{\s*failed\(/);
-  assert.match(source, /bootstrap\(\)\.then\(load\)\.catch\(error => failed\(/);
+  assert.match(source, /bootstrap\(\)\.then\(seat => \{ state\.seat = seat; return load\(\); \}\)\s*\.catch\(error => failed\(/);
 });
 
 test("the stylesheet keeps only the arcade", () => {

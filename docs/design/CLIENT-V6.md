@@ -1,6 +1,7 @@
 # Client V6: one player page for phones and venue screens
 
-- Status: In progress. Step 1 (browse) is built at `/play`; steps 2 to 4 remain
+- Status: In progress. Steps 1 (browse), 2 (focus mode) and 3 (the play
+  screen) are built at `/play`; step 4 (acceptance) remains
 - Date: 2026-12-27
 - Replaces, once accepted: Client V5 (`/client-v5`) as the page the site root opens
 
@@ -374,9 +375,10 @@ a TV.
   characters. A keyboard still types: keys pressed while a picker key has
   focus go into the search box, and arrows move between the box, the picker
   and the results.
-- **Seats.** With `?seat=<name>`, Play, Join and Watch carry the seat on to V5
-  (`/client-v5?game=<id>&seat=<name>`), so V5 keeps that seat's Admin attract
-  priorities.
+- **Seats.** With `?seat=<name>`, Play, Join and Watch carried the seat on to
+  V5 (`/client-v5?game=<id>&seat=<name>`), so V5 kept that seat's Admin
+  attract priorities. Since step 3 the game runs on `/play` itself, and a seat
+  name only turns on focus mode (see "Step 3 as built").
 - Tests: `tools/test-client-v6-browse.cjs` (launch options, the picker,
   spatial navigation, the button map and the page wiring) and the Rust page
   test, which also checks for the picker. Checked in headless Chrome with a
@@ -403,6 +405,75 @@ a TV.
   (focus mode by default on desktop) is unchanged: today a desktop gets it
   only from a gamepad or `?mode=tv`.
 
+### Step 3 as built: the play screen (2026-12-30)
+
+Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
+
+- **One controller, injected.** `createPlayer` in `play/app.js` claims a slot
+  or grant, opens WebRTC media and input, and gives everything back on Leave.
+  It is a port of the seat client's media path (`client/app.js`), taking its
+  timers, history, RTC classes, API and screen as arguments, so
+  `tools/test-client-v6-play.cjs` runs it with fakes. It reuses
+  `client/input.js` (keyboard, gamepad and the floating touch controls),
+  `client/media.js` (receiver statistics and credential renewal) and
+  `client/spectator.js` (the menu's show/hide and gamepad handling, and the
+  spectator's join). The seat stays thin: the runtime host owns the game.
+- **What each button does.** *Play* starts a session as player 1. *Join game*
+  reserves and connects the lowest open slot of the first live session.
+  *Rejoin* appears when this browser still holds a slot (reserved,
+  disconnected, or occupied after a reload) and connects it without a new
+  reservation, which the store allows for the seat's own slot. *Watch* takes a
+  spectator grant on the first live session; its menu lists the open seats,
+  and joining one switches media over before the grant is given back. Start
+  on a gamepad does what the card's main button says.
+- **The screen.** The picture fills the screen (`object-fit: contain`). The
+  menu bar along the top holds the title, the open seats when watching,
+  *Fullscreen*, *Leave* and a controls hint; it shows while the game starts
+  and on a tap or mouse movement, and hides itself after 3.5 s. Taps on the
+  touch controls do not wake it. A gamepad player's buttons all belong to the
+  game, so the menu opens with buttons the game never receives: the Guide
+  button, or **LT + RT** held for 0.6 s. Then the D-pad moves between its
+  buttons, **A** presses and **B** goes back to the game. Esc on a keyboard
+  leaves, as in V5 (in fullscreen the first Esc leaves fullscreen).
+- **Trouble.** One banner at the bottom shows the worst current problem with
+  the button that fixes it: the connection dropped or the controls were
+  disconnected (*Reconnect*, which reopens media for the same slot without a
+  new reservation), the browser blocked autoplay (*Resume*), or the picture
+  stalled. A failed start says why. Every banner has *Leave*.
+- **Leaving.** Leave works at any point. While the start request or the
+  warm-up is still running it cancels them and gives back whatever was
+  claimed; a reservation that never connected is let go at once. Afterwards it
+  releases the slot (never just disconnects it) and any grant, returns to the
+  arcade and refreshes it. A failed release keeps the screen so Leave can be
+  pressed again. Back navigation leaves too, and the screen adds exactly one
+  history entry across reconnects and renewals. On pagehide, keepalive
+  requests release what the seat holds; the server's browser lease remains
+  the fallback.
+- **While a game runs** the arcade's keyboard and gamepad handling, attract
+  mode and the 15-second refresh stand aside, and the arcade itself is not
+  displayed (`display: none !important`, because the wall and focus layouts
+  set the arcade's display with more specific rules).
+- **`?debug=1`** shows the receiver statistics line. On a phone held upright,
+  a small prompt suggests turning it sideways; it never blocks the picture.
+- **`?game=<id>`** opens that game's card once the catalog loads (1 to 64
+  letters, digits, dots, dashes or underscores; anything else is ignored).
+- **No edge change.** The page loads `/client/input.js`, `/client/media.js`
+  and `/client/spectator.js`, which the public edge already serves, and its
+  API calls go through the same `/client-v2/api/` facade as V5's.
+- Not ported from V5: its attract mode with the Admin settings (idle and
+  slide times, transitions, order, game, seat and time-window priorities).
+  `/play` has its own attract, which walks the wall. While V5 exists the Admin
+  settings still apply there.
+- Tests: `tools/test-client-v6-play.cjs` carries over every guarantee of the
+  seat client's lifecycle tests and adds start, join, watch, cancel and
+  give-back cases; `tools/test-client-v6-browse.cjs` checks the buttons, the
+  API paths and the page wiring; the Rust page test checks the scripts and the
+  player's elements.
+  A headless-Chrome run against a faked API and a canvas video (desktop,
+  TV gamepad, watch then join, phone portrait and landscape, leave while
+  connecting) checked the screen end to end; a real game is still to try.
+
+
 ## Plan
 
 0. **Optional quick fixes to V5,** useful while V6 is built:
@@ -427,7 +498,9 @@ a TV.
    type sizes. Built on 2026-12-30 (see "Step 2 as built"); a check with a
    real gamepad on a TV is still to do.
 3. **Play screen:** overlay bar, problem banner, `?debug=1` diagnostics and
-   the portrait prompt.
+   the portrait prompt. Built on 2026-12-30 (see "Step 3 as built"); Play,
+   Join and Watch no longer open V5. A real game over the public edge, on a
+   phone and with a gamepad, is still to try.
 4. **Acceptance:** physical checks on iOS and Android phones, and on a TV or
    seat with a standard gamepad. Then point the site root at `/play` and
    keep V5 served for a release as the fallback.
