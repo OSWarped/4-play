@@ -391,7 +391,27 @@ Client V4 stays served as the fallback.
   200, and the old files and `/api/v1/attract` 404; the journal had no
   errors. The previous site is not kept as a file in `sites-available`;
   `before_removal()` in `activate-protected-edge.py` rebuilds it byte for
-  byte. No real game has been played through `/play` yet.
+  byte.
+- First real games through `/play`, 2026-12-31 (owner's report and the
+  runtime host's session logs, `/tmp/4play/host-agent/<session>.log`):
+  - An iPad on `192.168.10.0/24`, which the control plane treats as a WAN
+    seat, played Mortal Kombat with no audio, video or input lag. That session
+    was capped to 256×164 (`apply_wan_streaming_limit`) and MAME reported
+    100% speed.
+  - The Windows workstation on `192.168.20.0/24` (a LAN seat, native size)
+    heard significant audio lag in several games. MAME's own average speed
+    shows why for the larger frames: Kid Niki at 384×256 ran at 70.33% and
+    Mortal Kombat at 400×254 at 81.04%; the publisher then reanchored the
+    late audio clock 259 and 207 times (each about 100 ms). Every game at
+    320×224 or smaller ran at 98.6–100% with no reanchors, audio and video
+    starting 6–23 ms apart and no dropped audio. The workstation was also
+    heavily loaded (four weeks' uptime, many background apps), which may
+    explain lag in the full-speed games.
+  - Not yet known: why the reference host cannot run those two games at full
+    speed at native size while the same game runs at 100% at 256×164 (for
+    example, CPU taken by the two encoders running beside MAME). Workaround:
+    set a smaller stream width and height for those games in Admin; per-game
+    stream size is applied before the WAN cap, so it also limits LAN seats.
 
 ### Client V6 browse at `/play`
 
@@ -575,9 +595,11 @@ merged that day replaced the earlier list.
    check reports it inactive, read `sudo journalctl -b -u
    4play-turn-boot.service`. After pulling TURN tool changes, rerun
    `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
-3. The old-page removal (ADR-0012) is deployed (2026-12-31). Play a real game
-   through `/play` on a phone over cellular and with a gamepad on a TV, and
-   check the back-navigation and Rejoin paths.
+3. The old-page removal (ADR-0012) is deployed (2026-12-31). The iPad played
+   Mortal Kombat cleanly on 2026-12-31; still play through `/play` on a phone
+   over cellular and with a gamepad on a TV, check the back-navigation and
+   Rejoin paths, and find why large-frame games run below full speed on the
+   reference host for LAN seats (see "First real games through `/play`").
 4. Record `/play` acceptance (V4 and V5 are gone; there is no fallback page).
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).

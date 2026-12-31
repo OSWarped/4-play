@@ -99,6 +99,14 @@ removed, moved, or checked off as decisions are made.
 - [ ] Decide whether to delete the unused `attract_settings` table (left in
   place by ADR-0012), and whether `/play`'s fixed 25-second idle period needs
   a setting again (the requirement asks for a configurable one).
+- [ ] Find why large-frame games run below full speed on the reference host
+  for LAN seats (2026-12-31: Kid Niki 384×256 at 70.33%, Mortal Kombat
+  400×254 at 81.04% by MAME's own average speed, with the audio clock
+  reanchored hundreds of times; the same Mortal Kombat capped to 256×164 for a
+  WAN seat ran at 100%). Measure per-process CPU for MAME and both encoders
+  during such a session; meanwhile a per-game stream size in Admin limits LAN
+  seats too. See "First real games through `/play`" in
+  [HANDOFF.md](HANDOFF.md).
 - [ ] Decide the future of `tools/webrtc-gst-test-pattern.py` and the
   experimental test-pattern API, whose `/webrtc-test` page is gone.
 
