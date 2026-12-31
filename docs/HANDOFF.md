@@ -1,7 +1,7 @@
 # 4-Play engineering handoff
 
-Refreshed: 2026-12-26  
-Base: `main` at `4873a32` (Merge pull request #32 from OSWarped/agent-handoff-docs)
+Refreshed: 2026-12-31  
+Base: `main` at `2f85ce8` (Merge pull request #84 from OSWarped/record-card-admin-deploy)
 
 This is the first document Claude should read. It describes the current
 working state, not just the last completed milestone. Verify it with
@@ -32,8 +32,10 @@ Phase 1 (feasibility, isolation, orchestration) and Phase 2 (shared-session MVP)
 are accepted. Phase 3 reference-table closeout and `/play` physical-device
 validation remain open.
 
-**All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
-requests #12 to #47; no pull request from that work is open. The GitHub CLI is
+**All work from 2026-12-24 to 2026-12-31 is merged into `main`** through pull
+requests #12 to #84; no pull request from that work is open. The planning
+documents (ROADMAP, STATUS, REQUIREMENTS, TODO) were refreshed against the
+vision on 2026-12-31; the ROADMAP opens with where the project stands. The GitHub CLI is
 installed on the Windows workstation. The Linux reference host (`blake-web`,
 `192.168.20.68`) runs the control plane built from `main` at `a70bbf7` (since
 2026-12-31 13:59:10), and the public site `https://arcade.blakemilam.com/`

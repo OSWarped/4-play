@@ -41,12 +41,13 @@ Validated capabilities include:
 Built since Phase 2 and still being validated:
 
 - a packaged native seat client with keyboard and gamepad input
-- opt-in browser seats that receive session media over WebRTC and send input
-  over its data channel, including touch-first clients for tablets and phones
+- browser seats at `/play` that receive session media over WebRTC and send
+  input over its data channel, with touch, keyboard and gamepad play on
+  desktops, tablets, phones and TVs
 - a browser Admin/Producer console for sessions, the game library, imports,
   artwork, metadata, and tester access
-- invitation-gated WAN tester access behind a protected HTTPS edge, staged but
-  not yet accepted for internet play
+- invitation-gated WAN tester access behind a protected HTTPS edge, live at
+  the public hostname but not yet accepted for internet (cellular) play
 
 The technical-feasibility milestone remains distinct from the product MVP:
 
@@ -116,8 +117,8 @@ opens it. The earlier pages (`/client`, `/client-v2` to `/client-v5`,
 `/webrtc-test`) were removed on 2026-12-31 and redirect to `/play`
 (ADR-0012). `/play` still awaits validation on physical devices.
 
-The next milestone is Phase 3 closeout: final physical-table observations and a
-longer family/party run, plus Client V5 device validation.
+The next milestones are `/play` acceptance on physical devices and Phase 3
+closeout: final physical-table observations and a longer family/party run.
 
 ## Product principles
 
