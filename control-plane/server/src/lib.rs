@@ -519,6 +519,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/admin/", get(admin_index))
         .route("/admin/app.js", get(admin_script))
         .route("/admin/asset-upload.js", get(admin_asset_upload_script))
+        .route("/admin/image-board.js", get(admin_image_board_script))
         .route("/admin/game-import.js", get(game_imports::script))
         .route(
             "/admin/metadata-provider.js",
@@ -605,6 +606,13 @@ async fn admin_asset_upload_script() -> Response {
     static_response(
         "text/javascript; charset=utf-8",
         include_str!("../static/admin/asset-upload.js"),
+    )
+}
+
+async fn admin_image_board_script() -> Response {
+    static_response(
+        "text/javascript; charset=utf-8",
+        include_str!("../static/admin/image-board.js"),
     )
 }
 
@@ -3066,6 +3074,8 @@ mod tests {
             request_bytes(service.clone(), Method::GET, "/admin/asset-upload.js").await;
         let (provider_status, _, provider_body) =
             request_bytes(service.clone(), Method::GET, "/admin/metadata-provider.js").await;
+        let (board_status, board_content_type, board_body) =
+            request_bytes(service.clone(), Method::GET, "/admin/image-board.js").await;
         let (capture_status, capture_content_type, capture_body) =
             request_bytes(service.clone(), Method::GET, "/admin/capture").await;
         let (capture_script_status, capture_script_content_type, capture_script_body) =
@@ -3087,6 +3097,16 @@ mod tests {
         assert!(index_body.contains("id=\"delete-game-dialog\""));
         assert!(index_body.contains("/admin/asset-upload.js"));
         assert!(index_body.contains("/admin/metadata-provider.js"));
+        assert!(index_body.contains("/admin/image-board.js"));
+        assert_eq!(board_status, 200);
+        assert_eq!(
+            board_content_type.as_deref(),
+            Some("text/javascript; charset=utf-8")
+        );
+        let board_body = String::from_utf8(board_body).unwrap();
+        assert!(board_body.contains("FourPlayImageBoard"));
+        assert!(board_body.contains("Replace the existing file?"));
+        assert!(board_body.contains("Upload…"));
         assert!(index_body.contains("/admin/app-logo.png"));
         assert_eq!(logo_status, 200);
         assert_eq!(logo_content_type.as_deref(), Some("image/png"));
@@ -3123,8 +3143,6 @@ mod tests {
         assert!(script_body.contains("primaryMediaPath"));
         assert!(script_body.contains("loadMediaPreviews"));
         assert!(script_body.contains("Media not uploaded"));
-        assert!(script_body.contains("Replace existing asset?"));
-        assert!(script_body.contains("Upload asset"));
         assert!(script_body.contains("Save metadata"));
         assert!(script_body.contains("Player slot metadata"));
         assert!(script_body.contains("Producer notes"));

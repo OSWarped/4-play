@@ -607,12 +607,13 @@ function renderGame(game) {
 }
 
 let cleanupMetadataProvider = null;
-window.addEventListener("pagehide", () => cleanupMetadataProvider?.());
+let imageBoard = null;
+window.addEventListener("pagehide", () => { cleanupMetadataProvider?.(); imageBoard?.cleanup(); });
 function renderGameEditor(game, opener = gameDetailsOpener) {
   cleanupMetadataProvider?.();
+  imageBoard?.cleanup();
   const metadata = game.metadata || {};
   const slotCount = metadata.player_count || game.availability?.[0]?.profile?.max_players || 1;
-  const previewPath = primaryMediaPath(metadata);
   const editor = document.querySelector("#game-editor");
   editor.classList.remove("muted");
   editor.innerHTML = `
@@ -623,19 +624,6 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
           <h3>${escapeHtml(game.display_name || game.id)}</h3>
         </div>
         <span class="pill">${escapeHtml(game.id)}</span>
-      </div>
-      <div class="metadata-preview-panel">
-        ${
-          previewPath
-            ? mediaPreview(previewPath, game.display_name || game.id, "metadata-preview")
-            : `<p class="muted">No preview media path is set yet.</p>`
-        }
-        <div>
-          <p class="muted">
-            Preview uses screenshot, artwork, marquee, or logo metadata in that order.
-          </p>
-          ${mediaLinks(metadata)}
-        </div>
       </div>
       ${metadataInput("Sort title", "sort_title", metadata.sort_title)}
       ${metadataInput("Genre", "genre", metadata.genre)}
@@ -662,41 +650,10 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
           ${metadataInput("Stream height", "stream_height", metadata.stream_height, "number", "even, 64-1080")}
         </div>
       </fieldset>
-      <div class="metadata-grid">
-        ${metadataInput("Artwork path", "artwork_path", metadata.artwork_path, "text", "media/game/artwork.png")}
-        ${metadataInput("Marquee path", "marquee_path", metadata.marquee_path, "text", "media/game/marquee.png")}
-        ${metadataInput("Screenshot path", "screenshot_path", metadata.screenshot_path, "text", "media/game/screenshot.png")}
-        ${metadataInput("Logo path", "logo_path", metadata.logo_path, "text", "media/game/logo.png")}
-      </div>
-      <details class="asset-upload-editor">
-        <summary>Upload artwork/media asset</summary>
-        <p class="muted">
-          Choose a file to suggest a destination with the correct extension. Upload it,
-          then click Save metadata to publish the image reference. Maximum file size: 10 MiB.
-        </p>
-        <label>
-          <span>Destination asset path</span>
-          <input id="asset-upload-path" type="text" placeholder="media/${escapeHtml(game.id)}/screenshot.png" />
-        </label>
-        <label>
-          <span>Apply uploaded path to</span>
-          <select id="asset-upload-field">
-            <option value="screenshot_path">Screenshot path</option>
-            <option value="marquee_path">Marquee path</option>
-            <option value="artwork_path">Artwork path</option>
-            <option value="logo_path">Logo path</option>
-          </select>
-        </label>
-        <label>
-          <span>File</span>
-          <input id="asset-upload-file" type="file" />
-        </label>
-        <button id="upload-asset" type="button">Upload asset</button>
-        <div id="asset-upload-result"></div>
-      </details>
+      ${FourPlayImageBoard.markup(game, escapeHtml)}
       <details id="provider-panel" class="provider-panel">
         <summary>Find metadata &amp; artwork on TheGamesDB</summary>
-        <p class="muted">Server-side API key required. Search arcade matches, review changes, then Save metadata. Your own artwork and edits are preserved unless you explicitly select replacements.</p>
+        <p class="muted">Server-side API key required. Search arcade matches, tick the values you want and choose images, then Save metadata. Your own artwork and edits stay unless you choose replacements.</p>
         <p id="provider-status" class="muted" role="status">Checking server provider configuration…</p>
         <div class="form-actions">
           <input id="provider-query" type="search" aria-label="TheGamesDB arcade title search" />
@@ -720,6 +677,7 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
       <div class="form-actions metadata-actions">
         <button type="submit">Save metadata</button>
         <button id="cancel-metadata-edit" class="secondary" type="button">Close</button>
+        <span id="metadata-pending" class="muted" role="status"></span>
       </div>
       <div id="metadata-result"></div>
     </form>
@@ -732,24 +690,21 @@ function renderGameEditor(game, opener = gameDetailsOpener) {
   form.addEventListener("input", markMetadataDirty);
   form.addEventListener("change", markMetadataDirty);
   bindStreamProfileEditor(form, game);
-  cleanupMetadataProvider = FourPlayMetadataEditor.bind(form, game, { post: postJson, fetch, headers: authHeaders, escapeHtml });
+  // fetch is wrapped: called as a method of another object, the browser's fetch throws
+  // "Illegal invocation".
+  const request = (...args) => fetch(...args);
+  imageBoard = FourPlayImageBoard.bind(form, game, {
+    fetch: request, headers: authHeaders, putRaw, upload: FourPlayAssetUpload,
+    confirm: (text) => window.confirm(text), onUndo: (field) => cleanupMetadataProvider?.forget?.(field),
+  });
+  const pendingNote = form.querySelector("#metadata-pending");
+  cleanupMetadataProvider = FourPlayMetadataEditor.bind(form, game, {
+    post: postJson, fetch: request, headers: authHeaders, escapeHtml, board: imageBoard,
+    onPending: (text) => { pendingNote.textContent = text; },
+  });
   form.addEventListener("submit", (event) => saveGameMetadata(event, game));
   editor.querySelector("#cancel-metadata-edit").addEventListener("click", requestCloseGameDetails);
-  editor.querySelector("#upload-asset").addEventListener("click", () => uploadAsset(form));
   editor.querySelector("#open-delete-game").addEventListener("click", () => openGameDeletion(game));
-  const uploadPath = form.querySelector("#asset-upload-path");
-  const uploadFile = form.querySelector("#asset-upload-file");
-  const uploadField = form.querySelector("#asset-upload-field");
-  let suggestedUploadPath = "";
-  function suggestUploadPath() {
-    const file = uploadFile.files?.[0];
-    if (!file || (uploadPath.value.trim() && uploadPath.value !== suggestedUploadPath)) return;
-    suggestedUploadPath = FourPlayAssetUpload.suggestedPath(game.id, uploadField.value, file);
-    uploadPath.value = suggestedUploadPath;
-  }
-  uploadFile.addEventListener("change", suggestUploadPath);
-  uploadField.addEventListener("change", suggestUploadPath);
-  loadMediaPreviews(editor);
   if (!gameDetailsDialog.open) {
     gameDetailsOpener = opener || document.activeElement;
     gameDetailsScrollY = window.scrollY;
@@ -766,6 +721,8 @@ function requestCloseGameDetails() {
 function closeGameDetails() {
   cleanupMetadataProvider?.();
   cleanupMetadataProvider = null;
+  imageBoard?.cleanup();
+  imageBoard = null;
   gameDetailsDialog.querySelector("#metadata-form")?.setAttribute("data-dirty", "false");
   if (gameDetailsDialog.open) gameDetailsDialog.close();
   window.scrollTo({ top: gameDetailsScrollY, behavior: "auto" });
@@ -867,23 +824,6 @@ function mediaPreview(path, alt, className) {
   `;
 }
 
-function mediaLinks(metadata) {
-  const links = [
-    ["screenshot", metadata.screenshot_path],
-    ["artwork", metadata.artwork_path],
-    ["marquee", metadata.marquee_path],
-    ["logo", metadata.logo_path],
-  ]
-    .filter(([, path]) => path)
-    .map(([label, path]) => `
-      <a class="pill" href="${escapeHtml(assetUrl(path))}" target="_blank" rel="noreferrer">
-        ${escapeHtml(label)}
-      </a>
-    `)
-    .join("");
-  return links || `<p class="muted">No media links available.</p>`;
-}
-
 async function loadMediaPreviews(root = document) {
   const previews = root.querySelectorAll("[data-media-preview]");
   await Promise.all(
@@ -962,9 +902,18 @@ async function saveGameMetadata(event, game) {
   event.preventDefault();
   const form = event.currentTarget;
   const result = form.querySelector("#metadata-result");
-  const metadata = metadataFromForm(form);
-  result.innerHTML = `<p class="pill warn">Saving metadata...</p>`;
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  let imported = null;
   try {
+    // TheGamesDB choices are imported first, so what was chosen is what is saved.
+    if (cleanupMetadataProvider?.pending?.()) {
+      result.innerHTML = `<p class="pill warn">Importing from TheGamesDB...</p>`;
+      imported = await cleanupMetadataProvider.beforeSave();
+    }
+    const metadata = metadataFromForm(form);
+    result.innerHTML = `<p class="pill warn">Saving metadata...</p>`;
     const updated = await putJson(`/api/v1/games/${game.id}/metadata`, { metadata });
     const index = state.games.findIndex((candidate) => candidate.id === updated.id);
     if (index >= 0) {
@@ -977,68 +926,13 @@ async function saveGameMetadata(event, game) {
       <div class="item">
         <h3>Metadata saved</h3>
         <span class="pill good">${escapeHtml(updated.id)}</span>
-        <p class="muted">The catalog view has been refreshed with the latest metadata.</p>
+        <p class="muted">${imported ? `Imported from TheGamesDB: ${escapeHtml([...imported.fields, ...imported.images].map((field) => field.replace("_path", "").replaceAll("_", " ")).join(", "))}. ` : ""}The catalog view has been refreshed with the latest metadata.</p>
       </div>
     `;
   } catch (error) {
     result.innerHTML = `<p class="pill bad">${escapeHtml(String(error))}</p>`;
+    submit.disabled = false;
   }
-}
-
-async function uploadAsset(form) {
-  const path = form.querySelector("#asset-upload-path").value.trim();
-  const field = form.querySelector("#asset-upload-field").value;
-  const fileInput = form.querySelector("#asset-upload-file");
-  const result = form.querySelector("#asset-upload-result");
-  const file = fileInput.files?.[0];
-  if (!path || !file) {
-    result.innerHTML = `<p class="pill bad">Choose a destination path and file.</p>`;
-    return;
-  }
-  result.innerHTML = `<p class="pill warn">Uploading asset...</p>`;
-  try {
-    FourPlayAssetUpload.validateUpload(path, file);
-    if (await assetExists(path)) {
-      const confirmed = window.confirm(
-        `Replace existing asset?\n\n${path}\n\nThis will overwrite the current file at that asset path.`,
-      );
-      if (!confirmed) {
-        result.innerHTML = `<p class="pill warn">Upload cancelled; existing asset was not replaced.</p>`;
-        return;
-      }
-    }
-    await putRaw(`/api/v1/assets/${encodeAssetPath(path)}`, file);
-    form.elements[field].value = path;
-    form.dataset.dirty = "true";
-    result.innerHTML = `
-      <div class="item">
-        <h3>Asset uploaded</h3>
-        <span class="pill good">${escapeHtml(path)}</span>
-        <p class="muted">The path was applied to ${escapeHtml(field)}. Save metadata to keep the reference.</p>
-      </div>
-    `;
-  } catch (error) {
-    result.innerHTML = `<p class="pill bad">${escapeHtml(String(error))}</p>`;
-  }
-}
-
-async function assetExists(path) {
-  const response = await fetch(assetUrl(path), { headers: authHeaders() });
-  if (response.ok) {
-    return true;
-  }
-  if (response.status === 404) {
-    return false;
-  }
-  const text = await response.text();
-  throw new Error(`${response.status} ${response.statusText}: ${text}`);
-}
-
-function encodeAssetPath(path) {
-  return path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
 }
 
 function metadataFromForm(form) {

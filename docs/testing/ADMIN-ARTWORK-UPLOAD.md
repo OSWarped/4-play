@@ -3,14 +3,17 @@
 ## Workflow
 
 1. Open `/admin`, save the API token, and select a game in the catalog editor.
-2. Expand **Upload artwork/media asset** and choose Screenshot, Artwork, Marquee
-   or Logo as the destination metadata field.
-3. Choose a local file. An empty/automatically suggested destination is filled
-   using the game ID, selected field, and file extension. Explicit custom paths
-   are preserved. Example: `media/aliens/screenshot.jpg`.
-4. Click **Upload asset**. Confirm replacement only when you intend to overwrite
-   an existing file. The uploaded path is applied to the selected form field.
-5. Click **Save metadata** to publish the reference. Refresh `/client` to see it.
+2. The **Images** board shows all four images at once (Screenshot, Artwork /
+   flyer, Marquee, Logo), each with its preview, its path, **Upload…**,
+   **Remove** and **Undo** (since 2026-12-31; before that, one upload form with a
+   drop-down choosing the destination field).
+3. Click **Upload…** on the slot and choose a file. It goes to
+   `media/<game>/<slot>.<extension>`, for example `media/aliens/screenshot.jpg`;
+   a different path can still be typed into the slot's path field. Confirm
+   replacement only when you intend to overwrite an existing file.
+4. **Remove** clears the slot's reference (the file stays on the server);
+   **Undo** restores the saved one.
+5. Click **Save metadata** to publish. Refresh `/play` to see it.
 
 JPEG, PNG, GIF, WebP and SVG images are supported. The server serves content types
 based on destination extensions: renaming a JPEG to `.svg` does not convert it.
@@ -42,13 +45,15 @@ The repair uses correctly named files, not content-type guessing.
 ## Tests and activation
 
 ```powershell
-node --test tools/test-admin-asset-upload.cjs
+node --test tools/test-admin-asset-upload.cjs tools/test-admin-image-board.cjs
 cargo test -p control-plane-server -- --test-threads=1
 ```
 
-Seven Node tests cover suggestions, extension mismatches, path safety, size limits,
-actual uploader errors before writes, authenticated overwrite cancellation, and
-the metadata-save reminder. Rust tests include uploads above 2 MiB and rejection
+`tools/test-admin-asset-upload.cjs` covers suggestions, extension mismatches,
+path safety and size limits; `tools/test-admin-image-board.cjs` covers the board:
+validation before any request, the authenticated existence check, a refused
+overwrite keeping the file and reference, Remove and Undo, pending TheGamesDB
+images and releasing previews. Rust tests include uploads above 2 MiB and rejection
 above 10 MiB without creating the oversized file.
 
 Image/catalog changes are live immediately. The Admin fixes are embedded in the

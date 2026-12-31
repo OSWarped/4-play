@@ -161,11 +161,12 @@ metadata form for:
 - player count;
 - description;
 - control notes;
-- artwork, marquee, screenshot, and logo asset paths.
+- an **Images** board (`admin/image-board.js`) showing the screenshot,
+  artwork/flyer, marquee and logo at once, each with its preview, path,
+  **Upload…**, **Remove** and **Undo**, and a note of where `/play` uses it.
 - optional per-player slot labels, positions, character names, and artwork paths.
-- direct upload of artwork/media files to a relative asset path.
-- media previews for screenshot, artwork, marquee, and logo paths.
-- an optional TheGamesDB search and reviewed import (see below).
+- an optional TheGamesDB search and reviewed import (see below), whose chosen
+  images appear on the board as pending until Save metadata imports them.
 - a **Delete game** entry point (see *Game deletion*).
 
 Closing the dialog with unsaved changes asks for confirmation.
@@ -183,14 +184,14 @@ PUT /api/v1/assets/{relative_asset_path}
 ```
 
 The upload body is the raw file bytes, up to 10 MiB. The path must be relative
-and cannot contain traversal. After upload, the Admin/Producer UI applies the uploaded path
-to the selected metadata field; the operator then saves metadata to keep the
-reference.
+and cannot contain traversal. An upload goes to the slot's own
+`media/<game>/<slot>.<extension>` path and fills that slot; the operator then
+saves metadata to keep the reference.
 Before upload, the UI checks whether the target asset path already exists. If
 it does, the operator must confirm replacement before the file is overwritten.
 
-Catalog cards and the metadata editor preview configured media using the first
-available path in this order: screenshot, artwork, marquee, logo.
+Catalog cards preview the first available path in this order: screenshot,
+artwork, marquee, logo. The editor's board previews all four.
 Image previews are fetched by Admin/Producer JavaScript with the stored bearer
 token and rendered as browser-local blob URLs. This keeps the asset API
 authenticated while still allowing previews inside image elements.
@@ -397,8 +398,9 @@ confirmation prompts. The client-served runbook must use placeholders such as
 
 The optional [TheGamesDB provider](THEGAMESDB-METADATA-PROVIDER.md) now adds
 server-side arcade search, operator-reviewed descriptive metadata and image
-staging to the game editor. Existing overrides remain unchecked, publishing uses
-the normal Save metadata action, and the provider key is server-only. Live API
+staging to the game editor. Existing overrides remain unchecked, Save metadata
+imports the ticked values and chosen images and then publishes, and the provider
+key is server-only. Live API
 acceptance awaits private key setup; fixture validation is automated.
 
 The admin app can initially wrap existing APIs and scripts:
