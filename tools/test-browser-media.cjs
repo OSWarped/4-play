@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const Monitor = require("../control-plane/server/static/client/media.js");
+const Monitor = require("../control-plane/server/static/play/media.js");
 
 function renewalSetup(delay, renew = () => {}) {
   let now = 0, tick, visibility, intervals = 0, cleared = 0;

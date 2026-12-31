@@ -27,7 +27,7 @@ test("invitation travels only in POST; form cleared; navigation has no credentia
   assert.equal(request.options.credentials, "same-origin");
   assert.equal(JSON.parse(request.options.body).invitation, "a".repeat(64));
   assert.equal(state.input.value, "");
-  assert.deepEqual(state.navigation, ["/client-v5"]);
+  assert.deepEqual(state.navigation, ["/play"]);
 });
 
 test("rejections remain in the form and allow retry without leaking the code", async () => {
@@ -50,16 +50,21 @@ test("duplicate form submissions cannot spend two enrollments", async () => {
   await first;
 });
 
-test("V2 adapter redirects only scoped tester admission errors", async () => {
+test("the play page's seat redirects only scoped tester admission errors", async () => {
   const navigation = [];
   const root = { location: { origin: "https://arcade.example.test", replace: (s) => navigation.push(s) }, URL, AbortController,
-    document: { body: { dataset: { clientVersion: "2" }, append() {}, classList: { toggle() {} } }, createElement: () => ({ setAttribute() {} }) },
     fetch: async () => ({ ok: false, status: 401, json: async () => ({ code: "tester_access_required", message: "Invitation required" }) }) };
-  vm.runInNewContext(fs.readFileSync("control-plane/server/static/client-v2/experience.js", "utf8"), { window: root });
-  await assert.rejects(root.FourPlayV2.bootstrap(), /Invitation required/);
+  vm.runInNewContext(fs.readFileSync("control-plane/server/static/play/seat.js", "utf8"), { window: root });
+  await assert.rejects(root.FourPlaySeat.bootstrap(), /Invitation required/);
   assert.deepEqual(navigation, ["/client-v2/tester-access"]);
+  await assert.rejects(root.FourPlaySeat.mediaConfiguration(), /Invitation required/);
+  assert.deepEqual(navigation, ["/client-v2/tester-access", "/client-v2/tester-access"]);
   navigation.length = 0;
   root.fetch = async () => ({ ok: false, status: 403, json: async () => ({ code: "tester_edge_denied" }) });
-  await assert.rejects(root.FourPlayV2.bootstrap());
+  await assert.rejects(root.FourPlaySeat.bootstrap());
+  await assert.rejects(root.FourPlaySeat.mediaConfiguration());
+  root.fetch = async () => ({ ok: false, status: 401, json: async () => ({ code: "seat_session_required" }) });
+  await assert.rejects(root.FourPlaySeat.bootstrap());
+  await assert.rejects(root.FourPlaySeat.mediaConfiguration());
   assert.equal(navigation.length, 0);
 });

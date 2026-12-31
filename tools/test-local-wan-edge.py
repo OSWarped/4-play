@@ -43,13 +43,15 @@ class EdgeTests(unittest.TestCase):
         with patch.object(sys, "argv", ["edge"]), patch.object(edge, "run") as run, patch.object(edge, "fixture") as fixture, contextlib.redirect_stdout(io.StringIO()):
             edge.main(); run.assert_not_called(); fixture.assert_not_called()
 
-    def test_root_must_redirect_to_client_v5(self):
-        for location in ["/client-v5", f"{edge.ORIGIN}/client-v5", f"{edge.ORIGIN}:18443/client-v5"]:
-            edge.require_root_redirect((302, {"location": location}, b""))
-        for result in [(302, {"location": "/client-v4"}, b""), (302, {"location": "https://evil.example/client-v5"}, b""),
-                       (302, {"location": "/client-v5/extra"}, b""), (302, {}, b""), (200, {"location": "/client-v5"}, b"")]:
+    def test_redirects_must_go_to_play_with_only_the_expected_query(self):
+        for location in ["/play", f"{edge.ORIGIN}/play", f"{edge.ORIGIN}:18443/play"]:
+            edge.require_play_redirect((302, {"location": location}, b""))
+        edge.require_play_redirect((302, {"location": "/play?seat=lobby&game=tmnt"}, b""), "seat=lobby&game=tmnt")
+        for result in [(302, {"location": "/client-v5"}, b""), (302, {"location": "https://evil.example/play"}, b""),
+                       (302, {"location": "/play/extra"}, b""), (302, {"location": "/play?token=x"}, b""),
+                       (302, {}, b""), (200, {"location": "/play"}, b"")]:
             with self.assertRaises(RuntimeError, msg=result):
-                edge.require_root_redirect(result)
+                edge.require_play_redirect(result)
 
     def test_status_errors_do_not_expose_response_contents(self):
         with self.assertRaises(RuntimeError) as error:
@@ -72,12 +74,14 @@ class EdgeTests(unittest.TestCase):
                 raise RuntimeError("fixture interruption")
             if kwargs.get("direct"): return 403, {}, b'{"code":"tester_edge_denied"}'
             # The protected edge: Admin served, raw API token-gated, runtime routes absent.
-            if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/attract", "/api/v1/admin/tester-invitations"):
+            if path in ("/api/v1/games", "/api/v1/sessions", "/api/v1/admin/tester-invitations"):
                 return 401, {}, b'{"code":"authentication_required"}'
-            if path in ("/client", "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown", "/play/unknown",
+            if path in (*edge.REMOVED_PATHS, "/sessions/123/offer", "/client-v4/unknown", "/client-v5/unknown", "/play/unknown",
                         "/api/v1/runtime-hosts/reference-linux/heartbeat"):
                 return 404, {}, b""
-            if path == "/": return 302, {"location": f"{edge.ORIGIN}:18443/client-v5"}, b""
+            if path in ("/", "/client-v5", "/client-v5/", "/client-v4", "/client-v4/"):
+                return 302, {"location": f"{edge.ORIGIN}:18443/play"}, b""
+            if path.startswith("/client-v5?"): return 302, {"location": "/play?seat=lobby&game=tmnt"}, b""
             if path in ("/client-v2/bootstrap", "/client-v2/api/games", "/client-v2/webrtc-config"):
                 return 401, {}, b'{"code":"tester_access_required"}'
             return 200, {}, b""
@@ -90,10 +94,10 @@ class EdgeTests(unittest.TestCase):
             self.assertNotIn("private-value", output.getvalue())
             for token in ("seat-fixture-token", "host-fixture-token"):
                 self.assertNotIn(token, output.getvalue())
-        # V5, V6 browse, their assets, the root redirect and unknown paths were all checked.
-        for path in ["/client-v5", "/client-v5/", "/client-v5/experience.js", "/client-v5/styles.css",
-                     "/client-v5/app-logo.png", "/", "/client-v5/unknown", "/api/v1/attract",
-                     "/play", "/play/", "/play/app.js", "/play/styles.css", "/play/unknown"]:
+        # /play and its scripts, the redirects, the removed paths and unknown paths were all checked.
+        for path in ["/play", "/play/", "/play/app.js", "/play/styles.css", "/play/seat.js", "/play/app-logo.png",
+                     "/", "/client-v5", "/client-v4/", "/client-v5?seat=lobby&game=tmnt&token=x",
+                     "/client-v5/experience.js", "/client/app.js", "/api/v1/attract", "/client-v5/unknown", "/play/unknown"]:
             self.assertIn(path, requested)
         # The check tried both service tokens on both Admin API paths.
         self.assertEqual(sorted(tried), sorted((f"Bearer {token}", path)

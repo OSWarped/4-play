@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const BrowserInput = require("../control-plane/server/static/client/input.js");
+const BrowserInput = require("../control-plane/server/static/play/input.js");
 
 function setup() {
   const messages = [];

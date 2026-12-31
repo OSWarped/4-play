@@ -92,6 +92,9 @@ class UpgradeHistoryTests(unittest.TestCase):
     # sha256 of the site live on the reference host before /play was added (it
     # allows attract and serves Client V5 at the root).
     LIVE_BEFORE_PLAY = "bf40e9f624c17888511654ced6db442ca1dd9150ddf8dd9aa20f53b06d1caa3a"
+    # sha256 of the site installed on the reference host until the old client
+    # pages were removed (checked against /etc/nginx/sites-available on 2026-12-31).
+    LIVE_BEFORE_REMOVAL = "4b2e33e647feb87a7c1d0c2e2a3bdd170da33e16090dced4abc4e2a772dba582"
 
     def setUp(self):
         # Compare the stored LF bytes, as on the Linux host; a Windows checkout may
@@ -106,24 +109,45 @@ class UpgradeHistoryTests(unittest.TestCase):
         self.assertIn(self.INSTALLED_2026_12_27, digests)
         self.assertNotEqual(hashlib.sha256(activation.candidate()).hexdigest(), self.INSTALLED_2026_12_27)
 
+    def test_the_site_live_before_the_removal_is_the_newest_upgrade_source(self):
+        import hashlib
+        removal = activation.previous_candidates()[0]
+        self.assertEqual(hashlib.sha256(removal).hexdigest(), self.LIVE_BEFORE_REMOVAL)
+        self.assertEqual(removal, activation.before_removal())
+        self.assertIn(b"return 302 /client-v5;", removal)
+        self.assertNotEqual(removal, activation.candidate())
+
     def test_the_site_live_before_play_is_an_accepted_upgrade_source(self):
         import hashlib
-        before_play = activation.previous_candidates()[0]
+        before_play = activation.previous_candidates()[1]
         self.assertEqual(hashlib.sha256(before_play).hexdigest(), self.LIVE_BEFORE_PLAY)
         self.assertNotIn(b"/play", before_play)
 
-    def test_play_block_matches_the_template_once(self):
-        self.assertEqual(activation.candidate().count(activation.PLAY_BLOCK), 1)
-        for path in (b"/play", b"/play/", b"/play/app.js", b"/play/styles.css"):
-            self.assertIn(b"location = " + path + b" { proxy_pass http://127.0.0.1:8080; }", activation.PLAY_BLOCK)
-        # Every earlier upgrade source predates /play.
+    def test_page_blocks_match_the_template_and_the_site_before_the_removal(self):
+        self.assertEqual(activation.candidate().count(activation.PAGES_BLOCK), 1)
+        self.assertEqual(activation.candidate().count(activation.ROOT_TO_PLAY), 1)
+        for path in (b"/play", b"/play/", b"/play/app.js", b"/play/styles.css", b"/play/seat.js", b"/play/input.js",
+                     b"/play/media.js", b"/play/spectator.js", b"/play/carousel.js",
+                     b"/client-v5", b"/client-v4", b"/client-v2/tester-access.css"):
+            self.assertIn(b"location = " + path + b" ", activation.PAGES_BLOCK)
+        # The old pages' own files and the shared /client/ scripts are gone.
+        for removed in (b"/client-v5/experience.js", b"/client-v4/styles.css", b"/client-v3/", b"/client-v2/experience.js",
+                        b"^/client/", b"return 302 /client-v5"):
+            self.assertNotIn(removed, activation.candidate())
+        removal = activation.previous_candidates()[0]
+        self.assertEqual(removal.count(activation.PLAY_BLOCK), 1)
+        self.assertEqual(removal.count(activation.OLD_PAGES_BLOCK), 1)
+        # Every earlier upgrade source predates /play and the new page block.
         for config in activation.previous_candidates():
+            self.assertNotIn(activation.PAGES_BLOCK, config)
+        for config in activation.previous_candidates()[1:]:
             self.assertNotIn(activation.PLAY_BLOCK, config)
 
-    def test_admin_block_matches_the_template_and_allows_attract(self):
+    def test_admin_block_matches_the_template_without_attract(self):
         self.assertEqual(activation.candidate().count(activation.ADMIN_BLOCK), 1)
-        self.assertIn(b"|attract|", activation.ADMIN_BLOCK)
-        self.assertNotIn(b"attract", activation.PRE_ATTRACT_ADMIN_BLOCK)
+        self.assertNotIn(b"attract", activation.ADMIN_BLOCK)
+        self.assertIn(b"|attract|", activation.ATTRACT_ADMIN_BLOCK)
+        self.assertEqual(activation.previous_candidates()[0].count(activation.ATTRACT_ADMIN_BLOCK), 1)
 
 
 class ReloadWaitTests(unittest.TestCase):

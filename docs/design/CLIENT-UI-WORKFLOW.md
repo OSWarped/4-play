@@ -413,6 +413,12 @@ but controller-first library navigation does not. From v2, embedded media
 v3 is the browser Admin/Producer console; the diagnostics browser and
 acceptance artifact viewer are not built.
 
+Update (2026-12-31): the browser client is now only `/play` (Client V6,
+`docs/design/CLIENT-V6.md`), which has controller-first navigation and its own
+idle attract. `/client` and Client V2 to V5 were removed and redirect to
+`/play`, and V5's attract mode went with them (ADR-0012). Mentions of
+`/client` below describe the removed prototype.
+
 ### UI v0 — graphical shell
 
 - full-screen home

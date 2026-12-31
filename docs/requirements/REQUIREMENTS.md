@@ -42,12 +42,10 @@ These are Product MVP requirements and are not required for the Phase 1A remote-
 
 Current evidence: seats list startable games and active sessions with occupied
 and open slots and preview status (Phase 2). Attract mode exists only in the
-browser Client V5, and input exits it. The idle period is configurable: it
-defaults to 45 seconds, and `FOURPLAY_ATTRACT_IDLE_SECONDS` sets it (0 turns
-attract mode off, otherwise 5 to 3600 seconds). Slide time, transition and
-slide order have their own settings, and the Admin console can override all of
-them, choose which games show, and set their priority per game, per seat, by
-time of day and by date. Native seats have no attract mode.
+browser client (`/play`), and input exits it. Its idle period is fixed at 25
+seconds, so the "configurable idle period" requirement is not met: Client V5's
+configurable attract (`FOURPLAY_ATTRACT_*` and the Admin settings) was removed
+with V5 on 2026-12-31 (ADR-0012). Native seats have no attract mode.
 
 ### Starting sessions
 

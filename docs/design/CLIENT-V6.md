@@ -1,9 +1,12 @@
 # Client V6: one player page for phones and venue screens
 
 - Status: In progress. Steps 1 (browse), 2 (focus mode) and 3 (the play
-  screen) are built at `/play`; step 4 (acceptance) remains
+  screen) are built at `/play`. Since 2026-12-31 it is the only browser
+  client and the site root opens it (ADR-0012); acceptance on phones and a TV
+  remains
 - Date: 2026-12-27
-- Replaces, once accepted: Client V5 (`/client-v5`) as the page the site root opens
+- Replaced: Client V5 (`/client-v5`) and every earlier client page, removed on
+  2026-12-31; their addresses redirect to `/play`
 
 ## Why
 
@@ -120,9 +123,10 @@ as V5.
 
 ### Attract
 
-V5's attract logic is kept unchanged: the timing, transitions, order, Admin
-priorities, seat priorities and time windows. In focus mode the slide adds
-"Press any button". Attract mode is not shown on phones.
+`/play` has its own attract: left alone, it walks the wall. In focus mode it
+says "Press any button". V5's attract, with its Admin settings (timing,
+transitions, order, game, seat and time-window priorities), was not ported
+and was removed with V5 on 2026-12-31 (ADR-0012).
 
 ## How it is built
 
@@ -131,13 +135,13 @@ A standalone page, `control-plane/server/static/play/index.html`, served at
 `/play` rather than `/client-v6`, so later versions can keep it. It reuses:
 
 - the V2 adapter's functions (`apiUrl`, `bootstrap`, `mediaConfiguration`,
-  `waitForSession`, `artworkEnvironment`), moved into a shared module that V5
-  keeps using;
-- `client/media.js`, `client/input.js` (including the touch controls) and
-  `client/spectator.js`;
-- `FourPlayCarousel.ArtworkLoader` from `client/carousel.js`;
-- V5's attract logic, moved out of `client-v5/experience.js` into a module both
-  pages load.
+  `waitForSession`, `artworkEnvironment`), now `play/seat.js`;
+- `media.js`, `input.js` (including the touch controls) and `spectator.js`,
+  first shared with the seat client under `/client/` and now in `play/`;
+- `FourPlayCarousel.ArtworkLoader` from `play/carousel.js`.
+
+(This list is the plan as written; the step sections below say where each
+piece lives now.)
 
 New pieces: the home rows, the card and details rendering, focus-mode
 navigation, the play overlay and the search letter picker.
@@ -457,9 +461,10 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
   a small prompt suggests turning it sideways; it never blocks the picture.
 - **`?game=<id>`** opens that game's card once the catalog loads (1 to 64
   letters, digits, dots, dashes or underscores; anything else is ignored).
-- **No edge change.** The page loads `/client/input.js`, `/client/media.js`
-  and `/client/spectator.js`, which the public edge already serves, and its
-  API calls go through the same `/client-v2/api/` facade as V5's.
+- **No edge change.** The page loaded `/client/input.js`, `/client/media.js`
+  and `/client/spectator.js`, which the public edge already served, and its
+  API calls go through the same `/client-v2/api/` facade as V5's. (Since
+  2026-12-31 those scripts are served from `/play/`; see below.)
 - Not ported from V5: its attract mode with the Admin settings (idle and
   slide times, transitions, order, game, seat and time-window priorities).
   `/play` has its own attract, which walks the wall. While V5 exists the Admin
@@ -472,6 +477,34 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
   A headless-Chrome run against a faked API and a canvas video (desktop,
   TV gamepad, watch then join, phone portrait and landscape, leave while
   connecting) checked the screen end to end; a real game is still to try.
+
+### The old client pages removed (2026-12-31)
+
+`/play` and Admin are the only pages the control plane serves (ADR-0012).
+
+- **Gone:** `/client`, `/client-v2` to `/client-v5` and `/webrtc-test`, with
+  their files, and V5's attract mode: its `FOURPLAY_ATTRACT_*` settings,
+  Admin's attract panel and per-game attract priority, and
+  `/api/v1/attract`.
+- **Redirects.** Those addresses and the site root answer `302` to `/play`,
+  carrying over only a valid `game`, `seat` and `mode=tv`, so
+  `/client-v5?seat=lobby` becomes `/play?seat=lobby`. Anything else in the
+  query, such as a credential pasted into an old link, is dropped.
+- **Moved into `/play/`:** `input.js`, `media.js`, `spectator.js`,
+  `carousel.js` and the logo (`/play/app-logo.png`, also Admin's), and
+  `seat.js`, the part of the V2 adapter `/play` used. The page body no
+  longer needs `data-client-version="2"`. Tests: `tools/test-play-seat.cjs`
+  (the adapter's tests, carried over), and the module tests now load the
+  files from `play/`.
+- **Kept:** the browser-seat API under `/client-v2/` (bootstrap, media
+  configuration, the `/client-v2/api/` facade, the tester sign-up page,
+  which now has its own stylesheet and opens `/play`).
+- **Edge.** The template opens `/play` at the root, routes its scripts by
+  exact path, still proxies `/client-v4` and `/client-v5` so they can
+  redirect, and no longer routes the old files or `/api/v1/attract`. The
+  control-plane restart and the edge `--apply` must run back to back, or
+  public `/play` breaks in between (see
+  `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`).
 
 
 ## Plan
@@ -502,8 +535,9 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
    Join and Watch no longer open V5. A real game over the public edge, on a
    phone and with a gamepad, is still to try.
 4. **Acceptance:** physical checks on iOS and Android phones, and on a TV or
-   seat with a standard gamepad. Then point the site root at `/play` and
-   keep V5 served for a release as the fallback.
+   seat with a standard gamepad. The owner decided on 2026-12-30 not to keep
+   V5 as a fallback: the old pages were removed and the root points at
+   `/play` (2026-12-31, ADR-0012), ahead of these checks.
 
 Each step lands with Node tests in `tools/test-*.cjs`, as the earlier clients
 do. Steps 1 to 3 also get a real-browser check with synthetic fixtures.

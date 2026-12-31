@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), vm = require("node:vm");
-const { GameSelection, assetUrl, thumbnailAssetUrl, artworkPaths, ArtworkLoader, displayTitle, centeredLeft, bindRail, loadBrand } = require("../control-plane/server/static/client/carousel.js");
+const { GameSelection, assetUrl, thumbnailAssetUrl, artworkPaths, ArtworkLoader, displayTitle, centeredLeft, bindRail, loadBrand } = require("../control-plane/server/static/play/carousel.js");
 const games = [
   { id: "aliens", display_name: "Aliens", metadata: { genre: "Run and gun", release_year: 1990 } },
   { id: "kinst", display_name: "Killer Instinct", metadata: { genre: "Fighting", manufacturer: "Rare" } },
@@ -78,45 +78,6 @@ test("non-images, oversized images, missing files and invalid paths retain the f
   await s.loader.load({ metadata: { artwork_path: "../bad", screenshot_path: "valid.png" } }, {}, s.apply);
   assert.deepEqual(s.applied, [null]);
   assert.equal(s.requests.length, 2);
-});
-
-test("shipped featured view updates selection, roving focus, scroll and empty-state actions", () => {
-  const selection = new GameSelection(); selection.update(games);
-  const elements = new Map(), covers = games.map((game) => ({
-    dataset: { gameId: game.id }, attrs: {}, offsetLeft: 0, offsetWidth: 100,
-    parentElement: { offsetLeft: 0, clientWidth: 300, scrollTo() {} },
-    setAttribute(name, value) { this.attrs[name] = value; },
-    focus() { this.focused = true; },
-  }));
-  const element = (id) => {
-    if (!elements.has(id)) elements.set(id, { textContent: "", removeAttribute() {} });
-    return elements.get(id);
-  };
-  const context = vm.createContext({ librarySelection: selection, libraryLaunchPending: false,
-    libraryArtworkKey: null, libraryArtwork: { load: (_game, _headers, apply) => apply(null) },
-    libraryLogo: { load: (_game, _headers, apply) => apply(null) },
-    libraryMarquee: { load: (_game, _headers, apply) => apply(null) },
-    FourPlayCarousel: { artworkPaths, displayTitle, centeredLeft, loadBrand }, authHeaders: () => ({}),
-    state: { token: "", sessions: [{ game_id: "kinst" }] },
-    setText: (id, value) => { element(id).textContent = value; },
-    document: { querySelector: element, querySelectorAll: () => covers },
-    window: { matchMedia: () => ({ matches: true }) },
-  });
-  const source = fs.readFileSync(require.resolve("../control-plane/server/static/client/app.js"), "utf8");
-  vm.runInContext(source.slice(source.indexOf("function moveFeaturedGame("), source.indexOf("function renderSessions(")), context);
-  context.updateFeaturedGame();
-  assert.equal(element("#featured-title").textContent, "Aliens");
-  assert.equal(covers[0].tabIndex, 0); assert.equal(covers[1].tabIndex, -1);
-  context.moveFeaturedGame(1, true);
-  assert.equal(element("#featured-title").textContent, "Killer Instinct");
-  assert.equal(covers[1].focused, true);
-  assert.match(element("#featured-running").textContent, /1 running session/);
-  context.libraryLaunchPending = true; context.updateFeaturedGame();
-  assert.equal(element("#featured-start").disabled, true);
-  selection.update(games, "nothing matches"); context.updateFeaturedGame();
-  assert.equal(element("#featured-details").disabled, true);
-  assert.equal(element("#game-next").disabled, true);
-  assert.equal(element("#featured-image").hidden, true);
 });
 
 test("sort titles are displayed and searchable, with trimmed fallbacks", () => {

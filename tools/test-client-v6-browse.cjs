@@ -312,7 +312,7 @@ test("focus mode turns on with any gamepad button and off with a tap or click", 
   assert.match(source, /classList\.toggle\("focus-mode", on\)/);
   assert.match(source, /on \? "Press any button" : "Attract mode · touch to browse"/);
   // Play, Join and Watch are buttons on this page, not links to another client.
-  assert.doesNotMatch(source, /playHref|playLink|client-v5/);
+  assert.doesNotMatch(source, /playHref|playLink|client-v[2-5]\b(?!\/(api|tester-access))/);
   assert.equal((source.match(/onclick: \(\) => playGame\(game\)/g) || []).length, 2);
   assert.equal((source.match(/onclick: \(\) => watchGame\(game\)/g) || []).length, 1);
 });
@@ -418,7 +418,7 @@ test("the page builds elements with DOM calls and calls only the browser-seat AP
   assert.deepEqual([...new Set([...source.matchAll(/getJson\("([^"]+)"\)/g)].map(match => match[1]))].sort(), ["/api/v1/active-sessions", "/api/v1/games"]);
   assert.match(source, /session: id => getJson\(`\/api\/v1\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/);
   // Writes: only the seat's own session, slot and spectator actions, and every one goes
-  // through the adapter's /client-v2/api facade (adapter.apiUrl), never a raw path.
+  // through seat.js's /client-v2/api facade (adapter.apiUrl), never a raw path.
   const writes = [...source.matchAll(/send\(`([^`]+)`/g), ...source.matchAll(/send\("([^"]+)"/g)].map(match => match[1]).sort();
   assert.deepEqual(writes, [
     "/api/v1/sessions",
@@ -431,6 +431,10 @@ test("the page builds elements with DOM calls and calls only the browser-seat AP
   ]);
   assert.equal((source.match(/root\.fetch\(/g) || []).length, 3, "getJson, send and keepalive");
   assert.equal((source.match(/root\.fetch\(adapter\.apiUrl\(/g) || []).length, 3);
+  // The adapter is the global seat.js sets, loaded before app.js.
+  const seat = read("play/seat.js"), global = source.match(/adapter = root\.(\w+);/)?.[1];
+  assert.ok(global, "app.js reads its adapter from a root global");
+  assert.match(seat, new RegExp(`root\\.${global} = api;`));
   // No credentials in the page: the seat cookie is HttpOnly and sent same-origin.
   assert.doesNotMatch(source, /Authorization|Bearer|localStorage\.setItem\("fourplay\.clientToken/);
   assert.match(source, /clientGeneration !== "6"\) return;/);
@@ -441,11 +445,12 @@ test("the page builds elements with DOM calls and calls only the browser-seat AP
 test("the page loads the reviewed scripts in order and none of the earlier clients' layers", () => {
   const html = read("play/index.html");
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(scripts, ["/client/input.js", "/client/media.js", "/client/spectator.js", "/client/carousel.js",
-    "/client-v2/experience.js", "/play/app.js"]);
-  assert.match(html, /<body data-client-version="2" data-client-generation="6">/);
+  assert.deepEqual(scripts, ["/play/input.js", "/play/media.js", "/play/spectator.js", "/play/carousel.js",
+    "/play/seat.js", "/play/app.js"]);
+  assert.match(html, /<body data-client-generation="6">/);
+  assert.match(html, /<img src="\/play\/app-logo\.png"/);
   assert.match(html, /<link rel="stylesheet" href="\/play\/styles\.css" \/>/);
-  assert.doesNotMatch(html, /\/client\/app\.js|client-v[345]\/experience\.js|\/play\/lab\//);
+  assert.doesNotMatch(html, /\/client\/|\/client-v|\/play\/lab\//);
   for (const id of ["notice", "info", "signs", "sort", "row", "wall-toggle", "hint", "card", "card-body", "search", "search-input",
     "search-results", "search-count", "search-open", "flyer", "picker", "player", "play-stage", "play-video", "touch-controls",
     "play-bar", "play-title", "play-slots", "play-slot-status", "play-hint", "play-fullscreen", "play-leave", "play-status",
@@ -487,36 +492,4 @@ test("the stylesheet keeps only the arcade", () => {
   assert.match(css, /\.focus-mode \.pad-hints \{[^}]*display: flex;/);
   assert.match(css, /\.cabinet\.joinable::after/);
   assert.doesNotMatch(css, /\.lab-switch|\.floor\b|\.spotlight\b|\.entrance|\.ribbon|\.live-strip/);
-});
-
-// Runs V5's ?game= link handling with stub cards.
-function runLink(search, calls) {
-  const experience = read("client-v5/experience.js");
-  const start = experience.indexOf("  // /client-v5?game=<id>");
-  const end = experience.indexOf("  const originalClose", start);
-  assert.ok(start > 0 && end > start);
-  const clicked = [];
-  const card = id => ({ dataset: { gameId: id }, click: () => clicked.push(id) });
-  const adapter = { updateCovers: () => "original" };
-  const pending = [];
-  const context = vm.createContext({
-    URLSearchParams, location: { search }, window: { FourPlayV2: adapter },
-    setTimeout: callback => pending.push(callback),
-  });
-  vm.runInContext(experience.slice(start, end), context);
-  const results = calls.map(ids => adapter.updateCovers({}, ids.map(card)));
-  pending.forEach(callback => callback());
-  return { clicked, results };
-}
-
-test("V5 opens the linked game's details once, after the library loads", () => {
-  const { clicked, results } = runLink("?game=aliens", [[], ["afterburner", "aliens"], ["aliens"]]);
-  assert.deepEqual(clicked, ["aliens"]);
-  assert.deepEqual(results, ["original", "original", "original"]);
-});
-
-test("V5 ignores an unknown linked game and pages without a link", () => {
-  assert.deepEqual(runLink("?game=missing", [["aliens"], ["missing"]]).clicked, []);
-  assert.deepEqual(runLink("", [["aliens"]]).clicked, []);
-  assert.deepEqual(runLink("?seat=lobby", [["aliens"]]).clicked, []);
 });

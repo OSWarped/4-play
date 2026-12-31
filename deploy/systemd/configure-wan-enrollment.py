@@ -118,7 +118,7 @@ def verify_host(allow_protected_edge=False):
     print("PASS: private invitation database readable by the application user")
     status = run(["/usr/bin/curl", "--silent", "--show-error", "--max-time", "10", "--output", "/dev/null",
                   "--write-out", "%{http_code}", "--resolve", "arcade.blakemilam.com:443:127.0.0.1",
-                  ORIGIN + "/client-v4"], capture_output=True, text=True).stdout
+                  ORIGIN + "/play"], capture_output=True, text=True).stdout
     allowed = {"503", "200"} if allow_protected_edge else {"503"}
     if status not in allowed:
         raise ValueError("Arcade HTTPS must be staged or an explicitly allowed protected edge")

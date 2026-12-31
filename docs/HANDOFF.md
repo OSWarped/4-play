@@ -19,8 +19,9 @@ working state, not just the last completed milestone. Verify it with
   controllers, authenticated UDP input, previews, and cleanup;
 - shared-session player slots, reconnect leases, spectators, and session summaries;
 - browser-native WebRTC play, LAN/WAN browser enrollment, tester invitations,
-  several client UI generations, and Client V5 with mobile controls and a
-  configurable attract mode;
+  and one browser client, `/play` (Client V6), with touch, keyboard and
+  gamepad play; the earlier client pages and V5's configurable attract mode
+  were removed on the `remove-old-clients` branch (ADR-0012);
 - native/terminal seat clients and Windows launchers;
 - an Admin/Producer UI for catalog metadata, artwork, imports, tester access,
   sessions, and system visibility;
@@ -28,14 +29,15 @@ working state, not just the last completed milestone. Verify it with
   and physical-table operational material.
 
 Phase 1 (feasibility, isolation, orchestration) and Phase 2 (shared-session MVP)
-are accepted. Phase 3 reference-table closeout and Client V5 physical-device
+are accepted. Phase 3 reference-table closeout and `/play` physical-device
 validation remain open.
 
 **All work from 2026-12-24 to 2026-12-26 is merged into `main`** through pull
 requests #12 to #47; no pull request from that work is open. The GitHub CLI is
 installed on the Windows workstation. The Linux reference host (`blake-web`,
-`192.168.20.68`) runs the control plane built from `main` at `05e8cf3` (since 2026-12-27), and the
-public site `https://arcade.blakemilam.com/` opens `/client-v5`. Several merged
+`192.168.20.68`) runs the control plane built from `main` at `f4926b7` (since
+2026-12-31 08:27:14), and the public site `https://arcade.blakemilam.com/`
+opens `/client-v5` until the old-page removal (ADR-0012) is deployed. Several merged
 changes still need validation on the reference host or on physical devices;
 see below.
 
@@ -350,11 +352,27 @@ Client V4 stays served as the fallback.
   `~/src/4-play/target/release/control-plane-server`, so an 08:24:02 restart
   came back on `83bda00`; build into `~/src/4-play/target`. No real game has
   been played through the play screen yet.
-- Next, decided by the owner on 2026-12-30: remove every client page but
-  Admin and `/play` (`/client`, `/client-v2` to `/client-v5`, `/webrtc-test`),
-  redirect old addresses to `/play` with their game and seat, and point the
-  site root at `/play`. V5's Admin-driven attract mode goes with it unless it
-  is ported first.
+- Decided by the owner on 2026-12-30: remove every client page but Admin and
+  `/play`. On 2026-12-31 they chose to drop V5's attract mode rather than
+  port it. Done on the `remove-old-clients` branch (ADR-0012, "The old client
+  pages removed" in `docs/design/CLIENT-V6.md`):
+  - `/`, `/client`, `/client-v2` to `/client-v5` and `/webrtc-test` answer
+    `302` to `/play`, keeping only a valid `game`, `seat` and `mode=tv`; the
+    old files answer 404.
+  - `/play` loads its own `input.js`, `media.js`, `spectator.js`,
+    `carousel.js`, `seat.js` (the V2 adapter's useful part) and logo. The
+    browser-seat API keeps its `/client-v2/` paths and cookie path.
+  - V5's attract is gone: `FOURPLAY_ATTRACT_*` is no longer read,
+    `/api/v1/attract` and Admin's panel and per-game priority are removed,
+    and `attract_priority` left `GameMetadata` (stored values still read).
+    The `attract_settings` table is left in place, unread.
+  - The edge template opens `/play` at the root and routes its scripts;
+    `activate-protected-edge.py` accepts the installed site (`4b2e33e6…`,
+    matched against `/etc/nginx/sites-available` on 2026-12-31) as an
+    upgrade source.
+  - **Deploy order:** restart the control plane, then run the edge `--apply`
+    at once; public `/play` cannot load its scripts in between. See
+    `docs/operations/WAN-PROTECTED-EDGE-ACTIVATION.md`.
 
 ### Client V6 browse at `/play`
 
@@ -386,8 +404,9 @@ Client V4 stays served as the fallback.
 - Remaining: try `/play` on a phone over cellular, including Start landing on
   the game's details in V5.
 
-### Configurable attract mode (#17, #37 to #47)
+### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
+Removed with V5 on the `remove-old-clients` branch; kept here as history.
 Client V5's attract mode reads server settings from the page. Admin saves
 overrides through `/api/v1/attract` (the `attract_settings` table), and V5
 fetches them through the browser-seat proxy, `/client-v2/api/attract`, every
@@ -403,8 +422,8 @@ fetches them through the browser-seat proxy, `/client-v2/api/attract`, every
   dates, including dates that repeat every year. A seat's priority beats a time
   window's, which beats the game's own.
 
-Remaining: the Admin Seat and Time priorities editors have only been exercised
-through the test fakes, not in a real browser.
+Remaining: none; the editors were removed before being exercised in a real
+browser.
 
 ### Admin asset upload test (#20) and doc refreshes (#12 to #14, #18, #19, #21, #22, #24 to #27, #29 to #33)
 
@@ -488,11 +507,13 @@ longer assigned. Heartbeat loss moves sessions to `runtime_lost`.
 - `control-plane/server/src/store.rs`: SQLite schema/persistence and transactional
   allocation, lifecycle, slots, grants, reconciliation, and metadata policy.
 - `control-plane/server/src/browser_seats.rs`: LAN/WAN browser enrollment,
-  cookie identity, scoped proxy, and Client V2–V5 assets.
+  cookie identity, scoped proxy, `/play` and its assets, and the redirects
+  from the removed client pages.
 - `control-plane/server/src/remote_admin.rs`: edge Admin-token gate.
 - `control-plane/server/src/{tester_access,wan_media,wan_testers,thegamesdb,game_imports}.rs`:
   bounded security-sensitive subsystems.
-- `control-plane/server/static/`: embedded Admin, browser clients, and WebRTC test UI.
+- `control-plane/server/static/`: embedded Admin, `/play`, and the tester
+  sign-up page (`client-v2/tester-access.*`).
 - `runtime/host-agent/`: Linux host capability/catalog discovery, assignment poll,
   session process supervision, previews, and WebRTC publisher integration.
 - `runtime/session-runtime/`: Linux-only MAME lifecycle, media FIFOs/queues,
@@ -535,12 +556,11 @@ merged that day replaced the earlier list.
    check reports it inactive, read `sudo journalctl -b -u
    4play-turn-boot.service`. After pulling TURN tool changes, rerun
    `sudo python3 deploy/systemd/install-turn-boot-start.py --apply`.
-3. Run the Client V5, attract mode and back-navigation checks on physical iOS
-   and Android, and try the Admin attract priorities editors in a real browser.
-   Client V6 browse is live at `/play` (2026-12-29); try it on a phone over
-   cellular. V6 steps 2 (focus mode) and 3 (the play screen) are built; try a
-   real game through `/play` on a phone and with a gamepad on a TV.
-4. Record V5 acceptance; keep Client V4 served until then.
+3. Deploy the old-page removal (ADR-0012): control-plane restart, then the
+   edge `--apply` straight away. Then play a real game through `/play` on a
+   phone over cellular and with a gamepad on a TV, and check the
+   back-navigation and Rejoin paths.
+4. Record `/play` acceptance (V4 and V5 are gone; there is no fallback page).
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
 

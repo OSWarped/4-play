@@ -16,7 +16,7 @@ The current reference deployment is:
 | Seat 2 | `windows-seat-2` | Windows client, can join or spectate active sessions |
 | Seat 3 | `windows-seat-3` | Windows client; four-seat launcher flow validated |
 | Seat 4 | `windows-seat-4` | Windows client; four-seat launcher flow validated |
-| Browser seats | any device on `FOURPLAY_BROWSER_SEAT_NETWORKS` | Opt-in WebRTC seats; `/client-v5` is the latest browser client, and the public site root opens it |
+| Browser seats | any device on `FOURPLAY_BROWSER_SEAT_NETWORKS` | Opt-in WebRTC seats; `/play` is the browser client, and the public site root opens it (the old `/client*` pages redirect there) |
 
 Phase 3 assumes wired LAN play for the Windows seats. If a seat's IP changes, update the matching
 launcher or set `FOURPLAY_SEAT_ADDRESS` before starting the client.
