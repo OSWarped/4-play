@@ -237,6 +237,174 @@ test("seats of a live session read in player order, open or playing", () => {
   assert.deepEqual(play.seatList(null), []);
 });
 
+test("Play keeps a venue seat's name for V5", () => {
+  assert.equal(play.playLink("sf2", "Lobby 1"), "/client-v5?game=sf2&seat=Lobby%201");
+  assert.equal(play.playLink("sf2", null), "/client-v5?game=sf2");
+});
+
+test("focus mode starts with ?mode=tv or a seat address; unsafe seat names are ignored", () => {
+  assert.deepEqual(play.launchOptions(""), { tv: false, seat: null });
+  assert.deepEqual(play.launchOptions("?mode=tv"), { tv: true, seat: null });
+  assert.deepEqual(play.launchOptions("?mode=TV"), { tv: false, seat: null });
+  assert.deepEqual(play.launchOptions("?seat=Lobby%201"), { tv: true, seat: "Lobby 1" });
+  assert.deepEqual(play.launchOptions("?seat=%20bar-2_a.b%20"), { tv: true, seat: "bar-2_a.b" });
+  assert.deepEqual(play.launchOptions("?seat="), { tv: false, seat: null });
+  assert.deepEqual(play.launchOptions("?seat=%3Cscript%3E"), { tv: false, seat: null });
+  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(65)}`), { tv: false, seat: null });
+  assert.deepEqual(play.launchOptions(`?seat=${"a".repeat(64)}`), { tv: true, seat: "a".repeat(64) });
+  assert.deepEqual(play.launchOptions("?seat=%3Cx%3E&mode=tv"), { tv: true, seat: null });
+});
+
+test("the letter picker types, spaces once, deletes, clears and stops at the limit", () => {
+  assert.equal(play.PICKER_KEYS.length, 39);
+  assert.deepEqual(play.PICKER_KEYS.slice(-3), ["space", "delete", "clear"]);
+  assert.equal(play.pickerApply("", "S"), "s");
+  assert.equal(play.pickerApply("st", "2"), "st2");
+  assert.equal(play.pickerApply("street", "space"), "street ");
+  assert.equal(play.pickerApply("street ", "space"), "street ");
+  assert.equal(play.pickerApply("", "space"), "");
+  assert.equal(play.pickerApply("abc", "delete"), "ab");
+  assert.equal(play.pickerApply("", "delete"), "");
+  assert.equal(play.pickerApply("abc", "clear"), "");
+  assert.equal(play.pickerApply(null, "A"), "a");
+  assert.equal(play.pickerApply("x".repeat(play.MAX_SEARCH), "A"), "x".repeat(play.MAX_SEARCH));
+  assert.equal(play.pickerApply("x".repeat(play.MAX_SEARCH - 1), "A").length, play.MAX_SEARCH);
+});
+
+test("spatial navigation picks the nearest control in a direction, preferring the same row", () => {
+  const box = (left, top, width = 50, height = 30) => ({ left, top, right: left + width, bottom: top + height });
+  // A 3x2 grid of keys, then a wide result below.
+  const keys = [box(0, 0), box(60, 0), box(120, 0), box(0, 40), box(60, 40), box(120, 40), box(0, 90, 170, 30)];
+  assert.equal(play.nearest(keys[0], keys, "right"), 1);
+  assert.equal(play.nearest(keys[1], keys, "left"), 0);
+  assert.equal(play.nearest(keys[1], keys, "down"), 4);
+  assert.equal(play.nearest(keys[4], keys, "up"), 1);
+  assert.equal(play.nearest(keys[5], keys, "down"), 6);
+  assert.equal(play.nearest(keys[6], keys, "up"), 4, "up from a wide box goes to the closest centre above");
+  assert.equal(play.nearest(keys[2], keys, "right"), -1);
+  assert.equal(play.nearest(keys[0], keys, "up"), -1);
+  // A box in the same row wins over a nearer one in the next row.
+  assert.equal(play.nearest(box(0, 0), [box(70, 35), box(200, 0)], "right"), 1);
+  // With nothing in the row, the nearest box off to the side, by distance across.
+  assert.equal(play.nearest(box(0, 0), [box(300, 40), box(70, 120), box(70, 40)], "right"), 2);
+  // Off the row, being close to the row counts more than being close along it.
+  assert.equal(play.nearest(box(0, 0), [box(70, 60), box(110, 35)], "right"), 1);
+  // Boxes that only overlap the start are not "beyond" it.
+  assert.equal(play.nearest(box(0, 0, 100), [box(40, 0, 100)], "right"), 0);
+  assert.equal(play.nearest(box(0, 0), [box(0, 0)], "right"), -1);
+});
+
+test("gamepad buttons follow the standard mapping", () => {
+  assert.deepEqual(play.PAD, { select: 0, back: 1, toggle: 2, search: 3, prevFilter: 4, nextFilter: 5, sort: 8, start: 9, up: 12, down: 13, left: 14, right: 15 });
+});
+
+test("focus mode turns on with any gamepad button and off with a tap or click", () => {
+  const source = read("play/app.js");
+  assert.match(source, /setFocusMode\(launch\.tv\);/);
+  assert.match(source, /addEventListener\("pointerdown", \(\) => setFocusMode\(false\)/);
+  assert.match(source, /addEventListener\("wheel", \(\) => setFocusMode\(false\)/);
+  assert.match(source, /pad\.buttons\.some\(item => item\.pressed\)[^\n]*\{ noteInput\(\); setFocusMode\(true\); \}/);
+  assert.match(source, /classList\.toggle\("focus-mode", on\)/);
+  assert.match(source, /on \? "Press any button" : "Attract mode · touch to browse"/);
+  // Every Play link carries the seat.
+  assert.doesNotMatch(source, /href: playLink\(/);
+  assert.equal((source.match(/href: playHref\(game\.id\)/g) || []).length, 3);
+});
+
+test("in a dialog the gamepad moves between controls, A presses, B closes, Start plays", () => {
+  const source = read("play/app.js");
+  const start = source.indexOf("function padAction(");
+  const body = source.slice(start, source.indexOf("\n  }\n", start));
+  assert.match(body, /if \(name === "back"\) \{ dialog\?\.close\(\); return; \}/);
+  assert.match(body, /\["up", "down", "left", "right"\]\.includes\(name\)\) moveIn\(dialog, name\)/);
+  assert.match(body, /name === "select"\) pressIn\(dialog\)/);
+  assert.match(body, /name === "start" && dialog === card\) card\.querySelector\("\.coin"\)\?\.click\(\)/);
+  assert.match(body, /root\.location\.assign\(playHref\(state\.current\.id\)\)/);
+  // Filters, sort and views do not act behind an open dialog.
+  assert.ok(body.indexOf("if (dialog) {") < body.indexOf("handlers[name]?.()"));
+});
+
+test("search opens on the letter picker in focus mode, and keys typed on it still type", () => {
+  const source = read("play/app.js");
+  assert.match(source, /if \(focusMode && picker\) picker\.querySelector\("\.key"\)\.focus\(\); else searchInput\.focus\(\);/);
+  assert.match(source, /searchInput\.value = pickerApply\(searchInput\.value, key\); renderResults\(\);/);
+  assert.match(source, /event\.key === "Backspace" \? "delete"/);
+  assert.match(source, /const typed = event\.key\.length === 1 && event\.key !== " ";/, "Space presses the focused key");
+});
+
+test("artwork is paced under the public edge's limit", () => {
+  // deploy/nginx/arcade-public.conf.example: limit_req rate=10r/s burst=120.
+  const edge = fs.readFileSync(require.resolve("../deploy/nginx/arcade-public.conf.example"), "utf8");
+  const rate = Number(edge.match(/limit_req_zone[^;]*rate=(\d+)r\/s/)[1]);
+  const burst = Number(edge.match(/limit_req zone=fourplay_wan burst=(\d+)/)[1]);
+  assert.ok(play.ART_PACE.perSecond < rate, "leaves room for the page and a second device");
+  assert.ok(play.ART_PACE.burst <= burst / 2);
+  assert.ok(play.ART_PACE.burst >= 30, "a first screen of art loads at once");
+});
+
+test("the pacer lets a burst through, then spaces requests out, and refills over time", () => {
+  const pacer = play.createPacer({ burst: 3, perSecond: 2 }, 0);
+  assert.deepEqual([pacer.wait(0), pacer.wait(0), pacer.wait(0)], [0, 0, 0]);
+  assert.equal(pacer.wait(0), 500);
+  assert.equal(pacer.wait(0), 1000);
+  // Waiting refills it: after 5 s it holds a full burst again, never more.
+  const rested = play.createPacer({ burst: 3, perSecond: 2 }, 0);
+  for (let i = 0; i < 5; i++) rested.wait(0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 0);
+  assert.equal(rested.wait(5000), 500);
+  const fresh = play.createPacer({ burst: 1, perSecond: 4 }, 1000);
+  assert.equal(fresh.wait(1000), 0);
+  assert.equal(fresh.wait(1100), 150);
+});
+
+test("after a 429 the page waits for Retry-After, or backs off from 2 s up to 30 s", () => {
+  assert.equal(play.retryDelay(1, null), 2000);
+  assert.equal(play.retryDelay(2, null), 4000);
+  assert.equal(play.retryDelay(3, undefined), 8000);
+  assert.equal(play.retryDelay(5, null), 30000);
+  assert.equal(play.retryDelay(40, null), 30000);
+  assert.equal(play.retryDelay(0, null), 2000);
+  assert.equal(play.retryDelay(1, "5"), 5000);
+  assert.equal(play.retryDelay(1, "0"), 0);
+  assert.equal(play.retryDelay(1, "600"), 60000);
+  assert.equal(play.retryDelay(2, ""), 4000);
+  assert.equal(play.retryDelay(2, "soon"), 4000);
+  assert.equal(play.retryDelay(2, "-3"), 4000);
+});
+
+test("artwork goes through one paced gate that pauses after a 429 and retries refused art", () => {
+  const source = read("play/app.js");
+  const gate = source.slice(source.indexOf("async function artFetch("), source.indexOf("const rateLimited"));
+  // Paused, a request is refused here before it waits for or spends a pacing token, and
+  // again if the pause began while it waited.
+  assert.equal((gate.match(/if \(Date\.now\(\) < pausedUntil\) return new Response\(null, \{ status: 429 \}\);/g) || []).length, 2);
+  assert.ok(gate.indexOf("pausedUntil) return") < gate.indexOf("pacer.wait("));
+  assert.match(gate, /const wait = pacer\.wait\(Date\.now\(\)\);\s*if \(wait\) await sleep\(wait\);/);
+  assert.match(gate, /retryDelay\(strikes, response\.headers\.get\("Retry-After"\)\)/);
+  assert.match(gate, /else if \(response\.ok\) strikes = 0;/);
+  // Every artwork fetch uses the gate: the loader's, the placeholder check and the originals.
+  assert.equal((source.match(/adapter\.artworkEnvironment\.fetch\(/g) || []).length, 1, "only artFetch calls the network");
+  assert.match(source, /fetch: \(path, options\) => artFetch\(path, options\)/);
+  assert.match(source, /placeholderChecks\.set\(path, artFetch\(/);
+  assert.match(source, /originals\.set\(path, artFetch\(/);
+  // Refused art is queued again, not remembered as missing; so are refused checks.
+  assert.match(source, /if \(!url && limited\) \(job\.urgent \? urgentQueue : queue\)\.push\(job\);\s*else job\.resolve\(url\);/);
+  assert.match(source, /placeholderChecks\.delete\(path\);\s*throw error;/);
+  assert.match(source, /cleaned\.set\(game\.id, check\.catch\(error => \{ cleaned\.delete\(game\.id\); throw error; \}\)\);/);
+  assert.match(source, /if \(response\.status === 429\) originals\.delete\(path\);/);
+  // Paused, the queue waits; urgent art first, then the most recent request.
+  assert.match(source, /if \(Date\.now\(\) < pausedUntil\) \{[^}]*pumpTimer = root\.setTimeout/);
+  assert.match(source, /const job = urgentQueue\.length \? urgentQueue\.shift\(\) : queue\.pop\(\);/);
+});
+
+test("a busy edge says so, and the page keeps trying", () => {
+  const source = read("play/app.js");
+  assert.match(source, /if \(response\.status === 429\) throw Error\("The arcade is busy\. Trying again shortly…"\);/);
+  assert.match(source, /root\.setInterval\(\(\) => \{ if \(!document\.hidden && !anyDialogOpen\(\)\) load\(\); \}, 15000\);/);
+});
+
 test("the page builds elements with DOM calls and never starts a game itself", () => {
   const source = read("play/app.js");
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
@@ -256,11 +424,16 @@ test("the page loads the reviewed scripts in order and none of the earlier clien
   assert.match(html, /<link rel="stylesheet" href="\/play\/styles\.css" \/>/);
   assert.doesNotMatch(html, /\/client\/app\.js|client-v[345]\/experience\.js|\/play\/lab\//);
   for (const id of ["notice", "info", "signs", "sort", "row", "wall-toggle", "hint", "card", "card-body", "search", "search-input",
-    "search-results", "search-count", "search-open", "flyer"]) {
+    "search-results", "search-count", "search-open", "flyer", "picker"]) {
     assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
   }
   assert.match(html, /<select id="sort"[^>]*aria-label="Sort games"/);
   assert.match(html, /id="wall-toggle"[^>]*aria-pressed="true">Row view</, "the wall is the main view");
+  // The button legend for focus mode names every action the gamepad has.
+  const legend = html.slice(html.indexOf('<p class="pad-hints"'), html.indexOf("</p>", html.indexOf('<p class="pad-hints"')));
+  for (const label of ["<b>A</b> Open", "<b>B</b> Back", "<b>Start</b> Play", "<b>Y</b> Search", "<b>X</b> Row or wall", "<b>LB</b><b>RB</b> Filter", "<b>Select</b> Sort"]) {
+    assert.ok(legend.includes(label), label);
+  }
 });
 
 test("a failed load offers Try again", () => {
@@ -281,6 +454,12 @@ test("the stylesheet keeps only the arcade", () => {
   const css = read("play/styles.css");
   // A notice styled as flex must still disappear when hidden.
   assert.match(css, /\.notice\[hidden\] \{ display: none; \}/);
+  // Focus mode: hidden pieces until it is on, TV type, full-screen details.
+  assert.match(css, /\.picker, \.pad-hints \{ display: none; \}/);
+  assert.match(css, /html\.focus-mode \{ font-size: clamp\(/);
+  assert.match(css, /\.focus-mode \.card \{ width: 100vw;[^}]*height: 100dvh;/);
+  assert.match(css, /\.focus-mode \.picker \{ display: grid;/);
+  assert.match(css, /\.focus-mode \.pad-hints \{[^}]*display: flex;/);
   assert.match(css, /\.cabinet\.joinable::after/);
   assert.doesNotMatch(css, /\.lab-switch|\.floor\b|\.spotlight\b|\.entrance|\.ribbon|\.live-strip/);
 });

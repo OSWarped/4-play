@@ -70,8 +70,14 @@ removed, moved, or checked off as decisions are made.
   and on a TV.
 - [ ] Fill in the 22 missing genres and the placeholder Donkey Kong marquees in
   Admin, so games stand in the right aisle.
-- [ ] Step 2, focus mode: gamepad and keyboard navigation, letter picker, TV
-  type sizes.
+- [x] Step 2, focus mode (2026-12-30): `?mode=tv`, `?seat=` or the first
+  gamepad press; TV type sizes, full-screen card, D-pad navigation in dialogs,
+  Start to play, the search letter picker, and the seat passed on to V5.
+- [ ] Try focus mode with a real gamepad on a TV.
+- [ ] Consider letting browsers cache artwork (it is served `no-store`), so
+  reloads and other devices behind one address do not spend the public edge's
+  request allowance again; Admin uploads reuse paths, so it needs a version in
+  the URL or revalidation. A control-plane and ADR change.
 - [ ] Step 3, play screen in `/play`; then remove the V5 hand-off.
 
 ### Phase 3 closeout
