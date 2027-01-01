@@ -409,13 +409,18 @@ Client V4 stays served as the fallback.
     starting 6–23 ms apart and no dropped audio. The workstation was also
     heavily loaded (four weeks' uptime, many background apps), which may
     explain lag in the full-speed games.
-  - Not yet known: why the reference host cannot run those two games at full
-    speed at native size while the same game runs at 100% at 256×164 (for
-    example, CPU taken by the two encoders running beside MAME). Workaround:
-    set a smaller stream width and height for those games in Admin; per-game
-    stream size is applied before the WAN cap, so it also limits LAN seats.
-  - The owner believes the workstation itself was the problem and expects a
-    reboot to clear it; recheck there after one before chasing the host.
+  - Cause, found 2026-12-31: not the workstation (the slowdown returned after
+    its reboot) and not host CPU (MAME used about half a core). The session
+    runtime's FIFO reader slept 2 ms whenever the video pipe was empty, while
+    MAME filled the default-size pipe and blocked, up to about eight times per
+    384×256 frame. Smaller frames needed fewer refills, so the WAN cap hid it.
+  - Fix, not yet deployed: the reader in `media_bridge.rs` waits with `poll`
+    and asks for a video pipe that holds a whole frame. Old and fixed runtimes
+    compared on the reference host in private native-size sessions of about 30
+    seconds, by MAME's average speed: Kid Niki 80.81% to 100.00%, Mortal
+    Kombat 89.48% to 99.30%, Die Hard 70.23% to 97.66%. Those runs had no
+    browser publisher. After deploying, replay all three from a LAN seat and
+    check the speed and the audio clock reanchor count.
 - The details card and touch controls (#82) and the Admin image board and
   TheGamesDB saving (#83), deployed 2026-12-31 from `main` at `a70bbf7`: the
   running `9990b02` binary was saved as
@@ -615,8 +620,8 @@ merged that day replaced the earlier list.
 3. The old-page removal (ADR-0012) is deployed (2026-12-31). The iPad played
    Mortal Kombat cleanly on 2026-12-31; still play through `/play` on a phone
    over cellular and with a gamepad on a TV, check the back-navigation and
-   Rejoin paths, and find why large-frame games run below full speed on the
-   reference host for LAN seats (see "First real games through `/play`").
+   Rejoin paths. Deploy the session runtime's pipe-reader fix and replay the
+   large-frame games from a LAN seat (see "First real games through `/play`").
 4. Record `/play` acceptance (V4 and V5 are gone; there is no fallback page).
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).

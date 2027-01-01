@@ -44,15 +44,10 @@ removed, moved, or checked off as decisions are made.
   [HANDOFF.md](HANDOFF.md).
 - [ ] Decide CLIENT-V6's remaining open questions (focus mode on desktop; an
   Admin touch flag).
-- [ ] Find why large-frame games run below full speed on the reference host
-  for LAN seats (2026-12-31: Kid Niki 384×256 at 70.33%, Mortal Kombat
-  400×254 at 81.04% by MAME's own average speed, with the audio clock
-  reanchored hundreds of times; the same Mortal Kombat capped to 256×164 for a
-  WAN seat ran at 100%). First recheck from the workstation after a reboot
-  (the owner suspects it); then measure per-process CPU for MAME and both
-  encoders during such a session. Meanwhile a per-game stream size in Admin
-  limits LAN seats too. See "First real games through `/play`" in
-  [HANDOFF.md](HANDOFF.md).
+- [ ] Deploy the session runtime's pipe-reader fix, then replay Kid Niki, Mortal
+  Kombat and Die Hard at native size from a LAN seat: expect about 100% speed
+  and few or no audio clock reanchors. See "First real games through `/play`"
+  in [HANDOFF.md](HANDOFF.md).
 - [ ] Decide whether `/play`'s fixed 25-second attract idle period needs a
   setting again (the requirement asks for a configurable one), and whether to
   delete the unused `attract_settings` table (left in place by ADR-0012).

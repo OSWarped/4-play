@@ -16,6 +16,10 @@ const AUDIO_CHANNELS: usize = 2;
 const AUDIO_BYTES_PER_SAMPLE: usize = 2;
 const VIDEO_QUEUE_CAPACITY: usize = 2;
 const AUDIO_QUEUE_CAPACITY: usize = 4;
+/// The default limit for an unprivileged process (`/proc/sys/fs/pipe-max-size`).
+const MAX_VIDEO_PIPE_BYTES: usize = 1024 * 1024;
+/// How long a reader waits for data before it checks for shutdown again.
+const READ_POLL_TIMEOUT_MS: libc::c_int = 50;
 
 #[derive(Debug, Clone)]
 pub struct MediaBridgeConfig {
@@ -147,6 +151,12 @@ impl MediaBridge {
                 .open(&video_path)?;
 
             println!("Video reader connected: {} bytes per frame", frame_bytes);
+
+            // MAME writes frames with blocking writes. Room for a whole frame
+            // keeps a briefly descheduled reader from stalling emulation.
+            if let Err(error) = grow_pipe(&source, frame_bytes.saturating_mul(2)) {
+                println!("Video pipe kept its default size: {error}");
+            }
 
             while running.load(Ordering::Acquire) {
                 let mut frame = vec![0_u8; frame_bytes];
@@ -483,22 +493,41 @@ fn read_exact_while_running(
             return Ok(false);
         }
         match source.read(&mut buffer[offset..]) {
+            // No writer is connected, so there is nothing to wait on.
             Ok(0) => thread::sleep(Duration::from_millis(2)),
             Ok(count) => offset += count,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::TimedOut
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                thread::sleep(Duration::from_millis(2));
-            }
+            // Wake as soon as data arrives. A fixed sleep here lets MAME fill
+            // the pipe and block many times per frame, slowing emulation.
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => wait_readable(source)?,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
     }
     Ok(true)
+}
+
+/// Waits until `source` has data or its writer closes, or the timeout passes.
+fn wait_readable(source: &File) -> io::Result<()> {
+    let mut poll_fd = libc::pollfd {
+        fd: source.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    if unsafe { libc::poll(&mut poll_fd, 1, READ_POLL_TIMEOUT_MS) } < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn grow_pipe(pipe: &File, bytes: usize) -> io::Result<()> {
+    let bytes = bytes.min(MAX_VIDEO_PIPE_BYTES) as libc::c_int;
+    if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETPIPE_SZ, bytes) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -656,7 +685,76 @@ fn elapsed_ms(started: Instant, event: Option<Instant>) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::encode_bgr0_as_bmp;
+    use super::{encode_bgr0_as_bmp, grow_pipe, read_exact_while_running};
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// A pipe like the bridge's FIFOs: nonblocking reader, blocking writer.
+    fn media_pipe() -> (File, File) {
+        let mut fds = [0; 2];
+        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+        assert_eq!(
+            unsafe { libc::fcntl(fds[0], libc::F_SETFL, libc::O_NONBLOCK) },
+            0
+        );
+        unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) }
+    }
+
+    #[test]
+    fn reader_does_not_stall_a_writer_of_large_frames() {
+        const ROW_BYTES: usize = 384 * 4;
+        const ROWS: usize = 256;
+        const FRAMES: usize = 60;
+
+        // Keep the default pipe size: the reader alone must keep up.
+        let (mut source, mut sink) = media_pipe();
+        let writer = thread::spawn(move || {
+            let row = [7_u8; ROW_BYTES];
+            let started = Instant::now();
+            for _ in 0..FRAMES * ROWS {
+                sink.write_all(&row).unwrap();
+            }
+            started.elapsed()
+        });
+
+        let running = AtomicBool::new(true);
+        let mut frame = vec![0_u8; ROW_BYTES * ROWS];
+        for _ in 0..FRAMES {
+            assert!(read_exact_while_running(&mut source, &mut frame, &running).unwrap());
+        }
+
+        // Sleeping 2 ms per empty read took about 16 ms per frame.
+        let elapsed = writer.join().unwrap();
+        assert!(
+            elapsed < Duration::from_millis(FRAMES as u64 * 6),
+            "writing {FRAMES} frames took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn idle_reader_stops_when_the_bridge_stops() {
+        let (mut source, _sink) = media_pipe();
+        let running = AtomicBool::new(true);
+        thread::scope(|scope| {
+            let reader =
+                scope.spawn(|| read_exact_while_running(&mut source, &mut [0_u8; 4], &running));
+            thread::sleep(Duration::from_millis(20));
+            running.store(false, Ordering::Release);
+            assert!(!reader.join().unwrap().unwrap());
+        });
+    }
+
+    #[test]
+    fn grows_the_video_pipe() {
+        let (source, _sink) = media_pipe();
+        grow_pipe(&source, 384 * 256 * 4 * 2).unwrap();
+        let size = unsafe { libc::fcntl(source.as_raw_fd(), libc::F_GETPIPE_SZ) };
+        assert!(size >= 384 * 256 * 4 * 2);
+    }
 
     #[test]
     fn encodes_bgr0_frame_as_top_down_bmp() {

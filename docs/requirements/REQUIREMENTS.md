@@ -12,7 +12,8 @@ Open against the requirements below, as of this review:
 - whether a slot position has gameplay meaning is not modeled;
 - browsing seats get still previews, not lower-cost preview streams;
 - large-frame games run below full speed for LAN browser seats on the
-  reference host (see *Media*);
+  reference host until the session runtime's reader fix is deployed (see
+  *Media*);
 - operators cannot view registered seats or drain runtime hosts;
 - the Phase 1A latency measurements were deferred and not taken;
 - the two bearer credentials are not separately authorized, and LAN traffic
@@ -130,7 +131,8 @@ Open problem (2026-12-31): for LAN browser seats at native size, Kid Niki
 (384×256) ran at 70% and Mortal Kombat (400×254) at 81% of full speed by
 MAME's own measure, and the publisher reanchored the late audio clock hundreds
 of times; games at 320×224 or smaller ran at full speed, and the same Mortal
-Kombat capped for a WAN seat ran at 100%. Until the cause is found, a "playing
+Kombat capped for a WAN seat ran at 100%. The cause was the session
+runtime's media reader stalling MAME. Until its fix is deployed, a "playing
 seat shall receive synchronized video and audio" is not met for those games at
 native size; a per-game stream size in Admin is the workaround.
 

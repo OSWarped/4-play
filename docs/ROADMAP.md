@@ -17,12 +17,12 @@ home network and through the protected public edge.
 | --- | --- |
 | 1. Social play over a large ROM list | Met. The `/play` home leads with live games, player counts and genre aisles. |
 | 2. Discover what is happening in the arcade | Met. Live sessions, open slots, still previews and spectating. |
-| 3. Feels close to local emulation | Partly. Play feels right in use, but button-to-photon latency is unmeasured, and on 2026-12-31 two large-frame games ran at 70–81% speed for a LAN seat. |
+| 3. Feels close to local emulation | Partly. Play feels right in use, but button-to-photon latency is unmeasured, and on 2026-12-31 two large-frame games ran at 70–81% speed for a LAN seat; the cause is found and the fix awaits deployment. |
 | 4. Preserve game-specific arcade behavior | Mostly. Native refresh rates, rotation and button counts are kept; player positions are labels without gameplay meaning. |
 | 5. One backend, many client types | Met. Native Windows seats; `/play` on desktops, phones, tablets and TVs with touch, keyboard and gamepad. |
 | 6. Small, playable milestones | Met. |
 | 7. One repeatable runtime path for every session | Met. Concurrent isolation is proven. |
-| 8. Previews and spectators never cost players latency | Designed in, not proven under load until the large-frame slowdown is explained. |
+| 8. Previews and spectators never cost players latency | Designed in, not proven under load. The large-frame slowdown was the media reader stalling MAME, not preview or spectator load. |
 
 The gaps that matter most: the flagship four-seat table has not been through
 its Phase 3 closeout; `/play` has not been accepted on physical phones over
