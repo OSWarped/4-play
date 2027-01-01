@@ -17,7 +17,7 @@ home network and through the protected public edge.
 | --- | --- |
 | 1. Social play over a large ROM list | Met. The `/play` home leads with live games, player counts and genre aisles. |
 | 2. Discover what is happening in the arcade | Met. Live sessions, open slots, still previews and spectating. |
-| 3. Feels close to local emulation | Partly. Play feels right in use, but button-to-photon latency is unmeasured, and on 2026-12-31 two large-frame games ran at 70–81% speed for a LAN seat; the cause is found and the fix awaits deployment. |
+| 3. Feels close to local emulation | Partly. Play feels right in use, but button-to-photon latency is unmeasured, and on 2026-12-31 two large-frame games ran at 70–81% speed for a LAN seat; that is fixed, confirmed so far with one of them. |
 | 4. Preserve game-specific arcade behavior | Mostly. Native refresh rates, rotation and button counts are kept; player positions are labels without gameplay meaning. |
 | 5. One backend, many client types | Met. Native Windows seats; `/play` on desktops, phones, tablets and TVs with touch, keyboard and gamepad. |
 | 6. Small, playable milestones | Met. |

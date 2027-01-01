@@ -11,9 +11,6 @@ Open against the requirements below, as of this review:
 - attract mode's idle period is not configurable, and native seats have none;
 - whether a slot position has gameplay meaning is not modeled;
 - browsing seats get still previews, not lower-cost preview streams;
-- large-frame games run below full speed for LAN browser seats on the
-  reference host until the session runtime's reader fix is deployed (see
-  *Media*);
 - operators cannot view registered seats or drain runtime hosts;
 - the Phase 1A latency measurements were deferred and not taken;
 - the two bearer credentials are not separately authorized, and LAN traffic
@@ -127,14 +124,11 @@ per-session publisher, enabled on the reference host; seats outside the LAN
 networks are capped to a 256-pixel-wide stream. Distinct lower-bitrate preview
 streams are not built.
 
-Open problem (2026-12-31): for LAN browser seats at native size, Kid Niki
-(384×256) ran at 70% and Mortal Kombat (400×254) at 81% of full speed by
-MAME's own measure, and the publisher reanchored the late audio clock hundreds
-of times; games at 320×224 or smaller ran at full speed, and the same Mortal
-Kombat capped for a WAN seat ran at 100%. The cause was the session
-runtime's media reader stalling MAME. Until its fix is deployed, a "playing
-seat shall receive synchronized video and audio" is not met for those games at
-native size; a per-game stream size in Admin is the workaround.
+Resolved 2026-12-31: large-frame games ran below full speed for LAN browser
+seats at native size because the session runtime's media reader stalled MAME.
+With the fix deployed, Kid Niki (384×256) plays at full speed with no audio
+clock reanchors; Mortal Kombat and Die Hard reached 97% or more in host-only
+runs and still need a LAN seat replay.
 
 ### Operations
 

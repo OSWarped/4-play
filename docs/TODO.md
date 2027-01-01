@@ -44,9 +44,9 @@ removed, moved, or checked off as decisions are made.
   [HANDOFF.md](HANDOFF.md).
 - [ ] Decide CLIENT-V6's remaining open questions (focus mode on desktop; an
   Admin touch flag).
-- [ ] Deploy the session runtime's pipe-reader fix, then replay Kid Niki, Mortal
-  Kombat and Die Hard at native size from a LAN seat: expect about 100% speed
-  and few or no audio clock reanchors. See "First real games through `/play`"
+- [ ] Replay Mortal Kombat and Die Hard at native size from a LAN seat with the
+  deployed pipe-reader fix: expect about 100% speed and few or no audio clock
+  reanchors, as Kid Niki now gets. See "First real games through `/play`"
   in [HANDOFF.md](HANDOFF.md).
 - [ ] Decide whether `/play`'s fixed 25-second attract idle period needs a
   setting again (the requirement asks for a configurable one), and whether to

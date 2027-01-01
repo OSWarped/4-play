@@ -414,13 +414,19 @@ Client V4 stays served as the fallback.
     runtime's FIFO reader slept 2 ms whenever the video pipe was empty, while
     MAME filled the default-size pipe and blocked, up to about eight times per
     384×256 frame. Smaller frames needed fewer refills, so the WAN cap hid it.
-  - Fix, not yet deployed: the reader in `media_bridge.rs` waits with `poll`
+  - Fix (#86): the reader in `media_bridge.rs` waits with `poll`
     and asks for a video pipe that holds a whole frame. Old and fixed runtimes
     compared on the reference host in private native-size sessions of about 30
     seconds, by MAME's average speed: Kid Niki 80.81% to 100.00%, Mortal
     Kombat 89.48% to 99.30%, Die Hard 70.23% to 97.66%. Those runs had no
-    browser publisher. After deploying, replay all three from a LAN seat and
-    check the speed and the audio clock reanchor count.
+    browser publisher.
+  - Deployed 2026-12-31 without a service restart: only
+    `target/release/session-runtime` was replaced (sha256 `91fbc618…`); the
+    old binary is `~/4play-backups/session-runtime-before-pipe-fix-3b79100`.
+    The owner then played Kid Niki at 384×256 from the workstation as a LAN
+    seat: 55.04 fps against a 55.02 target, no audio clock reanchors and no
+    dropped audio in over 100 seconds (39 fps and over 400 reanchors before).
+    Mortal Kombat and Die Hard still need the same LAN replay.
 - The details card and touch controls (#82) and the Admin image board and
   TheGamesDB saving (#83), deployed 2026-12-31 from `main` at `a70bbf7`: the
   running `9990b02` binary was saved as
@@ -620,8 +626,8 @@ merged that day replaced the earlier list.
 3. The old-page removal (ADR-0012) is deployed (2026-12-31). The iPad played
    Mortal Kombat cleanly on 2026-12-31; still play through `/play` on a phone
    over cellular and with a gamepad on a TV, check the back-navigation and
-   Rejoin paths. Deploy the session runtime's pipe-reader fix and replay the
-   large-frame games from a LAN seat (see "First real games through `/play`").
+   Rejoin paths. Replay Mortal Kombat and Die Hard at native size from a LAN seat
+   with the deployed pipe-reader fix (see "First real games through `/play`").
 4. Record `/play` acceptance (V4 and V5 are gone; there is no fallback page).
 5. Complete the Phase 3 physical checklist, family/party soak, and closeout record.
 6. Follow-up: native-seat control-plane presence heartbeat (ADR-0007).
