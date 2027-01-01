@@ -7,6 +7,7 @@ const play = require("../control-plane/server/static/play/app.js");
 const Spectator = require("../control-plane/server/static/play/spectator.js");
 
 const OFFER = "/api/v1/sessions/game-1/webrtc/offer";
+const STATS = { stalled: false, silent: false, progressed: true, fps: 60, frames: 9, dropped: 0, lost: 0, jitterMs: 0, rttMs: 4 };
 const flush = async (rounds = 40) => { for (let n = 0; n < rounds; n++) await Promise.resolve(); };
 
 function setup(overrides = {}) {
@@ -62,7 +63,7 @@ function setup(overrides = {}) {
     clearTimeout() {},
   };
   const video = { focused: 0, srcObject: null, focus() { this.focused++; }, played: 0 };
-  const shown = { hidden: true, problems: [], statuses: [], slots: [], controls: [], stats: [] };
+  const shown = { hidden: true, problems: [], notices: [], statuses: [], slots: [], controls: [], stats: [] };
   const firstButton = { focused: 0, focus() { this.focused++; } };
   const ui = {
     video, screen: { name: "screen" }, surface: { name: "stage" }, touch: { name: "touch" },
@@ -71,6 +72,7 @@ function setup(overrides = {}) {
     hide() { shown.hidden = true; },
     status(text) { shown.status = text; shown.statuses.push(text); },
     problem(text, action) { shown.problem = text ? { text, action } : null; shown.problems.push(shown.problem); },
+    notice(text) { shown.notice = text; if (text) shown.notices.push(text); },
     stats(text) { shown.stats.push(text); },
     controls(text) { shown.controls.push(text); },
     slots(list, busy, message) { shown.slots.push({ list, busy, message }); },
@@ -151,13 +153,17 @@ test("refusals read as something a player can act on", () => {
 });
 
 test("the banner shows the worst trouble, and each kind says what to press", () => {
-  assert.deepEqual(Object.keys(play.TROUBLE), ["lost", "controls", "blocked", "stalled"]);
+  assert.deepEqual(Object.keys(play.TROUBLE), ["lost", "interrupted", "controls", "blocked", "stalled", "silent"]);
   assert.equal(play.worstTrouble(new Set(["stalled", "lost"])), "lost");
   assert.equal(play.worstTrouble(new Set(["stalled", "blocked"])), "blocked");
   assert.equal(play.worstTrouble(new Set(["stalled", "controls"])), "controls");
   assert.equal(play.worstTrouble(new Set()), null);
   assert.equal(play.TROUBLE.blocked.action, "resume");
-  for (const kind of ["lost", "controls", "stalled"]) assert.equal(play.TROUBLE[kind].action, "reconnect");
+  for (const kind of ["lost", "interrupted", "controls", "stalled", "silent"]) {
+    assert.equal(play.TROUBLE[kind].action, "reconnect");
+    assert.match(play.TROUBLE[kind].back, / back\.$/);
+  }
+  assert.equal(play.TROUBLE.blocked.back, undefined, "the player just pressed Resume");
 });
 
 test("receiver statistics and the controls hint", () => {
@@ -278,7 +284,7 @@ test("a dropped connection releases the controls and shows Reconnect; reconnect 
   peer.channel.listeners.open();
   assert.equal(t.inputs[0].running, true);
   assert.equal(t.shown.problem, null);
-  peer.connectionState = "disconnected"; peer.listeners.connectionstatechange();
+  peer.connectionState = "failed"; peer.listeners.connectionstatechange();
   assert.equal(t.inputs[0].running, false);
   assert.deepEqual(t.shown.problem, { text: play.TROUBLE.lost.text, action: "reconnect" });
   t.player.reconnect(); await flush();
@@ -297,11 +303,93 @@ test("a connection that comes back by itself clears the banner and restores the 
   const t = setup();
   await t.player.open(t.retry);
   const peer = t.peers[0];
+  peer.channel.listeners.open();
   peer.connectionState = "disconnected"; peer.listeners.connectionstatechange();
-  assert.equal(t.shown.problem.text, play.TROUBLE.lost.text);
+  assert.equal(t.shown.problem.text, play.TROUBLE.interrupted.text);
+  assert.equal(t.inputs[0].running, false);
   peer.connectionState = "connected"; peer.listeners.connectionstatechange();
   assert.equal(t.shown.problem, null);
   assert.equal(t.inputs[0].running, true);
+  // Nothing is announced until frames really flow, and then only once.
+  const report = t.monitors[0].report;
+  report({ ...STATS, progressed: false }); assert.deepEqual(t.shown.notices, []);
+  report(STATS); report(STATS);
+  assert.deepEqual(t.shown.notices, ["The connection is back."]);
+});
+
+test("an interruption that becomes a failure says so, and the message names the worst of it", async () => {
+  const t = setup();
+  await t.player.open(t.retry);
+  const peer = t.peers[0], report = t.monitors[0].report;
+  peer.channel.listeners.open();
+  peer.connectionState = "connected";
+  report({ ...STATS, stalled: true, progressed: false });
+  peer.connectionState = "disconnected"; peer.listeners.connectionstatechange();
+  assert.equal(t.shown.problem.text, play.TROUBLE.interrupted.text);
+  peer.iceConnectionState = "failed"; peer.listeners.iceconnectionstatechange();
+  assert.equal(t.shown.problem.text, play.TROUBLE.lost.text);
+  peer.connectionState = peer.iceConnectionState = "connected"; peer.listeners.connectionstatechange();
+  report(STATS);
+  assert.equal(t.shown.problem, null);
+  assert.deepEqual(t.shown.notices, ["The connection is back."]);
+});
+
+test("after Reconnect the game says it is back once picture and controls both work", async () => {
+  const t = setup();
+  await t.player.open(t.retry);
+  assert.equal(t.shown.statuses.at(-1), "Connecting…");
+  t.peers[0].connectionState = "failed"; t.peers[0].listeners.connectionstatechange();
+  t.player.reconnect(); await flush();
+  assert.equal(t.shown.statuses.at(-1), "Reconnecting…");
+  const peer = t.peers[1], report = t.monitors[1].report;
+  report({ ...STATS, progressed: false });
+  peer.connectionState = "connected"; peer.listeners.connectionstatechange();
+  report(STATS); assert.deepEqual(t.shown.notices, [], "the controls are not open yet");
+  peer.channel.listeners.open(); report(STATS);
+  assert.deepEqual(t.shown.notices, ["The connection is back."]);
+  // New trouble takes the message away at once.
+  peer.connectionState = "disconnected"; peer.listeners.connectionstatechange();
+  assert.equal(t.shown.notice, null);
+});
+
+test("a reconnect that fails keeps the message for the one that works", async () => {
+  let fail = false;
+  const t = setup({ api: { mediaConfiguration: async () => { if (fail) throw Error("offline"); return { iceServers: [] }; } } });
+  await t.player.open(t.retry);
+  t.peers[0].connectionState = "failed"; t.peers[0].listeners.connectionstatechange();
+  fail = true; t.player.reconnect(); await flush();
+  assert.match(t.shown.problem.text, /could not connect: offline/);
+  fail = false; t.player.reconnect(); await flush();
+  const peer = t.peers.at(-1); peer.connectionState = "connected"; peer.channel.listeners.open();
+  t.monitors.at(-1).report(STATS);
+  assert.deepEqual(t.shown.notices, ["The connection is back."]);
+});
+
+test("a first connection, a scheduled renewal, Resume and Leave announce nothing", async () => {
+  let block = false;
+  const t = setup({ attach: () => block ? Promise.reject(Object.assign(Error("blocked"), { name: "NotAllowedError" })) : Promise.resolve() });
+  const run = () => { const peer = t.peers.at(-1); peer.connectionState = "connected"; peer.channel.listeners.open(); t.monitors.at(-1).report(STATS); };
+  await t.player.open(t.retry); run();
+  t.renewals[0].renew(); await flush(); run();
+  block = true; t.peers.at(-1).listeners.track({ track: { kind: "video", stop() {} } }); await flush();
+  assert.equal(t.shown.problem.text, play.TROUBLE.blocked.text);
+  t.player.resume(); await flush(); run();
+  t.peers.at(-1).connectionState = "failed"; t.peers.at(-1).listeners.connectionstatechange();
+  await t.player.leave();
+  assert.deepEqual(t.shown.notices, []);
+  assert.equal(t.s.had, null, "the next game starts clean");
+});
+
+test("sound that stops shows its own banner and says when it is back", async () => {
+  const t = setup();
+  await t.player.open({ url: OFFER, role: "spectator", grant: "grant-1", seat: "seat-1", title: "Contra" });
+  t.peers[0].connectionState = "connected";
+  const report = t.monitors[0].report;
+  report({ ...STATS, silent: true });
+  assert.deepEqual(t.shown.problem, { text: play.TROUBLE.silent.text, action: "reconnect" });
+  report(STATS);
+  assert.equal(t.shown.problem, null);
+  assert.deepEqual(t.shown.notices, ["The sound is back."]);
 });
 
 test("credential renewal waits while a join or an offer is in progress", async () => {

@@ -38,12 +38,14 @@
       this.busy = false;
       this.previous = new Map();
       this.lastProgress = null;
+      this.lastSound = null;
       this.startedAt = 0;
+      this.sampledAt = 0;
     }
 
     start() {
       if (this.timer !== null || this.stopped) return;
-      this.startedAt = this.env.performance.now();
+      this.startedAt = this.sampledAt = this.env.performance.now();
       this.timer = this.env.setInterval(() => this.sample(), 1000);
       this.sample();
     }
@@ -56,13 +58,21 @@
         if (this.stopped) return;
         const now = this.env.performance.now();
         let frames = 0, dropped = 0, lost = 0, jitter = 0, fps = 0;
-        let video = false, progressed = false, rtt = null, decodeCounter = false;
+        let video = false, progressed = false, sounded = false, rtt = null, decodeCounter = false;
         const next = new Map();
         stats.forEach((entry) => {
           if (entry.type === "candidate-pair" && entry.state === "succeeded" && entry.nominated) {
             rtt = entry.currentRoundTripTime ?? rtt;
           }
-          if (entry.type !== "inbound-rtp" || (entry.kind || entry.mediaType) !== "video") return;
+          if (entry.type !== "inbound-rtp") return;
+          const kind = entry.kind || entry.mediaType;
+          if (kind === "audio") {
+            // Packets, not loudness: a quiet game still sends them.
+            const progress = entry.packetsReceived ?? entry.bytesReceived ?? 0;
+            sounded ||= progress > (this.previous.get(entry.id)?.progress ?? 0);
+            next.set(entry.id, { progress });
+          }
+          if (kind !== "video") return;
           video = true;
           const count = entry.framesDecoded ?? 0;
           const progress = entry.framesDecoded ?? entry.bytesReceived ?? 0;
@@ -80,10 +90,20 @@
         });
         this.previous = next;
         if (progressed) this.lastProgress = now;
+        if (sounded) this.lastSound = now;
         const connected = this.peer.connectionState === "connected";
-        const stalled = connected && now - (this.lastProgress ?? this.startedAt) >= 3000;
+        // Time without a connection is the connection's trouble, not the picture's or
+        // the sound's: each gets its full allowance again once connected.
+        // So is a page that slept: nothing was watched, so nothing is known to have stopped.
+        if (!connected || now - this.sampledAt > 5000) this.startedAt = now;
+        this.sampledAt = now;
+        const quiet = (last) => connected && now - Math.max(last ?? 0, this.startedAt) >= 3000;
+        const stalled = quiet(this.lastProgress);
+        // Only sound that was there can stop, and without a picture either the picture is
+        // what to report.
+        const silent = this.lastSound !== null && !stalled && quiet(this.lastSound);
         this.report({ video, frames, dropped, lost, jitterMs: jitter * 1000,
-          rttMs: rtt === null ? null : rtt * 1000, fps, stalled, decodeCounter });
+          rttMs: rtt === null ? null : rtt * 1000, fps, stalled, silent, progressed, decodeCounter });
       } catch {
         if (!this.stopped) this.report(null); // Some browsers omit receiver stats.
       } finally {

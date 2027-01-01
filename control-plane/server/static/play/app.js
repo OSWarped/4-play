@@ -257,12 +257,16 @@
     if (status === 404) return "That game is no longer running.";
     return `The arcade could not do that (error ${status}).`;
   }
-  // Connection trouble, most serious first. The banner shows the worst one.
+  // Connection trouble, most serious first. The banner shows the worst one; once all of
+  // it is over, a brief message says the worst one is (back). Resuming a paused game
+  // needs no message: the player just did it.
   const TROUBLE = {
-    lost: { text: "The connection dropped.", action: "reconnect" },
-    controls: { text: "Your controls were disconnected.", action: "reconnect" },
+    lost: { text: "The connection dropped.", action: "reconnect", back: "The connection is back." },
+    interrupted: { text: "The connection was interrupted. Waiting for it to come back…", action: "reconnect", back: "The connection is back." },
+    controls: { text: "Your controls were disconnected.", action: "reconnect", back: "Your controls are back." },
     blocked: { text: "The browser paused the game.", action: "resume" },
-    stalled: { text: "The picture has stopped.", action: "reconnect" },
+    stalled: { text: "The picture has stopped.", action: "reconnect", back: "The picture is back." },
+    silent: { text: "The sound has stopped.", action: "reconnect", back: "The sound is back." },
   };
   function worstTrouble(kinds) {
     return Object.keys(TROUBLE).find(kind => kinds.has(kind)) || null;
@@ -295,7 +299,7 @@
   //   env       timers, history, MediaStream and RTCPeerConnection;
   //   Input     input.js; Monitor media.js; Spectator spectator.js;
   //   api       the browser-seat API (startGame, reservePlayerSlot, ... offer, post);
-  //   ui        the screen (show, hide, status, problem, stats, controls, slots, attach,
+  //   ui        the screen (show, hide, status, problem, notice, stats, controls, slots, attach,
   //             detach, play, video, screen, surface, bar, touch);
   //   seat()    { seatId, destination } from the bootstrap.
   // The seat is thin: the runtime host owns the game, and this only holds grants.
@@ -305,6 +309,8 @@
       peer: null, stream: null, input: null, lease: null, monitor: null, renewal: null, overlay: null,
       slotsTimer: null, slotsLoading: false, context: null, retry: null, negotiating: false, generation: 0,
       exiting: false, joining: false, history: false, launch: null, trouble: new Set(),
+      // had: the worst trouble since everything last worked. inputOpen: controls can be sent.
+      had: null, inputOpen: false,
     };
     const current = peer => s.peer === peer;
 
@@ -313,8 +319,33 @@
       if (kind) ui.problem(TROUBLE[kind].text, TROUBLE[kind].action);
       else ui.problem(null);
     }
-    function trouble(kind) { s.trouble.add(kind); showTrouble(); }
+    function trouble(kind) {
+      if (s.trouble.has(kind)) return;
+      s.trouble.add(kind);
+      s.had = worstTrouble(new Set([...s.trouble, s.had]));
+      ui.status(null);
+      ui.notice(null);
+      showTrouble();
+    }
     function clear(kind) { if (s.trouble.delete(kind)) showTrouble(); }
+    // The browser may recover an interrupted connection by itself; a failed one it cannot.
+    function connectionTrouble(peer) {
+      s.input?.stop();
+      if ([peer.connectionState, peer.iceConnectionState].some(state => state === "failed" || state === "closed")) {
+        s.trouble.delete("interrupted");
+        trouble("lost");
+      } else if (!s.trouble.has("lost")) trouble("interrupted");
+    }
+    function connectionBack() { s.input?.start(); clear("lost"); clear("interrupted"); }
+    // Says trouble is over only once the game is really running again: connected, with new
+    // frames (where the browser counts them) and, for a player, working controls.
+    function announceBack(peer, stats) {
+      if (!s.had || s.trouble.size || peer.connectionState !== "connected" || (stats && !stats.progressed)) return;
+      if (s.context?.role === "player" && !s.inputOpen) return;
+      const text = TROUBLE[s.had].back;
+      s.had = null;
+      if (text) ui.notice(text);
+    }
 
     function enterHistory() {
       if (s.history || !env.history?.pushState) return;
@@ -332,6 +363,7 @@
       s.lease = null;
       s.input?.stop();
       s.input = null;
+      s.inputOpen = false;
     }
     function stopOverlay() {
       if (s.slotsTimer !== null) env.clearInterval(s.slotsTimer);
@@ -354,7 +386,9 @@
       if (s.stream) { s.stream.getTracks().forEach(track => track.stop()); s.stream = null; }
       ui.detach();
       s.trouble.clear();
+      s.had = null;
       ui.problem(null);
+      ui.notice(null);
       s.context = null;
     }
 
@@ -414,13 +448,15 @@
       if (!env.RTCPeerConnection) { ui.problem("This browser cannot show games. Try a current Chrome, Edge, Firefox or Safari.", null); return; }
       const sessionId = offerSession(retry.url);
       if (!sessionId) { ui.problem("This game has no browser player.", null); return; }
+      const had = s.context?.sessionId === sessionId ? s.had : null;
       stop();
+      s.had = had; // Reconnecting does not end trouble; a running game does.
       const generation = s.generation;
       s.retry = { ...retry };
       s.negotiating = true;
       s.context = { sessionId, seatId: retry.seat, role: retry.role, playerNumber: retry.player || 0, grantId: retry.grant };
       enterHistory();
-      ui.status(retry.role === "player" ? "Connecting…" : "Connecting to watch…");
+      ui.status(had ? "Reconnecting…" : retry.role === "player" ? "Connecting…" : "Connecting to watch…");
       let configuration;
       try {
         configuration = await api.mediaConfiguration();
@@ -441,6 +477,8 @@
         if (!current(peer)) return;
         ui.stats(statsText(stats, ui.video));
         if (stats?.stalled) trouble("stalled"); else clear("stalled");
+        if (stats?.silent) trouble("silent"); else clear("silent");
+        announceBack(peer, stats);
       });
       s.monitor.start();
       peer.addTransceiver("video", { direction: "recvonly" });
@@ -453,6 +491,7 @@
         s.input = input;
         channel.addEventListener("open", () => {
           if (!current(peer)) return;
+          s.inputOpen = true;
           if (peer.connectionState === "connected") input.start();
           ui.video.focus();
           clear("controls");
@@ -482,16 +521,13 @@
       });
       peer.addEventListener("connectionstatechange", () => {
         if (!current(peer)) return;
-        if (["failed", "disconnected", "closed"].includes(peer.connectionState)) { s.input?.stop(); trouble("lost"); }
-        else if (peer.connectionState === "connected") { s.input?.start(); clear("lost"); }
+        if (["failed", "disconnected", "closed"].includes(peer.connectionState)) connectionTrouble(peer);
+        else if (peer.connectionState === "connected") connectionBack();
       });
       peer.addEventListener("iceconnectionstatechange", () => {
         if (!current(peer)) return;
-        if (["failed", "disconnected"].includes(peer.iceConnectionState)) { s.input?.stop(); trouble("lost"); }
-        else if (["connected", "completed"].includes(peer.iceConnectionState) && peer.connectionState === "connected") {
-          s.input?.start();
-          clear("lost");
-        }
+        if (["failed", "disconnected"].includes(peer.iceConnectionState)) connectionTrouble(peer);
+        else if (["connected", "completed"].includes(peer.iceConnectionState) && peer.connectionState === "connected") connectionBack();
       });
 
       try {
@@ -1610,7 +1646,7 @@
     if (!screen || !Input || !Monitor || !Spectator) return null;
     if (new URLSearchParams(root.location.search).get("debug") === "1") document.body.classList.add("debug");
     const actions = { reconnect: "Reconnect", resume: "Resume" };
-    let slotMessage = "";
+    let slotMessage = "", lastNotice = null;
     const ui = {
       screen, video, bar, surface: $("#play-stage"), touch: $("#touch-controls"),
       show(title) {
@@ -1620,6 +1656,7 @@
         ui.slots([], false, "");
         ui.stats("");
         screen.hidden = false;
+        if (padToast) screen.append(padToast); // A message still showing moves in with the game.
         document.body.classList.add("playing");
         // The menu stays up until the game connects, so Leave is always in reach.
         bar.classList.add("is-visible");
@@ -1639,6 +1676,12 @@
         problemAction.hidden = !actions[action];
         problemAction.textContent = actions[action] || "";
         problemAction.dataset.action = action || "";
+      },
+      // A brief message; null takes this one away but leaves the controller messages.
+      notice(text) {
+        if (text) toast(text);
+        else if (padToast?.textContent === lastNotice) padToast.classList.remove("is-visible");
+        lastNotice = text;
       },
       stats(text) { $("#play-stats").textContent = text; },
       controls(text) { $("#play-hint").textContent = text; },

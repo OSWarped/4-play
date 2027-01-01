@@ -99,8 +99,9 @@ removed, moved, or checked off as decisions are made.
 
 - [ ] Evaluate whether touch-control placement should be user-adjustable and
   saved per device.
-- [ ] Add concise, non-blocking feedback for media loss, input loss, reconnect,
-  and recovery without restoring permanent diagnostic text during gameplay.
+- [ ] Deploy the connection messages (see "Trouble" in
+  [CLIENT-V6.md](design/CLIENT-V6.md)) and try them in a real game by cutting
+  the network briefly and for longer.
 - [ ] Review keyboard, touch, and gamepad discoverability together so each input
   method has a clear activation path.
 

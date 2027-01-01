@@ -447,13 +447,14 @@ html.focus-mode { font-size: clamp(16px, calc(.55vw + 9.5px), 26px); }
 .light { padding: .6rem .2rem; border-radius: 10px; background: rgb(255 255 255 / .07); text-align: center; font-weight: 800; }
 .light.is-on { background: var(--coin); color: #1b1206; }
 .pad-toast {
-  position: fixed; left: 50%; bottom: max(1.2rem, env(safe-area-inset-bottom)); z-index: 60; max-width: calc(100% - 2rem);
+  position: fixed; left: 50%; bottom: max(1.2rem, env(safe-area-inset-bottom)); z-index: 60; width: max-content; max-width: calc(100% - 2rem);
   margin: 0; padding: .6rem 1rem; border-radius: 999px; transform: translateX(-50%); background: rgb(10 8 18 / .92); color: var(--ink);
   font-weight: 700; text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s ease;
 }
 .pad-toast.is-visible { opacity: 1; }
-/* The connection banner sits at the bottom too, and matters more. */
-.play-problem:not([hidden]) ~ .pad-toast { bottom: 6rem; }
+/* The connection banner sits at the bottom too, and matters more: the message goes up,
+   below the menu, whatever height the banner wraps to. */
+.play-problem:not([hidden]) ~ .pad-toast { bottom: auto; top: max(7.5rem, 30%); }
 /* A phone or tablet shows the buttons once it has a controller. */
 @media (pointer: coarse) { body:not(.has-pad) .pad-open { display: none; } }
 
@@ -530,7 +531,7 @@ body.playing > .stage, body.playing > header, body.playing > main, body.playing 
 .play-status[hidden] { display: none; }
 .play-problem {
   position: absolute; left: 50%; bottom: max(1.2rem, env(safe-area-inset-bottom)); z-index: 4; transform: translateX(-50%);
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; max-width: calc(100% - 2rem);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; width: max-content; max-width: calc(100% - 2rem);
   padding: .7rem 1rem; border-radius: 14px; border: 1px solid rgb(255 63 164 / .6); background: rgb(30 6 18 / .92);
 }
 .play-problem[hidden] { display: none; }

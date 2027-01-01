@@ -78,7 +78,7 @@ test("stats show frame rate, loss, jitter and nominated RTT without changing med
     state: "succeeded", currentRoundTripTime: 0.012 }]);
   await s.tick();
   assert.deepEqual(s.reports.at(-1), { video: true, frames: 120, dropped: 2,
-    lost: 3, jitterMs: 4, rttMs: 12, fps: 60, stalled: false, decodeCounter: true });
+    lost: 3, jitterMs: 4, rttMs: 12, fps: 60, stalled: false, silent: false, progressed: true, decodeCounter: true });
   s.monitor.stop(); assert.equal(s.cleared(), 1);
 });
 
@@ -88,6 +88,40 @@ test("no frames and frozen decoder are detected, recovery clears warning", async
   s.set(4000, [video(10, 4000)]); await s.tick(); assert.equal(s.reports.at(-1).stalled, false);
   s.set(7000, [video(10, 7000)]); await s.tick(); assert.equal(s.reports.at(-1).stalled, true);
   s.set(8000, [video(20, 8000)]); await s.tick(); assert.equal(s.reports.at(-1).stalled, false);
+  s.monitor.stop();
+});
+
+const sound = (packetsReceived) => ({ id: "audio", type: "inbound-rtp", kind: "audio", packetsReceived });
+
+test("sound that stops on its own is detected, and its packets coming back clear it", async () => {
+  const s = setup(); s.set(0, [video(1, 0), sound(50)]); s.monitor.start(); await Promise.resolve();
+  s.set(2000, [video(2, 2000), sound(50)]); await s.tick(); assert.equal(s.reports.at(-1).silent, false);
+  s.set(3000, [video(3, 3000), sound(50)]); await s.tick(); assert.equal(s.reports.at(-1).silent, true);
+  assert.equal(s.reports.at(-1).stalled, false);
+  s.set(4000, [video(4, 4000), sound(51)]); await s.tick(); assert.equal(s.reports.at(-1).silent, false);
+  // With the picture stopped too, the picture is the trouble.
+  s.set(7000, [video(4, 7000), sound(51)]); await s.tick();
+  assert.equal(s.reports.at(-1).stalled, true); assert.equal(s.reports.at(-1).silent, false);
+  s.monitor.stop();
+});
+
+test("a game that never had sound is not reported as silent", async () => {
+  const s = setup(); s.set(0, [video(1, 0), sound(0)]); s.monitor.start(); await Promise.resolve();
+  for (let n = 1; n < 6; n++) { s.set(n * 1000, [video(n + 1, n * 1000), sound(0)]); await s.tick(); assert.equal(s.reports.at(-1).silent, false); }
+  s.monitor.stop();
+});
+
+test("time without a connection or asleep does not count as a stopped picture", async () => {
+  const s = setup(); s.set(0, [video(1, 0), sound(1)]); s.monitor.start(); await Promise.resolve();
+  const frozen = [video(1, 0), sound(1)];
+  s.peer.connectionState = "disconnected";
+  for (const time of [1000, 4000, 8000]) { s.set(time, frozen); await s.tick(); assert.equal(s.reports.at(-1).stalled, false); }
+  s.peer.connectionState = "connected";
+  s.set(9000, frozen); await s.tick(); assert.equal(s.reports.at(-1).stalled, false);
+  assert.equal(s.reports.at(-1).progressed, false, "connected again, but no frames yet");
+  s.set(11000, frozen); await s.tick(); assert.equal(s.reports.at(-1).stalled, true);
+  s.set(60000, frozen); await s.tick(); assert.equal(s.reports.at(-1).stalled, false, "the page slept");
+  s.set(63000, frozen); await s.tick(); assert.equal(s.reports.at(-1).stalled, true);
   s.monitor.stop();
 });
 
