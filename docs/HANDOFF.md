@@ -500,6 +500,13 @@ Client V4 stays served as the fallback.
   the public edge; the journal had no errors.
 - Not yet tried: a game on this build, and a real network drop.
 
+### Input-lease retry in `/play` (not yet deployed)
+
+- A lease renewal that fails on the way is retried every 5 s within the
+  server's 60 s instead of dropping the controls at once; see "The controls'
+  lease" in `docs/design/CLIENT-V6.md`. Only `/play/app.js` changed. The
+  control plane needs a rebuild and restart.
+
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
 Removed with V5 by #79 (deployed 2026-12-31); kept here as history.

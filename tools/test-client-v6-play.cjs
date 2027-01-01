@@ -53,7 +53,9 @@ function setup(overrides = {}) {
     show() { this.shown = (this.shown || 0) + 1; }
     setBusy(busy) { this.busy = busy; }
   }
+  const clock = { now: 1000 };
   const env = {
+    performance: { now: () => clock.now },
     RTCPeerConnection: Peer, history, location: { href: "http://server/play" },
     MediaStream: class { constructor(tracks = []) { this.tracks = [...tracks]; } addTrack(track) { this.tracks.push(track); } getTracks() { return this.tracks; } },
     setInterval: (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; },
@@ -108,7 +110,7 @@ function setup(overrides = {}) {
     seat: () => ({ seatId: "seat-1", destination: "198.51.100.7" }), onExit: () => { exits++; },
   });
   const retry = { url: OFFER, role: "player", player: 2, seat: "seat-1", buttons: "2", title: "Contra" };
-  return { player, peers, inputs, monitors, renewals, calls, overlays, intervals, history, video, shown, ui, api, retry, session,
+  return { clock, player, peers, inputs, monitors, renewals, calls, overlays, intervals, history, video, shown, ui, api, retry, session,
     firstButton, exits: () => exits, s: player.state };
 }
 const kinds = calls => calls.map(call => call[0]);
@@ -230,19 +232,68 @@ test("a player's peer receives video and audio, sends input unreliably, and bind
   assert.equal(t.overlays[0].panel, t.ui.bar);
 });
 
-test("the input lease is renewed every 20 seconds, and a refused lease drops the controls", async () => {
-  const failing = { fail: false };
-  const t = setup({ api: { post: async (url, body) => { if (failing.fail) throw Error("expired"); t.calls.push(["post", url, body]); return {}; } } });
+// A player whose lease renewals answer with reply(): returns the seconds (since the offer)
+// at which each was sent. run() advances the clock in the timer's own steps.
+async function leased(reply) {
+  const sent = [];
+  const t = setup({ api: { post: async (url, body, timeout) => { sent.push((t.clock.now - 1000) / 1000); t.calls.push(["post", url, body, timeout]); return reply(sent.length); } } });
   await t.player.open(t.retry);
-  const lease = t.intervals.find(interval => interval.ms === 20000);
-  assert.ok(lease);
-  await lease.callback();
-  assert.deepEqual(t.calls.at(-1), ["post", "/api/v1/sessions/game-1/player-slots/2/webrtc-input/lease", { seat_id: "seat-1", peer_id: "peer-1" }]);
-  failing.fail = true;
-  await lease.callback();
-  assert.equal(t.s.input, null);
-  assert.equal(lease.cleared, true);
-  assert.deepEqual(t.shown.problem, { text: play.TROUBLE.controls.text, action: "reconnect" });
+  const lease = t.intervals.find(interval => interval.ms === 5000);
+  const run = async seconds => { for (let n = 0; n < seconds / 5; n++) { t.clock.now += 5000; if (!lease.cleared) await lease.callback(); } };
+  return { t, sent, lease, run };
+}
+const refusal = status => Object.assign(Error("no"), { status });
+const held = ({ t, lease }) => Boolean(t.s.input) && !lease.cleared && !t.shown.problem;
+
+test("the input lease is renewed every 20 seconds", async () => {
+  const l = await leased(() => ({}));
+  await l.run(65);
+  assert.deepEqual(l.sent, [20, 40, 60]);
+  assert.deepEqual(l.t.calls.at(-1), ["post", "/api/v1/sessions/game-1/player-slots/2/webrtc-input/lease", { seat_id: "seat-1", peer_id: "peer-1" }, 10000]);
+  assert.ok(held(l));
+});
+
+test("a renewal that fails on the way is retried every 5 seconds and the player notices nothing", async () => {
+  for (const error of [new TypeError("Failed to fetch"), refusal(502), refusal(503), refusal(429), refusal(408)]) {
+    const l = await leased(count => { if (count > 1 && count < 5) throw error; return {}; });
+    await l.run(75);
+    assert.deepEqual(l.sent, [20, 40, 45, 50, 55, 75], error.message);
+    assert.ok(held(l));
+    assert.deepEqual(l.t.shown.notices, []);
+  }
+});
+
+test("retries stop when the lease has run out, and then the controls are gone", async () => {
+  const l = await leased(count => { if (count > 1) throw new TypeError("Failed to fetch"); return {}; });
+  await l.run(75);
+  assert.ok(held(l), "renewed at 20 s, so good until 80 s");
+  await l.run(5);
+  assert.equal(l.t.s.input, null); assert.equal(l.lease.cleared, true);
+  assert.deepEqual(l.t.shown.problem, { text: play.TROUBLE.controls.text, action: "reconnect" });
+  assert.equal(l.sent.at(-1), 80);
+});
+
+test("a lease the server refuses drops the controls at once", async () => {
+  for (const status of [403, 404, 409]) {
+    const l = await leased(() => { throw refusal(status); });
+    await l.run(20);
+    assert.equal(l.t.s.input, null); assert.equal(l.lease.cleared, true);
+    assert.deepEqual(l.sent, [20]);
+    assert.equal(l.t.shown.problem.text, play.TROUBLE.controls.text);
+  }
+});
+
+test("one renewal runs at a time, and a late failure cannot touch the next connection", async () => {
+  let fail;
+  const l = await leased(() => new Promise((done, reject) => { fail = reject; }));
+  l.t.clock.now += 20000;
+  const pending = l.lease.callback();
+  l.t.clock.now += 5000; await l.lease.callback();
+  assert.equal(l.sent.length, 1);
+  l.t.player.reconnect(); await flush();
+  assert.equal(l.lease.cleared, true);
+  fail(refusal(409)); await pending;
+  assert.ok(l.t.s.input); assert.equal(l.t.shown.problem, null);
 });
 
 test("scheduled renewal fetches fresh config and keeps the player's slot without a reserve", async () => {
