@@ -456,7 +456,9 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
   spectator grant on the first live session; its menu lists the open seats,
   and joining one switches media over before the grant is given back. Start
   on a gamepad does what the card's main button says.
-- **The screen.** The picture fills the screen (`object-fit: contain`). The
+- **The screen.** The picture fills the screen (`object-fit: contain`),
+  enlarged without smoothing (`image-rendering: pixelated`), since games are
+  only 224 to 512 pixels wide. The
   menu bar along the top holds the title, the open seats when watching,
   *Fullscreen*, *Leave* and a controls hint; it shows while the game starts
   and on a tap or mouse movement, and hides itself after 3.5 s. Taps on the

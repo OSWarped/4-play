@@ -492,9 +492,9 @@ impl RuntimeSupervisor {
 
 fn webrtc_video_bitrate_kbps(profile: &control_protocol::GameRuntimeProfile) -> u32 {
     match profile.width.saturating_mul(profile.height) {
-        0..=49_152 => 700,
-        49_153..=80_000 => 1_000,
-        _ => 1_400,
+        0..=65_000 => 2_000,
+        65_001..=130_000 => 3_000,
+        _ => 4_000,
     }
 }
 
@@ -710,9 +710,9 @@ mod tests {
 
     #[test]
     fn webrtc_bitrate_tracks_frame_size() {
-        assert_eq!(webrtc_video_bitrate_kbps(&profile(256, 192)), 700);
-        assert_eq!(webrtc_video_bitrate_kbps(&profile(288, 216)), 1_000);
-        assert_eq!(webrtc_video_bitrate_kbps(&profile(640, 480)), 1_400);
+        assert_eq!(webrtc_video_bitrate_kbps(&profile(256, 224)), 2_000);
+        assert_eq!(webrtc_video_bitrate_kbps(&profile(384, 224)), 3_000);
+        assert_eq!(webrtc_video_bitrate_kbps(&profile(512, 480)), 4_000);
     }
 
     #[test]

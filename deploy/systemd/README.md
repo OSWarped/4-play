@@ -41,6 +41,17 @@ sudo systemctl enable --now 4play-control-plane.service
 sudo systemctl enable --now 4play-runtime-host-agent.service
 ```
 
+Demanding games need the processor at full clock; with the `powersave` governor
+NFL Blitz 2000 ran 3 to 4% slow. This sets `performance` now and at every boot
+(stopping the service goes back to `powersave`). On a host that is already set
+up, install just this unit; it restarts nothing else:
+
+```bash
+sudo install -m 0644 deploy/systemd/4play-cpu-performance.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now 4play-cpu-performance.service
+```
+
 For browser-native media spike testing, there are two temporary publisher
 ownership modes.
 

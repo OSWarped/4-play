@@ -517,7 +517,21 @@ Client V4 stays served as the fallback.
   requires it, and that ends running games (`runtime_lost`). Check
   `active_sessions` in the agent's heartbeat first.
 - NFL Blitz 2000 on the LAN, after the media reader fix: 55.6 fps of about 57,
-  43 audio reanchors in 3 minutes. Cause not investigated.
+  43 audio reanchors in 3 minutes. Cause: the processor governor, see below.
+
+### Native-size WAN streams and processor setting (not yet deployed)
+
+- Streams to seats outside the LAN keep the game's size up to 640 pixels wide
+  (the cap was 256), video bitrates rise from 0.7-1.4 to 2-4 Mbps for every
+  seat, and `/play` enlarges the picture without smoothing. The owner's upload
+  is 800 to 900 Mbps; the relay allows 3 MB/s per allocation. Needs new
+  control-plane **and** runtime-host-agent binaries. No edge change.
+- NFL Blitz 2000 in a real match, 2027-01-01, alternating 30 s with the
+  `powersave` governor's own clock (2.5-2.7 GHz) and 30 s with one spare core
+  kept busy to hold it at 3.9 GHz: 96-97% speed and 9 to 11 audio reanchors
+  each, against 100% and none. `4play-cpu-performance.service` sets the
+  `performance` governor at boot. The owner set it by hand that day; a restart
+  of the host undoes that until the unit is installed.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 

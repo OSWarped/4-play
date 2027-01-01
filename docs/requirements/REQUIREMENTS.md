@@ -121,7 +121,7 @@ with stale and artwork fallbacks, and previews can be disabled without
 affecting gameplay. Spectators receive their own media through Rust MPEG-TS
 fan-out. Browser seats (`/play`) receive VP8/Opus over WebRTC from a
 per-session publisher, enabled on the reference host; seats outside the LAN
-networks are capped to a 256-pixel-wide stream. Distinct lower-bitrate preview
+networks get the same size up to 640 pixels wide. Distinct lower-bitrate preview
 streams are not built.
 
 Resolved 2026-12-31: large-frame games ran below full speed for LAN browser
