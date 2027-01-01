@@ -86,10 +86,9 @@ removed, moved, or checked off as decisions are made.
 
 ### Desktop browser controllers
 
-- [ ] Deploy the controller support (connection messages, controller choice and
-  the test view; see "Controllers" in [CLIENT-V6.md](design/CLIENT-V6.md)) and
-  try it with one and two physical controllers, including unplugging one while
-  a button is held.
+- [ ] Try the deployed controller support (see "Controllers" in
+  [CLIENT-V6.md](design/CLIENT-V6.md)) with one and two physical controllers,
+  including unplugging one while a button is held.
 - [ ] Verify the existing standard mapping with Xbox, PlayStation,
   Switch-style, and representative generic USB/Bluetooth controllers.
 - [ ] Evaluate per-controller dead-zone adjustment.
