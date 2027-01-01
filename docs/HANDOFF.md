@@ -542,12 +542,19 @@ Client V4 stays served as the fallback.
   `performance` governor at boot. The owner set it by hand that day; a restart
   of the host undoes that until the unit is installed.
 
-### Native size for every game (not yet deployed)
+### Native size for every game (#94, deployed 2027-01-01)
 
 - The catalog no longer shrinks NFL Blitz 2000, Tekken 3 and Spider-Man, which
   it did while the media reader stall and the processor governor held them
   back. The other 73 games' defaults already matched MAME. Admin's stream size
-  still overrides a game. Needs a new runtime-host-agent binary and a restart.
+  still overrides a game.
+- Deployed on 2027-01-01 from `main` at `b4040d5`: the running agent was saved
+  as `~/4play-backups/runtime-host-agent-main-f2f8303`, and the owner restarted
+  at 11:12:44 (sha256 `f6809104…`). All 76 defaults match MAME. Golden Axe: The
+  Revenge of Death Adder (`ga2u`) still streamed at 256x138 from its saved
+  Admin size. A second Tekken 3 game at 640x480 held 100% over 137 s.
+- Not yet tried in a real game at full size: Spider-Man and `ga2u`. Each held
+  100% in a 26 s private session without a viewer.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
