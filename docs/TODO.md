@@ -99,9 +99,11 @@ removed, moved, or checked off as decisions are made.
 
 - [ ] Evaluate whether touch-control placement should be user-adjustable and
   saved per device.
-- [ ] Deploy the connection messages (see "Trouble" in
-  [CLIENT-V6.md](design/CLIENT-V6.md)) and try them in a real game by cutting
-  the network briefly and for longer.
+- [ ] Try the deployed connection messages (see "Trouble" in
+  [CLIENT-V6.md](design/CLIENT-V6.md)) in a real game by cutting the network
+  briefly and for longer.
+- [ ] Retry a failed input-lease renewal before giving up the player's controls:
+  `/play` drops them on the first failure, though the server allows 60 s.
 - [ ] Review keyboard, touch, and gamepad discoverability together so each input
   method has a clear activation path.
 

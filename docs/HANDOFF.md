@@ -486,14 +486,19 @@ Client V4 stays served as the fallback.
 - The host checkout is at `b718277`, so it includes the media reader fix (#86).
 - Not yet tried: physical controllers, and a game played on this build.
 
-### Connection messages in `/play` (not yet deployed)
+### Connection messages in `/play` (#89, deployed 2027-01-01)
 
 - Messages when a game's connection, controls, picture or sound comes back, a
   separate banner for a connection the browser may still recover, and a banner
   when only the sound stops; see "Trouble" in `docs/design/CLIENT-V6.md`. Only
-  existing `/play` files changed, so the public edge needs no change. The
-  control plane needs a rebuild and restart. Not yet tried on a real network
-  drop.
+  existing `/play` files changed, so the public edge needed no change.
+- Deployed on 2027-01-01 from `main` at `9d6f100`: the running binary was saved
+  as `~/4play-backups/control-plane-server-main-b718277`, a release build passed
+  a loopback test-start on port 8091 (a copy of the database, throwaway
+  tokens), and the owner restarted the service at 09:58:47 (sha256
+  `2dbf3323…`). `/play` and its assets match `main` on port 8080 and through
+  the public edge; the journal had no errors.
+- Not yet tried: a game on this build, and a real network drop.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
