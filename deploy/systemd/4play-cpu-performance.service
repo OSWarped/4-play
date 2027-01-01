@@ -1,0 +1,20 @@
+# Keeps the processor ready for short bursts of work while games run. With the
+# powersave governor the reference host idled at 2 to 3 GHz during NFL Blitz 2000
+# and fell 3 to 4% behind; at full clock it kept up. Idle cores still clock down.
+[Unit]
+Description=4-Play processor performance setting
+ConditionPathExists=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo performance | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null'
+ExecStop=/bin/sh -c 'echo powersave | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor >/dev/null'
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

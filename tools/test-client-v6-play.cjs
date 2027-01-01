@@ -851,6 +851,7 @@ test("the stylesheet hides the arcade behind the play screen and keeps the menu 
   assert.match(css, /\.play-bar \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
   assert.match(css, /\.play-bar\.is-visible \{ opacity: 1; transform: none; pointer-events: auto; \}/);
   assert.match(css, /\.play-stats \{ display: none; \}/);
+  assert.match(css, /\.play-stage video \{[^}]*image-rendering: pixelated;/);
   assert.match(css, /body\.debug \.play-stats \{/);
   assert.match(css, /@media \(orientation: portrait\) and \(pointer: coarse\) \{\r?\n  body\.playing \.play-rotate \{/);
   assert.match(css, /\.player \.touch-controls \{[^}]*pointer-events: none;/);

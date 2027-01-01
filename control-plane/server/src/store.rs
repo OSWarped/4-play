@@ -2640,8 +2640,10 @@ fn apply_metadata_to_profile(profile: &mut GameRuntimeProfile, metadata: &GameMe
     }
 }
 
+/// Outside the LAN a stream keeps its size up to this width. Every catalog game
+/// fits; it only stops an Admin stream size meant for the LAN from going out.
 fn apply_wan_streaming_limit(profile: &mut GameRuntimeProfile) {
-    const MAX_WAN_WIDTH: u32 = 256;
+    const MAX_WAN_WIDTH: u32 = 640;
     if profile.width <= MAX_WAN_WIDTH {
         return;
     }
@@ -2926,16 +2928,19 @@ mod deletion_tests {
 
     #[test]
     fn wan_streaming_limit_preserves_aspect_without_upscaling() {
-        let mut blitz = GameRuntimeProfile {
-            width: 288, height: 216, refresh_hz: 57.0, rotation_degrees: 0,
-            max_players: 4, buttons_per_player: 3, supports_save_state: true,
+        let limited = |width, height| {
+            let mut profile = GameRuntimeProfile {
+                width, height, refresh_hz: 57.0, rotation_degrees: 0,
+                max_players: 4, buttons_per_player: 3, supports_save_state: true,
+            };
+            apply_wan_streaming_limit(&mut profile);
+            (profile.width, profile.height)
         };
-        apply_wan_streaming_limit(&mut blitz);
-        assert_eq!((blitz.width, blitz.height), (256, 192));
-
-        let mut vertical = GameRuntimeProfile { width: 224, height: 256, ..blitz };
-        apply_wan_streaming_limit(&mut vertical);
-        assert_eq!((vertical.width, vertical.height), (224, 256));
+        for native in [(224, 256), (288, 216), (384, 224), (410, 256), (512, 480), (640, 480)] {
+            assert_eq!(limited(native.0, native.1), native);
+        }
+        assert_eq!(limited(1280, 960), (640, 480));
+        assert_eq!(limited(1920, 1080), (640, 360));
     }
 
     #[tokio::test]
