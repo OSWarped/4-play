@@ -553,8 +553,16 @@ Client V4 stays served as the fallback.
   at 11:12:44 (sha256 `f6809104…`). All 76 defaults match MAME. Golden Axe: The
   Revenge of Death Adder (`ga2u`) still streamed at 256x138 from its saved
   Admin size. A second Tekken 3 game at 640x480 held 100% over 137 s.
-- Not yet tried in a real game at full size: Spider-Man and `ga2u`. Each held
-  100% in a 26 s private session without a viewer.
+- Since then Spider-Man held 100% over 75 s at 416x224 in a real game, and `ga2u`
+  streams at 416x224 (its Admin size was cleared).
+
+### Black picture on the iPhone: smaller video packets (not yet deployed)
+
+- Video RTP packets are at most 1,200 bytes instead of 1,400. VPNs and some mobile
+  networks silently drop the larger ones, leaving sound and controls but no picture.
+  Evidence and test: [Safari record](testing/SAFARI-BROWSER-MEDIA.md).
+- Only the publisher script changed. Each new game starts it afresh from
+  `~/src/4-play/tools`, so updating that checkout deploys it: no build or restart.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
