@@ -331,11 +331,6 @@ history.
 
 ## Known problems
 
-- large-frame games run below full speed for LAN browser seats on the
-  reference host (2026-12-31: Kid Niki at 384×256 ran at 70%, Mortal Kombat
-  at 400×254 at 81%, with the audio clock reanchored hundreds of times);
-  games at 320×224 or smaller ran at full speed. The cause is not yet known;
-  a per-game stream size in Admin is the workaround
 - `/play`'s attract idle period is fixed at 25 seconds, so the requirement
   for a configurable one is not met; native seats have no attract mode
 - the upload check accepts a BMP file renamed to `.gif`
