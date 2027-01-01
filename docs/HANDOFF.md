@@ -500,12 +500,24 @@ Client V4 stays served as the fallback.
   the public edge; the journal had no errors.
 - Not yet tried: a game on this build, and a real network drop.
 
-### Input-lease retry in `/play` (not yet deployed)
+### Input-lease retry in `/play` (#91, deployed 2027-01-01)
 
 - A lease renewal that fails on the way is retried every 5 s within the
   server's 60 s instead of dropping the controls at once; see "The controls'
-  lease" in `docs/design/CLIENT-V6.md`. Only `/play/app.js` changed. The
-  control plane needs a rebuild and restart.
+  lease" in `docs/design/CLIENT-V6.md`. Only `/play/app.js` changed.
+- Deployed on 2027-01-01 from `main` at `712eb41`: the running binary was saved
+  as `~/4play-backups/control-plane-server-main-9d6f100`, a release build passed
+  a loopback test-start on port 8091 (a copy of the database, throwaway
+  tokens), and the owner restarted the service at 10:08:11 (sha256
+  `e828d39e…`). `/play` and its assets match `main` on port 8080 and through
+  the public edge; the journal had no errors.
+- First game on this build: Golden Axe on the LAN at 60.1 fps, its renewals
+  accepted, no audio reanchors. No failed renewal has been seen for real yet.
+- Restarting the control plane also restarts the runtime host agent, which
+  requires it, and that ends running games (`runtime_lost`). Check
+  `active_sessions` in the agent's heartbeat first.
+- NFL Blitz 2000 on the LAN, after the media reader fix: 55.6 fps of about 57,
+  43 audio reanchors in 3 minutes. Cause not investigated.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
