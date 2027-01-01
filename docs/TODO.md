@@ -102,8 +102,8 @@ removed, moved, or checked off as decisions are made.
 - [ ] Try the deployed connection messages (see "Trouble" in
   [CLIENT-V6.md](design/CLIENT-V6.md)) in a real game by cutting the network
   briefly and for longer.
-- [ ] Retry a failed input-lease renewal before giving up the player's controls:
-  `/play` drops them on the first failure, though the server allows 60 s.
+- [ ] Deploy the input-lease retry (see "The controls' lease" in
+  [CLIENT-V6.md](design/CLIENT-V6.md)).
 - [ ] Review keyboard, touch, and gamepad discoverability together so each input
   method has a clear activation path.
 

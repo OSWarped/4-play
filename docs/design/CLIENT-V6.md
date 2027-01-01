@@ -481,6 +481,12 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
     frames and, for a player, open controls, and survives *Reconnect*. First
     connections, scheduled renewals and *Resume* say nothing. New trouble
     removes the message.
+- **The controls' lease.** The server keeps a browser player's controls for
+  60 s after each renewal and then closes that peer for good. The page renews
+  every 20 s. A renewal that fails on the way (no answer within 10 s, a network
+  error, 408, 425, 429 or 5xx) is retried every 5 s while the lease lasts, and
+  the player sees nothing. Any other refusal, or 60 s without a renewal, drops
+  the controls and shows the banner.
 - **Leaving.** Leave works at any point. While the start request or the
   warm-up is still running it cancels them and gives back whatever was
   claimed; a reservation that never connected is let go at once. Afterwards it

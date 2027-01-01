@@ -249,6 +249,15 @@
   function leasePath(offer, player) {
     return `${offer.replace(/\/webrtc\/offer$/, "")}/player-slots/${player}/webrtc-input/lease`;
   }
+  // A player's controls are leased: the server keeps them for LEASE_MS after each renewal
+  // (WEBRTC_INPUT_LEASE_MS in lib.rs) and then drops them for good.
+  const LEASE_MS = 60000, LEASE_RENEW_MS = 20000, LEASE_TICK_MS = 5000, LEASE_TIMEOUT_MS = 10000;
+  // Whether the server answered that the controls are gone. No answer, a busy server or a
+  // fault on the way is worth another try while the lease lasts.
+  function leaseRefused(error) {
+    const status = error?.status;
+    return status >= 400 && status < 500 && ![408, 425, 429].includes(status);
+  }
   // A refused request, in words a player can act on.
   function errorText(status, body) {
     if (typeof body?.message === "string" && body.message.trim()) return body.message.trim();
@@ -364,6 +373,31 @@
       s.input?.stop();
       s.input = null;
       s.inputOpen = false;
+    }
+    // Renews the controls' lease every 20 s. A renewal that fails is tried again every 5 s
+    // until the lease would have run out; since is when the lease was last asked for.
+    function startLease(peer, path, body, since) {
+      let due = since + LEASE_RENEW_MS, busy = false;
+      const timer = env.setInterval(async () => {
+        const now = env.performance.now();
+        // Half a tick early beats a whole tick late.
+        if (busy || !current(peer) || now < due - LEASE_TICK_MS / 2) return;
+        busy = true;
+        try {
+          await api.post(path, body, LEASE_TIMEOUT_MS);
+          since = now;
+          due = now + LEASE_RENEW_MS;
+        } catch (error) {
+          due = 0;
+          if (!current(peer) || s.lease !== timer) return;
+          if (!leaseRefused(error) && env.performance.now() - since < LEASE_MS) return;
+          stopInput();
+          trouble("controls");
+        } finally {
+          busy = false;
+        }
+      }, LEASE_TICK_MS);
+      s.lease = timer;
     }
     function stopOverlay() {
       if (s.slotsTimer !== null) env.clearInterval(s.slotsTimer);
@@ -539,21 +573,13 @@
         const body = { seat_id: s.context.seatId, role: retry.role, sdp_offer: peer.localDescription?.sdp || offer.sdp };
         if (retry.player) body.player_number = retry.player;
         if (retry.grant) body.spectator_grant_id = retry.grant;
+        const asked = env.performance.now();
         const answer = await api.offer(retry.url, body);
         if (!current(peer)) return;
         await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp_answer });
         if (!current(peer)) return;
         if (answer.input_peer_id && body.player_number) {
-          const path = leasePath(retry.url, body.player_number);
-          s.lease = env.setInterval(async () => {
-            if (!current(peer)) return;
-            try { await api.post(path, { seat_id: body.seat_id, peer_id: answer.input_peer_id }); }
-            catch {
-              if (!current(peer)) return;
-              stopInput();
-              trouble("controls");
-            }
-          }, 20000);
+          startLease(peer, leasePath(retry.url, body.player_number), { seat_id: body.seat_id, peer_id: answer.input_peer_id }, asked);
         }
         if (Monitor.CredentialRenewal) {
           s.renewal = new Monitor.CredentialRenewal(configuration.credential_renew_after_ms, () => {
@@ -1605,15 +1631,16 @@
 
   // ---- Playing: the screen around createPlayer -----------------------------------------
 
-  async function send(path, body, method = "POST") {
+  async function send(path, body, method = "POST", timeout = 0) {
     const response = await root.fetch(adapter.apiUrl(path), {
       method, credentials: "same-origin", cache: "no-store",
+      signal: timeout && root.AbortSignal?.timeout ? root.AbortSignal.timeout(timeout) : undefined,
       headers: { ...adapter.headers, "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 401 && result.code === "tester_access_required") root.location.replace(adapter.TESTER_ACCESS);
-      throw Error(errorText(response.status, result));
+      throw Object.assign(Error(errorText(response.status, result)), { status: response.status });
     }
     return result;
   }
@@ -1628,7 +1655,7 @@
     spectate: (id, seatId, destination) => send(`/api/v1/sessions/${encodeURIComponent(id)}/spectators`, { seat_id: seatId, destination_address: destination }),
     releaseSpectatorGrant: (id, grant, seatId) => send(`/api/v1/sessions/${encodeURIComponent(id)}/spectators/${encodeURIComponent(grant)}`, { seat_id: seatId }, "DELETE"),
     offer: (path, body) => send(path, body),
-    post: (path, body) => send(path, body),
+    post: (path, body, timeout) => send(path, body, "POST", timeout),
     mediaConfiguration: () => adapter.mediaConfiguration(),
     waitForSession: (session, pause) => adapter.waitForSession(session, id => seatApi.session(id), pause),
     keepalive(path, method, seatId) {
