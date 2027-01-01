@@ -41,9 +41,9 @@ body::after { /* a dim floor glow, so the room is never flat black */
   padding: calc(.5rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) .5rem max(1rem, env(safe-area-inset-left));
   transition: opacity .6s;
 }
+.brand { margin-right: auto; }
 .brand img { height: 40px; width: auto; }
 .icon-button {
-  margin-left: auto;
   width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgb(255 255 255 / .1);
   font-size: 1.5rem; line-height: 1; cursor: pointer;
 }
@@ -433,6 +433,29 @@ html.focus-mode { font-size: clamp(16px, calc(.55vw + 9.5px), 26px); }
 .picker .key:focus { background: var(--coin); color: #1b1206; }
 .focus-mode .results { max-height: 42vh; }
 .focus-mode .results button:focus { background: rgb(255 255 255 / .12); }
+
+/* ---- Controllers: the panel, its test lights and the connection message ---- */
+.pad-open.is-ready { box-shadow: inset 0 0 0 2px var(--live); }
+.pads { width: min(520px, 94vw); max-height: 92dvh; margin: auto; padding: 1.2rem; border: 0; border-radius: 18px; overflow: auto; background: #15111f; color: var(--ink); box-shadow: 0 30px 80px rgb(0 0 0 / .7); }
+.pads::backdrop { background: rgb(0 0 0 / .7); }
+.pads h2 { margin: 0 0 .4rem; }
+.pads-list { display: grid; gap: .5rem; margin: .8rem 0; padding: 0; list-style: none; }
+.pads-list button { width: 100%; text-align: left; }
+.pads-list button[aria-pressed="true"] { border-color: var(--live); }
+.pads-list button:disabled { opacity: .55; }
+.pads-test { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.light { padding: .6rem .2rem; border-radius: 10px; background: rgb(255 255 255 / .07); text-align: center; font-weight: 800; }
+.light.is-on { background: var(--coin); color: #1b1206; }
+.pad-toast {
+  position: fixed; left: 50%; bottom: max(1.2rem, env(safe-area-inset-bottom)); z-index: 60; max-width: calc(100% - 2rem);
+  margin: 0; padding: .6rem 1rem; border-radius: 999px; transform: translateX(-50%); background: rgb(10 8 18 / .92); color: var(--ink);
+  font-weight: 700; text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s ease;
+}
+.pad-toast.is-visible { opacity: 1; }
+/* The connection banner sits at the bottom too, and matters more. */
+.play-problem:not([hidden]) ~ .pad-toast { bottom: 6rem; }
+/* A phone or tablet shows the buttons once it has a controller. */
+@media (pointer: coarse) { body:not(.has-pad) .pad-open { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

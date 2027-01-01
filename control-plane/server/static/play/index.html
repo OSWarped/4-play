@@ -16,6 +16,7 @@
     </div>
     <header class="bar">
       <a class="brand" href="/play"><img src="/play/app-logo.png" alt="4-Play Arcade" /></a>
+      <button id="pads-open" class="icon-button pad-open" type="button" aria-label="Controllers">🎮</button>
       <button id="search-open" class="icon-button" type="button" aria-label="Search games">⌕</button>
     </header>
     <div id="notice" class="notice" role="alert" hidden></div>
@@ -37,6 +38,7 @@
       <p class="pad-hints" aria-hidden="true">
         <span><b>A</b> Open</span><span><b>B</b> Back</span><span><b>Start</b> Play</span><span><b>Y</b> Search</span>
         <span><b>X</b> Row or wall</span><span><b>LB</b><b>RB</b> Filter</span><span><b>Select</b> Sort</span>
+        <span><b>LT</b><b>RT</b> Hold: controllers</span>
       </p>
     </main>
 
@@ -53,6 +55,7 @@
         <span id="play-slots" class="play-slots"></span>
         <span class="play-buttons">
           <button id="play-fullscreen" class="ghost small" type="button">Fullscreen</button>
+          <button id="play-pads" class="ghost small pad-open" type="button">Controller</button>
           <button id="play-leave" class="coin small" type="button">Leave</button>
         </span>
         <span id="play-hint" class="play-hint"></span>
@@ -81,6 +84,17 @@
       <img alt="" />
       <p class="flyer-title muted small"></p>
     </dialog>
+
+    <!-- Every button here only lights up, so a controller can be tested safely. -->
+    <dialog id="pads" class="pads" aria-labelledby="pads-title">
+      <h2 id="pads-title">Controllers</h2>
+      <p id="pads-help" class="muted" role="status"></p>
+      <ul id="pads-list" class="pads-list"></ul>
+      <div id="pads-test" class="pads-test" role="group" aria-label="What the game receives"></div>
+      <p class="muted small">Hold LT + RT to close.</p>
+      <button id="pads-close" class="coin small" type="button">Done</button>
+    </dialog>
+    <p id="pad-toast" class="pad-toast" role="status"></p>
 
     <script src="/play/input.js" defer></script>
     <script src="/play/media.js" defer></script>

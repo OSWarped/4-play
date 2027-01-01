@@ -181,8 +181,9 @@ test("the in-game menu chord uses only buttons the game never receives", () => {
   assert.deepEqual(play.menuChord(pad(8, 9)), { guide: false, triggers: false }, "Select + Start reach the game as coin and start");
   assert.deepEqual(play.menuChord(null), { guide: false, triggers: false });
   // input.js sends buttons 0-5, 8 and 9 to the game; 6, 7 and 16 are not among them.
-  const input = require("fs").readFileSync("control-plane/server/static/play/input.js", "utf8");
-  assert.match(input, /\[0, 1, 2, 3, 4, 5, 8, 9\]\.forEach/);
+  const { readPad } = require("../control-plane/server/static/play/input.js");
+  assert.equal(readPad(pad(6, 7, 16)).buttons, 0);
+  assert.equal(readPad(pad(0, 1, 2, 3, 4, 5, 8, 9)).buttons, 255);
   assert.ok(play.MENU_HOLD_MS >= 300 && play.MENU_HOLD_MS <= 1500);
 });
 
@@ -675,7 +676,7 @@ const source = require("fs").readFileSync("control-plane/server/static/play/app.
 
 test("while a game runs the arcade's own input, attract and refresh stand aside", () => {
   assert.match(source, /root\.addEventListener\("keydown", event => \{\r?\n    if \(player\?\.active\(\)\) return;/);
-  assert.match(source, /function pollPads\(\) \{\r?\n    \/\/ In a game the gamepad is the game's; only the menu chord is the page's\.\r?\n    if \(player\?\.active\(\)\) \{/);
+  assert.match(source, /function pollPads\(\) \{\r?\n    const fresh = pads\.fresh\(\);\r?\n    if \(padsDialog\?\.open\)[^\n]*return; \}\r?\n    \/\/ In a game the gamepad is the game's; only the menu chord is the page's\.\r?\n    if \(player\?\.active\(\)\) \{/);
   assert.match(source, /reducedMotion \|\| player\?\.active\(\)\) return;/);
   assert.match(source, /!anyDialogOpen\(\) && !player\?\.active\(\)\) load\(\);/);
 });
@@ -715,4 +716,21 @@ test("the stylesheet hides the arcade behind the play screen and keeps the menu 
   assert.match(css, /@media \(orientation: portrait\) and \(pointer: coarse\) \{\r?\n  body\.playing \.play-rotate \{/);
   assert.match(css, /\.player \.touch-controls \{[^}]*pointer-events: none;/);
   assert.match(css, /\.player \.touch-stick-zone \{[^}]*pointer-events: auto;/);
+});
+
+test("the controller test view lights what the game receives", () => {
+  const { readPad } = require("../control-plane/server/static/play/input.js");
+  const lit = (pressed, axes = [0, 0]) => {
+    const state = readPad({ axes, buttons: Array.from({ length: 17 }, (_, at) => ({ pressed: pressed.includes(at) })) });
+    return play.PAD_LIGHTS.filter(([, on]) => on(state)).map(([label]) => label);
+  };
+  assert.deepEqual(lit([0, 5, 8, 9]), ["1", "6", "Coin", "Start"]);
+  assert.deepEqual(lit([12, 14]), ["Left", "Up"]);
+  assert.deepEqual(lit([], [0.8, 0.8]), ["Right", "Down"]);
+  assert.deepEqual(lit([6, 7, 16]), [], "the menu buttons never reach the game");
+  assert.deepEqual(play.PAD_LIGHTS.filter(([, on]) => on(readPad(undefined))), []);
+  assert.deepEqual(play.padLabels(["A", "B", "A"]), ["A #1", "B", "A #2"]);
+  assert.match(play.padsHelp(0, 0, false), /No controller found/);
+  assert.match(play.padsHelp(0, 1, false), /does not recognise/);
+  assert.match(play.padsHelp(2, 0, true), /switch/);
 });

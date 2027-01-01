@@ -101,3 +101,72 @@ test("fullscreen Escape releases input; second Escape leaves the game", () => {
   listeners.get("keydown")({ code: "Escape", preventDefault() {} });
   assert.equal(left, 1);
 });
+
+const gamepad = (index, pressed = [], axes = [0, 0], extra = {}) => ({ index, id: `Pad ${index}`, mapping: "standard", connected: true, axes,
+  buttons: Array.from({ length: 17 }, (_, at) => ({ pressed: pressed.includes(at) })), ...extra });
+
+test("a gamepad that disconnects while held releases everything on the next send", () => {
+  for (const after of [[], [null], [gamepad(0, [0, 15], [0, 0], { connected: false })]]) {
+    const s = setup();
+    s.env.navigator.getGamepads = () => [gamepad(0, [0, 15])];
+    s.tick();
+    assert.deepEqual({ ...s.messages.at(-1), sequence: 0 }, { sequence: 0, buttons: 1, axis_x: 1, axis_y: 0 });
+    s.env.navigator.getGamepads = () => after;
+    s.tick();
+    assert.deepEqual({ ...s.messages.at(-1), sequence: 0 }, { sequence: 0, buttons: 0, axis_x: 0, axis_y: 0 });
+  }
+});
+
+test("the first gamepad pressed plays, and another cannot take over until it goes away", () => {
+  const s = setup();
+  let list = [gamepad(0), gamepad(1, [1])];
+  s.env.navigator.getGamepads = () => list;
+  s.tick();
+  assert.equal(s.messages.at(-1).buttons, 2, "the second gamepad was pressed first, and that press counts");
+  list = [gamepad(0, [0]), gamepad(1)];
+  s.tick();
+  assert.equal(s.messages.at(-1).buttons, 0, "another player's gamepad is ignored");
+  list = [gamepad(0, [0]), null];
+  s.tick();
+  assert.equal(s.messages.at(-1).buttons, 1, "the next one pressed takes over");
+});
+
+test("a different gamepad in the same place is not mistaken for the chosen one", () => {
+  const changes = [], list = [gamepad(0, [0])];
+  const pads = new BrowserInput.PadChoice({ navigator: { getGamepads: () => list } }, pad => changes.push(pad?.id ?? null));
+  assert.equal(pads.current(), list[0]);
+  list[0] = gamepad(0, [], [0, 0], { id: "Other" });
+  assert.equal(pads.current(), null);
+  assert.deepEqual(changes, ["Pad 0", null]);
+});
+
+test("gamepad choice: fresh presses, switching, disconnects and denied access", () => {
+  const changes = [];
+  let list = [gamepad(0, [], [0.9, 0]), gamepad(1), gamepad(2, [0], [0, 0], { mapping: "" })];
+  const pads = new BrowserInput.PadChoice({ navigator: { getGamepads: () => list } }, pad => changes.push(pad?.index ?? null));
+  assert.deepEqual(pads.fresh().map(pad => pad.index), [0], "an unrecognised layout is never chosen");
+  assert.deepEqual(pads.fresh(), [], "a held or drifting stick counts once");
+  pads.use(list[0]); pads.use(list[0]); pads.use(list[1]);
+  assert.deepEqual(changes, [0, 1]);
+  assert.equal(pads.drop(list[0]), false);
+  assert.equal(pads.drop(list[1]), true);
+  assert.deepEqual(changes, [0, 1, null]);
+  // Input may notice the loss before the browser's event does; it still counts as in use.
+  pads.use(list[1]);
+  const lost = list[1];
+  list = [];
+  assert.equal(pads.current(), null);
+  assert.equal(pads.drop(lost), true);
+  assert.deepEqual(changes, [0, 1, null, 1, null]);
+  const denied = new BrowserInput.PadChoice({ navigator: { getGamepads() { throw Error("denied"); } } });
+  assert.equal(denied.current(), null);
+});
+
+test("gamepad names drop what the browser adds", () => {
+  const name = id => BrowserInput.padName({ id, index: 1 });
+  assert.equal(name("Xbox 360 Controller (XInput STANDARD GAMEPAD)"), "Xbox 360 Controller");
+  assert.equal(name("DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)"), "DualSense Wireless Controller");
+  assert.equal(name("054c-0ce6-DualSense Wireless Controller"), "DualSense Wireless Controller");
+  assert.equal(name("xinput"), "Xbox controller");
+  assert.equal(name(""), "Controller 2");
+});

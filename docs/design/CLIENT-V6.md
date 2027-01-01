@@ -411,6 +411,30 @@ a TV.
   (focus mode by default on desktop) is unchanged: today a desktop gets it
   only from a gamepad or `?mode=tv`.
 
+### Controllers (2026-12-31)
+
+- **Which controller plays.** `PadChoice` in `play/input.js`, one per page,
+  shared by the arcade, the game and the spectator menu. In the arcade the last
+  standard-mapped gamepad pressed is chosen, so the one that starts a game
+  plays it. During a game the choice is kept and other gamepads are ignored.
+  When the chosen one disconnects, its input ends on the next send (every
+  20 ms) and the next one pressed takes over. If another is already held, that
+  one takes over at once.
+- **Controllers panel.** Opened by the 🎮 button, **Controller** in the game
+  menu, or **LT + RT** held in the arcade. It lists connected gamepads and
+  lights up what the game would receive (directions, 1 to 6, Coin, Start).
+  Pressing a button, or clicking a name, chooses that gamepad. Buttons do
+  nothing else there, and the game receives nothing while it is open. Done,
+  Escape or LT + RT closes it. An unrecognised layout is listed but cannot be
+  chosen, as games read only the standard mapping.
+- **Messages.** Connecting, disconnecting and switching show a five-second
+  message, inside the play screen during a game so fullscreen shows it. The
+  buttons get a green ring while a controller is in use. Phones and tablets
+  show them only once a controller is connected.
+- Tests: `tools/test-browser-input.cjs` and `tools/test-client-v6-play.cjs`.
+  Also driven in headless Chrome with two simulated gamepads, a fake API and a
+  fake peer connection. Not yet tried with physical controllers.
+
 ### Step 3 as built: the play screen (2026-12-30)
 
 Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
