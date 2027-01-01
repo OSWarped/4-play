@@ -168,25 +168,9 @@ fn parse_mame_game(entry: &CatalogEntry, xml: &str) -> Result<DiscoveredGame, St
         .height
         .filter(|value| *value > 0)
         .ok_or_else(|| format!("{} has no valid display height", entry.rom_name))?;
-    let (width, height) = if entry.rom_name.starts_with("spidman") {
-        // Sega System 32's 416x224 framebuffer is wider than most 2D games.
-        // The initial proportional 320x172 profile reached about 47 fps on
-        // the reference host. 288x156 removes another 21% of the raw pixel
-        // workload while preserving the game's unusually wide aspect ratio.
-        (288, 156)
-    } else if entry.rom_name.starts_with("blitz") {
-        // Seattle games sit near the limit of the reference host when the
-        // browser's software WebRTC encoder and legacy stream run together.
-        // 288x216 is a middle profile: 19% fewer pixels than 320x240 while
-        // retaining 27% more detail than the known-good 256x192 fallback.
-        (288, 216)
-    } else if entry.rom_name.starts_with("tekken3") {
-        // System 12 advertises a 640x480 main display, but feeding that raw
-        // frame size through both software streaming encoders overwhelms the
-        // reference host and back-pressures MAME. 320x240 preserves Tekken's
-        // 4:3 presentation while reducing the raw/encode workload by 75%.
-        (320, 240)
-    } else if matches!(display.rotation_degrees % 360, 90 | 270) {
+    // Games stream at their own size. Admin can set a smaller one for a game
+    // that a host cannot keep up with.
+    let (width, height) = if matches!(display.rotation_degrees % 360, 90 | 270) {
         (native_height, native_width)
     } else {
         (native_width, native_height)
@@ -289,75 +273,35 @@ mod tests {
     }
 
     #[test]
-    fn bounds_tekken3_streaming_resolution() {
-        let xml = r#"<mame>
-            <machine name="tekken3ua">
-                <description>Tekken 3</description>
-                <display tag=":led" rotate="180" width="768" height="128" refresh="60.0" />
-                <display tag="screen" rotate="0" width="640" height="480" refresh="60.0" />
-                <input players="2"><control type="joy" buttons="4" /></input>
-                <driver savestate="unsupported" />
-            </machine>
-        </mame>"#;
-        let game = parse_mame_game(
-            &CatalogEntry {
-                id: "tekken3ua".to_owned(),
-                rom_name: "tekken3ua".to_owned(),
-            },
-            xml,
-        )
-        .unwrap();
+    fn demanding_games_keep_their_native_size() {
+        for (rom, width, height) in [
+            ("blitz2k", 640, 480),
+            ("tekken3ua", 640, 480),
+            ("spidmanu", 416, 224),
+        ] {
+            let xml = format!(
+                r#"<mame>
+                <machine name="{rom}">
+                    <description>{rom}</description>
+                    <display tag=":led" rotate="180" width="768" height="128" refresh="60.0" />
+                    <display tag="screen" rotate="0" width="{width}" height="{height}" refresh="57.0" />
+                    <input players="4"><control type="joy" buttons="3" /></input>
+                    <driver savestate="supported" />
+                </machine>
+            </mame>"#
+            );
+            let game = parse_mame_game(
+                &CatalogEntry {
+                    id: rom.to_owned(),
+                    rom_name: rom.to_owned(),
+                },
+                &xml,
+            )
+            .unwrap();
 
-        assert_eq!(game.profile.width, 320);
-        assert_eq!(game.profile.height, 240);
-    }
-
-    #[test]
-    fn bounds_blitz_streaming_resolution() {
-        let xml = r#"<mame>
-            <machine name="blitz2k">
-                <description>NFL Blitz 2000 Gold Edition</description>
-                <display tag="screen" rotate="0" width="640" height="480" refresh="57.0" />
-                <input players="4"><control type="joy" buttons="3" /></input>
-                <driver savestate="supported" />
-            </machine>
-        </mame>"#;
-        let game = parse_mame_game(
-            &CatalogEntry {
-                id: "blitz2k".to_owned(),
-                rom_name: "blitz2k".to_owned(),
-            },
-            xml,
-        )
-        .unwrap();
-
-        assert_eq!(game.profile.width, 288);
-        assert_eq!(game.profile.height, 216);
-        assert_eq!(game.profile.refresh_hz, 57.0);
-    }
-
-    #[test]
-    fn bounds_spiderman_streaming_resolution() {
-        let xml = r#"<mame>
-            <machine name="spidmanu">
-                <description>Spider-Man: The Videogame</description>
-                <display tag="mainpcb:screen" rotate="0" width="416" height="224" refresh="60.0" />
-                <input players="4"><control type="joy" buttons="3" /></input>
-                <driver savestate="supported" />
-            </machine>
-        </mame>"#;
-        let game = parse_mame_game(
-            &CatalogEntry {
-                id: "spidmanu".to_owned(),
-                rom_name: "spidmanu".to_owned(),
-            },
-            xml,
-        )
-        .unwrap();
-
-        assert_eq!(game.profile.width, 288);
-        assert_eq!(game.profile.height, 156);
-        assert_eq!(game.profile.refresh_hz, 60.0);
+            assert_eq!((game.profile.width, game.profile.height), (width, height));
+            assert_eq!(game.profile.refresh_hz, 57.0);
+        }
     }
 
     #[test]

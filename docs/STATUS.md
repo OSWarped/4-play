@@ -300,7 +300,7 @@ history.
   ([ADR-0010](adr/ADR-0010-turn-boot-start.md)); the full local edge check
   passed on 2026-12-27
 - browser seats outside the LAN networks get the game's own size up to 640
-  pixels wide (256 until 2027-01-01's change is deployed); an iPad on such a network played Mortal Kombat at full speed on
+  pixels wide (256 before 2027-01-01); an iPad on such a network played Mortal Kombat at full speed on
   2026-12-31. There is still no recorded acceptance of internet (cellular)
   media.
 

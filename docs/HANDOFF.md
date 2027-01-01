@@ -519,19 +519,35 @@ Client V4 stays served as the fallback.
 - NFL Blitz 2000 on the LAN, after the media reader fix: 55.6 fps of about 57,
   43 audio reanchors in 3 minutes. Cause: the processor governor, see below.
 
-### Native-size WAN streams and processor setting (not yet deployed)
+### Native-size WAN streams and processor setting (#93, deployed 2027-01-01)
 
 - Streams to seats outside the LAN keep the game's size up to 640 pixels wide
   (the cap was 256), video bitrates rise from 0.7-1.4 to 2-4 Mbps for every
   seat, and `/play` enlarges the picture without smoothing. The owner's upload
-  is 800 to 900 Mbps; the relay allows 3 MB/s per allocation. Needs new
-  control-plane **and** runtime-host-agent binaries. No edge change.
+  is 800 to 900 Mbps; the relay allows 3 MB/s per allocation. No edge change.
+- Deployed on 2027-01-01 from `main` at `f2f8303`: the running binaries were
+  saved as `~/4play-backups/control-plane-server-main-712eb41` and
+  `runtime-host-agent-main-712eb41`; the new pair passed a private run together
+  (database copy, throwaway tokens, one real MAME session); the owner restarted
+  at 10:48:59 (sha256 `f4224ae2…` and `f3d82784…`) and enabled the unit.
+- Owner's games through the public address that day (seat address
+  `192.168.20.1`), all with no audio reanchors: Alien vs. Predator and Marvel
+  Super Heroes vs. Street Fighter at 384x224, 100%; NFL Blitz 2000 at 640x480,
+  99.98% over 101 s; Tekken 3 at 640x480, 100% over 61 s. Blitz left a third or
+  more of the processor free. "Very smooth and the picture was great."
 - NFL Blitz 2000 in a real match, 2027-01-01, alternating 30 s with the
   `powersave` governor's own clock (2.5-2.7 GHz) and 30 s with one spare core
   kept busy to hold it at 3.9 GHz: 96-97% speed and 9 to 11 audio reanchors
   each, against 100% and none. `4play-cpu-performance.service` sets the
   `performance` governor at boot. The owner set it by hand that day; a restart
   of the host undoes that until the unit is installed.
+
+### Native size for every game (not yet deployed)
+
+- The catalog no longer shrinks NFL Blitz 2000, Tekken 3 and Spider-Man, which
+  it did while the media reader stall and the processor governor held them
+  back. The other 73 games' defaults already matched MAME. Admin's stream size
+  still overrides a game. Needs a new runtime-host-agent binary and a restart.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 

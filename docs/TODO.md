@@ -102,11 +102,10 @@ removed, moved, or checked off as decisions are made.
 - [ ] Try the deployed connection messages (see "Trouble" in
   [CLIENT-V6.md](design/CLIENT-V6.md)) in a real game by cutting the network
   briefly and for longer.
-- [ ] Deploy native-size WAN streams and `4play-cpu-performance.service`, then
-  compare a wide game and NFL Blitz 2000 from outside the LAN.
+- [ ] Deploy native size for every game, and clear the Admin stream size of
+  Golden Axe: The Revenge of Death Adder (`ga2u`, 256x138).
 - [ ] Test sending keyframes less often than every 15 frames: it improves the
   picture at the same bitrate, but recovery after packet loss must still work.
-- [ ] Try NFL Blitz 2000 at its own 640x480 instead of 288x216.
 - [ ] Consider a low-data choice for players on slow connections; the bitrate is
   fixed and does not adapt.
 - [ ] Review keyboard, touch, and gamepad discoverability together so each input
