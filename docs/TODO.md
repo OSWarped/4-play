@@ -102,8 +102,8 @@ removed, moved, or checked off as decisions are made.
 - [ ] Try the deployed connection messages (see "Trouble" in
   [CLIENT-V6.md](design/CLIENT-V6.md)) in a real game by cutting the network
   briefly and for longer.
-- [ ] Deploy the input-lease retry (see "The controls' lease" in
-  [CLIENT-V6.md](design/CLIENT-V6.md)).
+- [ ] Find out why NFL Blitz 2000 runs about 2% slow on the runtime host, with
+  audio reanchors, now that the media reader no longer stalls MAME.
 - [ ] Review keyboard, touch, and gamepad discoverability together so each input
   method has a clear activation path.
 
