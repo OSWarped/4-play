@@ -88,4 +88,6 @@ packets climbing.
 - `tools/test-webrtc-packet-size.py` (Linux) discards every datagram that does not fit
   a 1,280-byte path. In 4 seconds, 1,400-byte packets gave 0 frames with sound
   arriving; 1,200-byte packets gave 252 frames and nothing lost.
-- Not yet confirmed on the iPhone.
+- Confirmed on the iPhone the same day: a new game of Aliens had its picture, still
+  arriving from an outside address. Whether that is a VPN or iCloud Private Relay was
+  not established.
