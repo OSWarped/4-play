@@ -102,8 +102,6 @@ removed, moved, or checked off as decisions are made.
 - [ ] Try the deployed connection messages (see "Trouble" in
   [CLIENT-V6.md](design/CLIENT-V6.md)) in a real game by cutting the network
   briefly and for longer.
-- [ ] Confirm on the iPhone that smaller video packets fixed the black picture
-  ([record](testing/SAFARI-BROWSER-MEDIA.md)).
 - [ ] Test sending keyframes less often than every 15 frames: it improves the
   picture at the same bitrate, but recovery after packet loss must still work.
 - [ ] Consider a low-data choice for players on slow connections; the bitrate is
