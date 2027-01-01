@@ -278,7 +278,7 @@
   function controlsHint(role, touch) {
     if (role === "spectator") return "Watching. Choose a seat to join, or Leave.";
     if (touch) return "Left thumb moves · numbered buttons fire · Coin adds credit · Start begins.";
-    return "W A S D move · J K L M , . fire · 1 coin · 2 start · Esc leaves · Gamepad: hold LT + RT for this menu.";
+    return "W A S D move · J K L M , . fire · 1 coin · 2 start · Esc leaves · Controller: hold LT + RT for this menu.";
   }
   // While playing, every gamepad button that reaches the game is the game's. The menu
   // opens with buttons the game never receives: the Guide button, or LT and RT held.
@@ -299,7 +299,8 @@
   //             detach, play, video, screen, surface, bar, touch);
   //   seat()    { seatId, destination } from the bootstrap.
   // The seat is thin: the runtime host owns the game, and this only holds grants.
-  function createPlayer({ env, Input, Monitor, Spectator, api, ui, seat, onExit = () => {} }) {
+  //   pads      the gamepad choice shared with the page (input.js PadChoice).
+  function createPlayer({ env, Input, Monitor, Spectator, api, ui, seat, pads, onExit = () => {} }) {
     const s = {
       peer: null, stream: null, input: null, lease: null, monitor: null, renewal: null, overlay: null,
       slotsTimer: null, slotsLoading: false, context: null, retry: null, negotiating: false, generation: 0,
@@ -386,6 +387,7 @@
       // answers them only once it has focus, so the game keeps its controls.
       s.overlay = new Spectator.SpectatorOverlay(role === "spectator" ? ui.screen : ui.bar, ui.bar, {
         onShow: () => { if (role === "spectator") refreshSlots(context); },
+        pads,
       });
       s.overlay.start();
       if (role === "spectator") {
@@ -446,7 +448,7 @@
       ui.controls(controlsHint(retry.role, false));
       if (retry.role === "player") {
         const channel = peer.createDataChannel("4play-input", { ordered: false, maxRetransmits: 0 });
-        const input = new Input(channel, ui.surface);
+        const input = new Input(channel, ui.surface, undefined, pads);
         input.bindTouch(ui.touch, retry.buttons);
         s.input = input;
         channel.addEventListener("open", () => {
@@ -796,6 +798,23 @@
   // Standard-mapping gamepad buttons, by what they do here.
   const PAD = { select: 0, back: 1, toggle: 2, search: 3, prevFilter: 4, nextFilter: 5, sort: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
+  // The test view: each light, and whether the game receives it in a readPad state.
+  const PAD_LIGHTS = [
+    ["Left", state => state.axis_x < 0], ["Right", state => state.axis_x > 0],
+    ["Up", state => state.axis_y < 0], ["Down", state => state.axis_y > 0],
+    ...["1", "2", "3", "4", "5", "6", "Coin", "Start"].map((label, bit) => [label, state => Boolean(state.buttons & (1 << bit))]),
+  ];
+  // Two of the same model need telling apart.
+  function padLabels(names) {
+    return names.map((name, at) => names.filter(other => other === name).length < 2 ? name
+      : `${name} #${names.slice(0, at + 1).filter(other => other === name).length}`);
+  }
+  function padsHelp(standard, others, inUse) {
+    if (!standard && others) return "This browser does not recognise this controller's buttons. Try another browser or controller.";
+    if (!standard) return "No controller found. Connect one, then press any button on it.";
+    return inUse ? "Press buttons to test. Press one on another controller to switch to it." : "Press any button on the controller you want to use.";
+  }
+
   // On a touch screen the on-screen controls show at most six buttons (input.js).
   function touchText(game) {
     const value = profile(game).buttons_per_player;
@@ -815,7 +834,7 @@
     filterGames, mayBePlaceholder, isPlaceholderSvg, withoutArt, screenText, controlsText, playsText, specRows,
     characters, flyerPath, touchText, seatList, launchOptions, PICKER_KEYS, pickerApply, MAX_SEARCH, nearest, PAD,
     ART_PACE, createPacer, retryDelay, joinChoice, playLabel, offerSession, leasePath, errorText, TROUBLE, worstTrouble,
-    statsText, controlsHint, MENU_HOLD_MS, menuChord, createPlayer };
+    statsText, controlsHint, MENU_HOLD_MS, menuChord, PAD_LIGHTS, padLabels, padsHelp, createPlayer };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // ---- The page ----------------------------------------------------------------------
@@ -1073,7 +1092,7 @@
     if (url) image.src = url; else flyer.close();
   }
   flyer?.addEventListener("click", () => flyer.close());
-  function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open); }
+  function anyDialogOpen() { return card.open || search.open || Boolean(flyer?.open) || Boolean(padsDialog?.open); }
   // The dialog on top: the flyer opens over the card.
   function topDialog() { return flyer?.open ? flyer : search.open ? search : card.open ? card : null; }
   function noteInput() {
@@ -1081,6 +1100,82 @@
     document.body.classList.remove("attract");
   }
   for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) root.addEventListener(type, noteInput, { passive: true });
+
+  // ---- Controllers: which one is used, the test view and connection messages ----------
+
+  const PadInput = root.FourPlayBrowserInput;
+  const padsDialog = $("#pads"), padToast = $("#pad-toast");
+  let toastTimer = 0;
+  // Brief and never in the way. Only the play screen shows in fullscreen, so during a
+  // game the message moves there.
+  function toast(message) {
+    if (!padToast) return;
+    (player?.active() ? $("#player") : document.body).append(padToast);
+    padToast.textContent = message;
+    padToast.classList.add("is-visible");
+    root.clearTimeout(toastTimer);
+    toastTimer = root.setTimeout(() => padToast.classList.remove("is-visible"), 5000);
+  }
+  const pads = new PadInput.PadChoice(root, pad => {
+    if (pad && !padsDialog?.open && (player?.active() || pads.list().length > 1)) toast(`Using ${PadInput.padName(pad)}`);
+    padStatus();
+  });
+  function padStatus() {
+    const all = pads.connected(), inUse = all.find(pad => pad.index === pads.chosen?.index);
+    document.body.classList.toggle("has-pad", all.length > 0);
+    const label = inUse ? `Controllers: ${PadInput.padName(inUse)} in use` : all.length ? "Controllers: press a button to use one" : "Controllers: none connected";
+    for (const button of document.querySelectorAll(".pad-open")) {
+      button.classList.toggle("is-ready", Boolean(inUse));
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
+    renderPads();
+  }
+  const lights = PAD_LIGHTS.map(([label]) => el("span", { className: "light", textContent: label }));
+  $("#pads-test")?.append(...lights);
+  let padsShown = "";
+  function renderPads() {
+    if (!padsDialog?.open) return;
+    const all = pads.connected(), names = padLabels(all.map(PadInput.padName));
+    const inUse = all.find(pad => pad.index === pads.chosen?.index && pad.mapping === "standard");
+    const received = PadInput.readPad(inUse);
+    lights.forEach((light, at) => light.classList.toggle("is-on", PAD_LIGHTS[at][1](received)));
+    // The list is rebuilt only when it changes, so it keeps keyboard focus.
+    const shown = JSON.stringify([names, all.map(pad => pad.mapping), inUse?.index]);
+    if (shown === padsShown) return;
+    padsShown = shown;
+    const standard = all.filter(pad => pad.mapping === "standard").length;
+    $("#pads-help").textContent = padsHelp(standard, all.length - standard, Boolean(inUse));
+    $("#pads-list").replaceChildren(...all.map((pad, at) => el("li", {}, [el("button", {
+      type: "button", className: "ghost small", disabled: pad.mapping !== "standard", "aria-pressed": String(pad === inUse),
+      textContent: pad.mapping !== "standard" ? `${names[at]} · not recognised` : pad === inUse ? `${names[at]} · in use` : names[at],
+      onclick: () => { const now = pads.list().find(item => item.index === pad.index); if (now) pads.use(now); $("#pads-close").focus(); },
+    })])));
+  }
+  function openPads() {
+    if (!padsDialog || padsDialog.open) return;
+    padsShown = "";
+    padsDialog.showModal();
+    $("#pads-close").focus();
+    renderPads();
+  }
+  for (const button of document.querySelectorAll(".pad-open")) button.addEventListener("click", openPads);
+  $("#pads-close")?.addEventListener("click", () => padsDialog.close());
+  // Back to the game, whose controls need the picture focused.
+  padsDialog?.addEventListener("close", () => { if (player?.active()) $("#play-video").focus(); });
+  root.addEventListener("gamepadconnected", event => {
+    const name = PadInput.padName(event.gamepad);
+    if (event.gamepad.mapping !== "standard") toast(`${name} connected, but this browser does not recognise its buttons`);
+    else if (player?.active() && pads.chosen && pads.chosen.index !== event.gamepad.index) toast(`${name} connected. Choose Controller in the menu to switch`);
+    else toast(`${name} connected`);
+    padStatus();
+  });
+  root.addEventListener("gamepaddisconnected", event => {
+    const name = PadInput.padName(event.gamepad), inUse = pads.drop(event.gamepad);
+    toast(inUse && player?.active() ? `${name} disconnected. Reconnect it, or press a button on another controller` : `${name} disconnected`);
+    padStatus();
+  });
+  padStatus();
 
   let focusMode = false;
   const attractNote = $(".attract-note");
@@ -1118,6 +1213,7 @@
   const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
   root.addEventListener("keydown", event => {
     if (player?.active()) return;
+    if (padsDialog?.open) return;
     if (search.open) {
       const inInput = event.target === searchInput;
       // Typing on a picker key still types: the text goes to the search box. Space and
@@ -1161,25 +1257,40 @@
   // Standard-mapping gamepads: d-pad or left stick moves, A selects, B backs out.
   const padState = new Map();
   let chordSince = null;
+  // True once each time the menu chord is held; letting go arms it again.
+  function chordFired(pad) {
+    const chord = menuChord(pad), now = performance.now();
+    if (!chord.guide && !chord.triggers) { chordSince = null; return false; }
+    if (chordSince === -1) return false;
+    chordSince ??= now;
+    if (!chord.guide && now - chordSince < MENU_HOLD_MS) return false;
+    chordSince = -1;
+    return true;
+  }
+  // The controllers panel: a press chooses that gamepad and lights up, nothing more.
+  function testPads(fresh) {
+    padState.clear();
+    for (const pad of fresh) pads.use(pad);
+    if (chordFired(pads.current())) padsDialog.close();
+    else renderPads();
+  }
   function pollPads() {
+    const fresh = pads.fresh();
+    if (padsDialog?.open) { testPads(fresh); root.requestAnimationFrame(pollPads); return; }
     // In a game the gamepad is the game's; only the menu chord is the page's.
     if (player?.active()) {
       padState.clear();
-      const pad = [...(root.navigator.getGamepads?.() || [])].find(item => item?.mapping === "standard");
-      const chord = menuChord(pad);
-      const now = performance.now();
-      if (chord.guide || chord.triggers) {
-        chordSince ??= now;
-        if (chord.guide || now - chordSince >= MENU_HOLD_MS) { if (chordSince !== -1) player.menu(); chordSince = -1; }
-      } else chordSince = null;
+      const pad = pads.current();
+      if (chordFired(pad)) player.menu();
       // B in the menu goes back to the game.
       if (pad?.buttons?.[PAD.back]?.pressed && $("#play-bar")?.contains(document.activeElement)) $("#play-video")?.focus();
       root.requestAnimationFrame(pollPads);
       return;
     }
-    chordSince = null;
-    for (const pad of root.navigator.getGamepads?.() || []) {
-      if (!pad) continue;
+    // In the arcade the last gamepad pressed is the one that will play.
+    for (const pad of fresh) pads.use(pad);
+    if (chordFired(pads.current())) openPads();
+    for (const pad of pads.connected()) {
       const button = name => Boolean(pad.buttons[PAD[name]]?.pressed);
       const pressed = Object.fromEntries(Object.keys(PAD).map(name => [name, button(name)]));
       pressed.up ||= pad.axes[1] < -0.6; pressed.down ||= pad.axes[1] > 0.6;
@@ -1503,7 +1614,7 @@
     const ui = {
       screen, video, bar, surface: $("#play-stage"), touch: $("#touch-controls"),
       show(title) {
-        for (const dialog of [card, search, flyer]) if (dialog?.open) dialog.close();
+        for (const dialog of [card, search, flyer, padsDialog]) if (dialog?.open) dialog.close();
         $("#play-title").textContent = title;
         ui.controls("");
         ui.slots([], false, "");
@@ -1517,6 +1628,7 @@
         $("#play-leave").focus({ preventScroll: true });
       },
       hide() {
+        if (padsDialog?.open) padsDialog.close();
         screen.hidden = true;
         document.body.classList.remove("playing");
       },
@@ -1549,7 +1661,7 @@
       async exitFullscreen() { if (document.fullscreenElement) await document.exitFullscreen(); },
     };
     const controller = createPlayer({
-      env: root, Input, Monitor, Spectator, api: seatApi, ui,
+      env: root, Input, Monitor, Spectator, api: seatApi, ui, pads,
       seat: () => ({ seatId: state.seat?.seat_id, destination: state.seat?.destination_address }),
       onExit: () => { load(); root.requestAnimationFrame(() => handlers.refocus?.()); },
     });

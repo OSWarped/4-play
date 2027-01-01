@@ -454,14 +454,15 @@ test("the page loads the reviewed scripts in order and none of the earlier clien
   for (const id of ["notice", "info", "signs", "sort", "row", "wall-toggle", "hint", "card", "card-body", "search", "search-input",
     "search-results", "search-count", "search-open", "flyer", "picker", "player", "play-stage", "play-video", "touch-controls",
     "play-bar", "play-title", "play-slots", "play-slot-status", "play-hint", "play-fullscreen", "play-leave", "play-status",
-    "play-problem", "play-problem-text", "play-problem-action", "play-problem-leave", "play-stats"]) {
+    "play-problem", "play-problem-text", "play-problem-action", "play-problem-leave", "play-stats",
+    "pads-open", "play-pads", "pads", "pads-help", "pads-list", "pads-test", "pads-close", "pad-toast"]) {
     assert.match(html, new RegExp(`id="${id}"`), `#${id}`);
   }
   assert.match(html, /<select id="sort"[^>]*aria-label="Sort games"/);
   assert.match(html, /id="wall-toggle"[^>]*aria-pressed="true">Row view</, "the wall is the main view");
   // The button legend for focus mode names every action the gamepad has.
   const legend = html.slice(html.indexOf('<p class="pad-hints"'), html.indexOf("</p>", html.indexOf('<p class="pad-hints"')));
-  for (const label of ["<b>A</b> Open", "<b>B</b> Back", "<b>Start</b> Play", "<b>Y</b> Search", "<b>X</b> Row or wall", "<b>LB</b><b>RB</b> Filter", "<b>Select</b> Sort"]) {
+  for (const label of ["<b>A</b> Open", "<b>B</b> Back", "<b>Start</b> Play", "<b>Y</b> Search", "<b>X</b> Row or wall", "<b>LB</b><b>RB</b> Filter", "<b>Select</b> Sort", "<b>LT</b><b>RT</b> Hold: controllers"]) {
     assert.ok(legend.includes(label), label);
   }
 });

@@ -6,6 +6,93 @@
   ]);
   const directions = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 
+  // What the game receives from a standard-mapped gamepad.
+  const PAD_BUTTONS = [0, 1, 2, 3, 4, 5, 8, 9];
+  function readPad(pad) {
+    const down = (index) => Boolean(pad?.buttons?.[index]?.pressed);
+    const axis = (value) => value < -0.35 ? -1 : value > 0.35 ? 1 : 0;
+    let mask = 0;
+    PAD_BUTTONS.forEach((index, bit) => { if (down(index)) mask |= 1 << bit; });
+    return {
+      buttons: mask,
+      axis_x: Number(down(15)) - Number(down(14)) || axis(pad?.axes?.[0] || 0),
+      axis_y: Number(down(13)) - Number(down(12)) || axis(pad?.axes?.[1] || 0),
+    };
+  }
+
+  // Browsers add the mapping and USB IDs to a gamepad's name; players need neither.
+  function padName(pad) {
+    const id = String(pad?.id || "").replace(/\s*\([^()]*(standard gamepad|vendor:)[^()]*\)/ig, "")
+      .replace(/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/i, "").trim();
+    if (/^xinput$/i.test(id)) return "Xbox controller";
+    return id.slice(0, 48) || `Controller ${(pad?.index || 0) + 1}`;
+  }
+
+  // Which connected gamepad this player uses. The first one pressed is chosen and kept,
+  // so another controller in the room cannot take over a game. When the chosen one goes
+  // away its input ends at once, and the next one pressed is chosen.
+  class PadChoice {
+    constructor(environment = globalThis, onChange = () => {}) {
+      this.env = environment;
+      this.onChange = onChange;
+      this.chosen = null;
+      this.missing = null;
+      this.busy = new Set();
+    }
+
+    connected() {
+      try { return Array.from(this.env.navigator.getGamepads?.() || []).filter((pad) => pad && pad.connected !== false); }
+      catch { return []; } // Gamepad access can be denied; other input still works.
+    }
+
+    list() { return this.connected().filter((pad) => pad.mapping === "standard"); }
+
+    static active(pad) {
+      return Boolean(pad.buttons?.some((button) => button?.pressed))
+        || [0, 1].some((index) => Math.abs(pad.axes?.[index] || 0) > 0.5);
+    }
+
+    // Gamepads that went from idle to pressed since the last call.
+    fresh() {
+      const active = this.list().filter(PadChoice.active);
+      const started = active.filter((pad) => !this.busy.has(pad.index));
+      this.busy = new Set(active.map((pad) => pad.index));
+      return started;
+    }
+
+    use(pad) {
+      if (this.chosen && this.chosen.index === pad.index && this.chosen.id === pad.id) return;
+      this.chosen = { index: pad.index, id: pad.id };
+      this.missing = null;
+      this.onChange(pad);
+    }
+
+    current() {
+      const pads = this.list();
+      if (this.chosen) {
+        const pad = pads.find((item) => item.index === this.chosen.index && item.id === this.chosen.id);
+        if (pad) return pad;
+        this.missing = this.chosen;
+        this.chosen = null;
+        this.onChange(null);
+      }
+      const pad = pads.find(PadChoice.active);
+      if (pad) this.use(pad);
+      return pad || null;
+    }
+
+    // A gamepad went away. Returns whether it was the chosen one.
+    drop(pad) {
+      const was = [this.chosen, this.missing].some((item) => item && item.index === pad.index && item.id === pad.id);
+      this.busy.delete(pad.index);
+      if (!was) return false;
+      const noticed = !this.chosen;
+      this.chosen = this.missing = null;
+      if (!noticed) this.onChange(null);
+      return true;
+    }
+  }
+
   class BrowserInput {
     static bindEscape(surface, leave, release, environment = globalThis) {
       const doc = environment.document;
@@ -28,10 +115,11 @@
       };
     }
 
-    constructor(channel, surface, environment = globalThis) {
+    constructor(channel, surface, environment = globalThis, pads = new PadChoice(environment)) {
       this.channel = channel;
       this.surface = surface;
       this.env = environment;
+      this.pads = pads;
       this.keys = new Set();
       this.touchKeys = new Map();
       this.touch = null;
@@ -102,17 +190,14 @@
       for (const code of keys) mask |= buttons.get(code) || 0;
       let x = Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
       let y = Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
-      try {
-        const pad = Array.from(this.env.navigator.getGamepads?.() || []).find((pad) => pad?.mapping === "standard");
-        if (pad) {
-          [0, 1, 2, 3, 4, 5, 8, 9].forEach((index, bit) => {
-            if (pad.buttons[index]?.pressed) mask |= 1 << bit;
-          });
-          const axis = (value) => value < -0.35 ? -1 : value > 0.35 ? 1 : 0;
-          x ||= Number(Boolean(pad.buttons[15]?.pressed)) - Number(Boolean(pad.buttons[14]?.pressed)) || axis(pad.axes[0] || 0);
-          y ||= Number(Boolean(pad.buttons[13]?.pressed)) - Number(Boolean(pad.buttons[12]?.pressed)) || axis(pad.axes[1] || 0);
-        }
-      } catch { /* Keyboard remains usable when browser gamepad access is unavailable. */ }
+      // Read afresh on every send, so a disconnected gamepad cannot leave input held.
+      const pad = this.pads.current();
+      if (pad) {
+        const state = readPad(pad);
+        mask |= state.buttons;
+        x ||= state.axis_x;
+        y ||= state.axis_y;
+      }
       return { buttons: mask, axis_x: x, axis_y: y };
     }
 
@@ -334,6 +419,9 @@
   }
 
   BrowserInput.TouchControls = TouchControls;
+  BrowserInput.PadChoice = PadChoice;
+  BrowserInput.readPad = readPad;
+  BrowserInput.padName = padName;
 
   if (typeof module !== "undefined" && module.exports) module.exports = BrowserInput;
   else globalThis.FourPlayBrowserInput = BrowserInput;

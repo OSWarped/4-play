@@ -471,6 +471,13 @@ Client V4 stays served as the fallback.
 - Remaining: try `/play` on a phone over cellular, including Start landing on
   the game's details in V5.
 
+### Controller support in `/play` (not yet deployed)
+
+- One chosen gamepad per page, a Controllers panel with a live test view, and
+  connection messages; see "Controllers" in `docs/design/CLIENT-V6.md`. Only
+  existing `/play` files changed, so the public edge needs no change. The
+  control plane needs a rebuild and restart. Physical controllers are untested.
+
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
 Removed with V5 by #79 (deployed 2026-12-31); kept here as history.

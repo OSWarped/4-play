@@ -89,7 +89,8 @@
       if (!this.running) return;
       let action = "neutral";
       try {
-        const pad = Array.from(this.env.navigator.getGamepads?.() || []).find((pad) => pad?.mapping === "standard");
+        const pad = this.options.pads ? this.options.pads.current()
+          : Array.from(this.env.navigator.getGamepads?.() || []).find((pad) => pad?.mapping === "standard");
         if (pad) {
           if (pad.buttons[14]?.pressed || pad.buttons[12]?.pressed || pad.axes[0] < -0.35 || pad.axes[1] < -0.35) action = "previous";
           else if (pad.buttons[15]?.pressed || pad.buttons[13]?.pressed || pad.axes[0] > 0.35 || pad.axes[1] > 0.35) action = "next";

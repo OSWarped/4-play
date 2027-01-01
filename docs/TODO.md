@@ -86,17 +86,12 @@ removed, moved, or checked off as decisions are made.
 
 ### Desktop browser controllers
 
-- [ ] Add visible Gamepad API connection and disconnection status to the browser
-  player.
-- [ ] Select the first controller that receives input and allow the player to
-  choose another connected controller. Today the client uses the first
-  standard-mapped gamepad.
-- [ ] Add a controller test view with live direction and button indicators.
+- [ ] Deploy the controller support (connection messages, controller choice and
+  the test view; see "Controllers" in [CLIENT-V6.md](design/CLIENT-V6.md)) and
+  try it with one and two physical controllers, including unplugging one while
+  a button is held.
 - [ ] Verify the existing standard mapping with Xbox, PlayStation,
   Switch-style, and representative generic USB/Bluetooth controllers.
-- [ ] Add a test that held gamepad input clears when a controller disconnects.
-  It should already: gamepad state is re-read on every send. Release on focus
-  loss, hidden page, and shutdown is implemented and tested.
 - [ ] Evaluate per-controller dead-zone adjustment.
 - [ ] Design optional button remapping and persistent controller profiles after
   testing the default mapping.
