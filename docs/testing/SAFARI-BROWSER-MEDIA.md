@@ -70,3 +70,22 @@ If video remains black, report the iOS version and receiver diagnostics: decoded
 frame count/rate, video surface dimensions, paused/playing state, and connection
 state. Do not share full SDP, grants, or tokens. The publisher's safe
 `Negotiated offered RTP payloads` log can confirm the selected codec IDs.
+
+## Black picture with sound: packet size (2027-01-01)
+
+On an iPhone, Aliens had sound and working controls but a black picture and "The
+picture has stopped." On 2026-12-31 its statistics line had shown 0 fps with lost
+packets climbing.
+
+- The publisher sent video in RTP packets of up to 1,400 bytes, the plugin's default,
+  and every frame had at least one that size. VPNs and some mobile networks carry only
+  about 1,280 bytes including headers and drop the rest, so no frame was ever complete.
+  Sound and controls use small packets.
+- The games arrived from outside addresses even while the phone was on the home Wi-Fi,
+  so its traffic went through a VPN or a similar service. An earlier test that
+  found no size limit pinged the phone's Wi-Fi address, which is a different route.
+- Video packets are now at most 1,200 bytes (`VIDEO_PACKET_BYTES`).
+- `tools/test-webrtc-packet-size.py` (Linux) discards every datagram that does not fit
+  a 1,280-byte path. In 4 seconds, 1,400-byte packets gave 0 frames with sound
+  arriving; 1,200-byte packets gave 252 frames and nothing lost.
+- Not yet confirmed on the iPhone.

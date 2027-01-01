@@ -47,6 +47,11 @@ gi.require_version("GstWebRTC", "1.0")
 from gi.repository import GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
 
+# The largest video RTP packet. Encryption, UDP, IP and relay headers come on top, and
+# VPNs and some mobile networks carry only about 1,280 bytes in all. They lose anything
+# larger without a word: sound and controls work, and the picture stays black.
+VIDEO_PACKET_BYTES = 1200
+
 PIPELINE_TEMPLATE = """
 webrtcbin name=webrtc bundle-policy=max-bundle latency=0
 appsrc name=video_source is-live=true format=time block=false max-buffers=2 max-bytes=0 max-time=0 leaky-type=downstream
@@ -55,7 +60,7 @@ appsrc name=video_source is-live=true format=time block=false max-buffers=2 max-
   ! videoconvert
   ! video/x-raw,format=I420
   ! vp8enc deadline=1 cpu-used=8 target-bitrate={video_bitrate_bps} keyframe-max-dist={keyframe_distance}
-  ! rtpvp8pay name=video_payloader pt=96
+  ! rtpvp8pay name=video_payloader pt=96 mtu={video_packet_bytes}
   ! capsfilter name=video_rtp_caps caps="application/x-rtp,media=video,encoding-name=VP8,payload=96,clock-rate=90000"
   ! webrtc.
 appsrc name=audio_source is-live=true format=time block=false max-buffers=4 max-bytes=0 max-time=0 leaky-type=downstream
@@ -183,6 +188,7 @@ class RawSessionPublisher:
                 fps_den=self.args.fps_den,
                 video_bitrate_bps=self.args.video_bitrate_kbps * 1000,
                 keyframe_distance=self.args.keyframe_distance,
+                video_packet_bytes=VIDEO_PACKET_BYTES,
                 audio_bitrate_bps=self.args.audio_bitrate_bps,
             )
         )
