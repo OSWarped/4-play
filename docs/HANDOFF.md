@@ -486,6 +486,15 @@ Client V4 stays served as the fallback.
 - The host checkout is at `b718277`, so it includes the media reader fix (#86).
 - Not yet tried: physical controllers, and a game played on this build.
 
+### Connection messages in `/play` (not yet deployed)
+
+- Messages when a game's connection, controls, picture or sound comes back, a
+  separate banner for a connection the browser may still recover, and a banner
+  when only the sound stops; see "Trouble" in `docs/design/CLIENT-V6.md`. Only
+  existing `/play` files changed, so the public edge needs no change. The
+  control plane needs a rebuild and restart. Not yet tried on a real network
+  drop.
+
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
 Removed with V5 by #79 (deployed 2026-12-31); kept here as history.

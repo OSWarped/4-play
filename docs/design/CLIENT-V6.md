@@ -469,7 +469,18 @@ Play, Join and Watch now run the game on `/play`; nothing hands off to V5.
   the button that fixes it: the connection dropped or the controls were
   disconnected (*Reconnect*, which reopens media for the same slot without a
   new reservation), the browser blocked autoplay (*Resume*), or the picture
-  stalled. A failed start says why. Every banner has *Leave*.
+  stalled. A failed start says why. Every banner has *Leave*. Since 2027-01-01
+  three things are added:
+  - An interrupted connection, which the browser may still recover by itself,
+    reads differently from one that has failed. *Reconnect* works in both.
+  - Sound that stops on its own for 3 s while the picture runs is trouble too,
+    the least serious. It is judged by received packets, so a quiet game is
+    not trouble, and a game that never had sound is never reported.
+  - When all trouble is over, a five-second message names the worst of it:
+    the connection, controls, picture or sound "is back". It waits for new
+    frames and, for a player, open controls, and survives *Reconnect*. First
+    connections, scheduled renewals and *Resume* say nothing. New trouble
+    removes the message.
 - **Leaving.** Leave works at any point. While the start request or the
   warm-up is still running it cancels them and gives back whatever was
   claimed; a reservation that never connected is let go at once. Afterwards it
