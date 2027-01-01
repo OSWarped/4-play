@@ -471,12 +471,20 @@ Client V4 stays served as the fallback.
 - Remaining: try `/play` on a phone over cellular, including Start landing on
   the game's details in V5.
 
-### Controller support in `/play` (not yet deployed)
+### Controller support in `/play` (#87, deployed 2027-01-01)
 
 - One chosen gamepad per page, a Controllers panel with a live test view, and
   connection messages; see "Controllers" in `docs/design/CLIENT-V6.md`. Only
-  existing `/play` files changed, so the public edge needs no change. The
-  control plane needs a rebuild and restart. Physical controllers are untested.
+  existing `/play` files changed, so the public edge needed no change.
+- Deployed on 2027-01-01 from `main` at `b718277`: the running binary was saved
+  as `~/4play-backups/control-plane-server-before-controllers-e5accc7`, a
+  release build passed a loopback test-start on port 8091 (a copy of the
+  database, throwaway tokens), and the owner restarted the service at 09:41:36
+  (sha256 `98ee0833…`). `/play` and its assets match `main` on port 8080 and
+  through the public edge. In headless Chrome on port 8080 the panel found a
+  simulated controller, lit its button and reported the disconnect.
+- The host checkout is at `b718277`, so it includes the media reader fix (#86).
+- Not yet tried: physical controllers, and a game played on this build.
 
 ### Configurable attract mode (#17, #37 to #47) — removed by ADR-0012
 
